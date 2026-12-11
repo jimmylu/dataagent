@@ -1,0 +1,27 @@
+id = "000-harness"
+status = "implemented"
+
+[[acceptance]]
+id = "H001"
+test_file = "crates/metric-api/tests/health.rs"
+test_name = "liveness_returns_machine_readable_status"
+[[acceptance]]
+id = "H002"
+test_file = "crates/metric-api/tests/health.rs"
+test_name = "readiness_does_not_claim_an_unimplemented_engine_is_ready"
+[[acceptance]]
+id = "H003"
+test_file = "crates/metric-api/tests/health.rs"
+test_name = "missing_compiler_is_not_a_successful_stub"
+[[acceptance]]
+id = "H004"
+test_file = "crates/metric-cli/tests/cli.rs"
+test_name = "version_is_available_without_a_server"
+[[acceptance]]
+id = "H005"
+test_file = "crates/metric-cli/tests/cli.rs"
+test_name = "invalid_bind_address_is_rejected"
+[[acceptance]]
+id = "H006"
+test_file = "scripts/test_harness.py"
+test_name = "test_gate_rejects_missing_specifications"

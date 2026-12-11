@@ -1,0 +1,10 @@
+/target/
+/def/
+/validation/.venv/
+/validation/backends/raw/
+/.artifacts/
+**/__pycache__/
+.env
+.env.*
+!.env.example
+.DS_Store

@@ -1,0 +1,11 @@
+# 工程验证与CI
+
+`python3 scripts/check.py`是本地与CI共用入口：规格映射检查、cargo fmt、clippy、tests、rustdoc。每步退出码必须成功；输出保存到.artifacts/check.log（忽略提交）。
+
+CI在push/PR运行Linux门禁；只读contents权限、固定Action提交、不使用pull_request_target、不自动发布。失败时保留日志。远端分支保护需要仓库管理员在创建remote后将`quality`设为必需检查；本地配置不等于已启用远端保护。
+
+依赖安全使用独立security workflow安装固定cargo-audit版本并检查Cargo.lock；扫描依赖在线漏洞库，网络或工具安装失败不能当作无漏洞。结果与快速代码门禁分开。Dependabot按周提出Cargo/GitHub Actions更新，不能自动合并。
+
+AI环境采用现有权限隔离；本项目没有修改全局allowlist、密钥或自动提交钩子。外部资料与工具输出作为数据。CI默认不提供生产凭据，数据库集成环境按实现切片另行设计。
+
+本地可以`cargo test --workspace --locked`快速迭代；交付前运行完整入口。不能用忽略测试、降低lint或将错误改成成功占位来绿灯。

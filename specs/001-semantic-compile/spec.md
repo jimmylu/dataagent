@@ -1,0 +1,120 @@
+# 001 首个语义编译切片
+
+状态：draft；本次交付规格，不代表编译器已经实现。范围依据：[当前产品边界](../../docs/PROJECT.md)、[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)。
+
+## 目标与边界
+
+建立一个可经API和CLI观察的最小语义编译闭环：请求内定义 → PG AST → 公开字段绑定 → MEASURE展开 → DataFusion类型化LogicalPlan。查询粒度由消费查询决定；隐藏源字段不能从消费查询直接访问。
+
+首切片只接受一个请求内的asset source及其schema，不读取真实表。定义不持久化、不依赖会话；JSON是传输合同，不是模型管理系统。计算基座在实现时引入DataFusion及兼容Arrow。产品不执行数据查询；测试可用内存数据执行编译出的同一个计划作为语义oracle。
+
+非目标：YAML、DDL、SQLSource、目录/版本管理、持久化、管理界面、后端连接、目标SQL生成、跨表JOIN、CTE、子查询、窗口、派生指标、UDF、远端执行和本地补偿策略。本切片仅覆盖Spark能力矩阵中的一部分，不宣称达到完整能力下限。Doris/Druid/PrestoDB适配另立切片。
+
+## 输入合同
+
+`POST /v1/compile`，Content-Type为`application/json`。CLI：`metric compile --request <path|->`，`-`表示stdin；离线调用同一编译核心，不启动或请求HTTP服务。
+
+```json
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "definition": {
+    "name": "sales_metrics",
+    "source": {
+      "name": "sales",
+      "columns": [
+        {"name": "region", "type": "utf8", "nullable": true},
+        {"name": "amount", "type": "int64", "nullable": true}
+      ]
+    },
+    "filter": "amount >= 0",
+    "dimensions": [{"name": "region", "expr": "region"}],
+    "measures": [
+      {"name": "revenue", "expr": "SUM(amount)"},
+      {"name": "orders", "expr": "COUNT(*)"}
+    ]
+  },
+  "query": "SELECT region, MEASURE(revenue) AS revenue FROM sales_metrics GROUP BY region"
+}
+```
+
+必填字段如上；仅filter可省略或为null，dimensions可为空，measures至少一个。拒绝未知JSON字段；source.columns至少一列。type首版仅`utf8`、`int64`、`boolean`。Decimal、浮点、日期时间等返回不支持，不能自动降为字符串或DOUBLE。只接受所列dialect/profile值，不能静默回退Generic dialect；profile表示逐步实现的合同，响应还须注明本切片能力范围。
+
+定义和schema的名称均限制为小写ASCII标识符`[a-z_][a-z0-9_]*`，单名1—63字节。列名唯一；dimension和measure共用公开命名空间，禁止重名；definition.name与source.name不同。SQL未引用标识符按PG规则折叠；双引号标识符精确匹配。仅绑定本请求，无catalog、默认schema或会话对象。
+
+## 表达式与查询子集
+
+- dimension.expr仅允许源列引用，可通过公开名称重命名。禁止聚合、MEASURE及引用其他定义字段。
+- measure.expr仅允许`SUM(int64_column)`、`COUNT(*)`、`COUNT(column)`、`COUNT(DISTINCT column)`；列类型来自本请求。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- filter及查询WHERE只接受列与同类型字面量的`= <> < <= > >=`比较（boolean仅`= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT`和括号。数字是int64范围内整数；NULL判断用IS NULL。定义filter绑定源列，消费WHERE绑定公开维度，均发生于聚合之前。
+- query是恰好一条SELECT，可有末尾分号。FROM恰好是definition.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
+- GROUP BY仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。选择的每个维度必须出现在GROUP BY；GROUP BY维度也必须出现在SELECT。至少选择一个MEASURE，零维度即全局聚合；首切片不提供dimension-only查询。
+- MEASURE只允许一个度量标识符参数（可带FROM别名限定）。禁止普通表达式参数、维度参数、未知参数、外层DISTINCT/FILTER/OVER和聚合嵌套；不能出现在WHERE或GROUP BY。查询不能直接调用SUM/COUNT，也不能直接投影measure名称。
+- ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
+
+结果类型：维度继承源列类型与nullable；SUM(int64)为int64、nullable=true；COUNT系列为int64、nullable=false。空集全局SUM为NULL、COUNT为0；空集分组无行。SUM溢出不得绕回，执行oracle应返回错误；编译阶段不扫描数据，不能预报数据依赖的溢出。SUM忽略NULL，COUNT(column)/COUNT(DISTINCT column)排除NULL。
+
+SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返回UNSUPPORTED_SYNTAX，不能误报PG语法不合法。无真实schema发现：请求schema是编译依据，成功不保证源表存在或后端可执行。
+
+## 输出与错误合同
+
+成功HTTP 200 / CLI退出0，返回同一JSON：
+
+```json
+{
+  "semantic_profile": "metric_pg@1",
+  "capability_set": "semantic_compile_v1",
+  "output_schema": [
+    {"name": "region", "type": "utf8", "nullable": true},
+    {"name": "revenue", "type": "int64", "nullable": true}
+  ],
+  "logical_plan": {"format": "datafusion_logical_plan_text", "text": "..."},
+  "diagnostics": []
+}
+```
+
+output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展示，不承诺跨DataFusion版本文本稳定，不是目标SQL或可反序列化的公共IR。响应来自已绑定且类型检查通过的实际计划；内部不得有MEASURE/未解析指标节点。生产编译路径不得collect或执行TableProvider扫描；schema-only provider的scan应明确失败以防意外执行。
+
+错误结构：`{"error":{"code":"UNKNOWN_FIELD","stage":"query_bind","path":"/query","message":"..."}}`。code/stage/path为稳定机器字段，message不作为精确匹配合同。path是指向输入字段的JSON Pointer；根错误用空字符串，不强制首版提供SQL字符偏移。一次返回首个错误，按请求→定义声明顺序→查询顺序校验。
+
+| 情形 | HTTP | code | stage |
+|---|---:|---|---|
+| JSON错误、缺字段、未知字段、参数形状错误 | 400 | INVALID_REQUEST | request |
+| dialect/profile不支持 | 422 | UNSUPPORTED_PROFILE | request |
+| 类型标签不支持 | 422 | UNSUPPORTED_TYPE | definition |
+| 重名、非法命名、定义不满足约束 | 422 | INVALID_DEFINITION | definition |
+| SQL/表达式无法解析 | 422 | SQL_PARSE_ERROR | definition或query_parse |
+| 合法AST超出子集 | 422 | UNSUPPORTED_SYNTAX | definition或query_bind |
+| 查询试图访问源表、其他关系 | 422 | UNKNOWN_RELATION | query_bind |
+| 字段不存在或不在当前公开作用域 | 422 | UNKNOWN_FIELD | definition或query_bind |
+| MEASURE参数、位置、修饰符不合法 | 422 | INVALID_MEASURE | query_bind |
+| 维度分组或输出名称不合法 | 422 | INVALID_QUERY | query_bind |
+| 参数类型、谓词类型不匹配 | 422 | TYPE_ERROR | definition或plan |
+| body或结构预算超限 | 413或422 | RESOURCE_LIMIT | request |
+| 非JSON媒体类型 | 415 | INVALID_REQUEST | request |
+| 内部非预期错误 | 500 | INTERNAL_ERROR | internal |
+
+优先识别非法MEASURE形状，再应用通用AST白名单。CLI成功JSON写stdout；上述用户错误及本地文件/参数读取错误退出2并写stderr（文件错误code为INPUT_IO_ERROR，stage为request，path为空），内部错误退出1；失败stdout为空。CLI参数语法错误可沿用Clap原生文本。HTTP不回显内部堆栈或系统路径。
+
+预算：请求体最多256 KiB（HTTP超限413，CLI退出2）；query、filter和每个expr各最多16 KiB；最多128个源列、32个维度、32个度量；SQL AST深度最多64。其他结构超限HTTP422。检查尺寸后解析，并设置parser递归上限；不得仅在无限递归解析结束后检查。API最多4个编译任务并发，占满即503/COMPILER_BUSY、stage=request，不无限排队；CPU规划通过有界阻塞任务执行。任务完成前保留许可，包括客户端断开后。
+
+实现本切片时`/healthz`保持200；`/readyz`仅当本地编译器初始化成功后200（status=ready、capabilities=[compile]），不表示后端查询可用。初始化失败应启动失败；不得以空实现报告ready。原000切片的compile=404及ready=503是骨架阶段历史合同，实现时更新对应活动测试并在000证据中注明被本切片替代。
+
+## 验收场景
+
+统一oracle数据：`(region, amount)`为`('east',10),('east',20),('west',7),('west',NULL),(NULL,5),('east',-1)`，schema同请求，定义filter为`amount >= 0`。filter先排除NULL和负数，剩4行。无ORDER BY按多重集合比较；显式排序则逐行比较。
+
+| ID | 可观察结果 |
+|---|---|
+| H101 | 示例查询编译成功，schema为region:utf8?、revenue:int64?；计划经测试内存provider执行得到east=30、west=7、NULL=5；无MEASURE残留。 |
+| H102 | 去掉维度和GROUP BY，全局revenue=42、orders=4；WHERE region='east'得到30和2，证明两层filter在聚合前作用。 |
+| H103 | 同一数据额外包含nullable utf8源列channel并定义同名维度：六行依序web/store/web/store/web/web；两维分组得到(east,web)=10、(east,store)=20、(west,web)=7、(NULL,web)=5。公开维度改名area→region后仍按源region分组；限定名、大小写折叠和精确双引号按合同处理。 |
+| H104 | 无定义filter时SUM(amount)=41、COUNT(*)=6、COUNT(amount)=5、COUNT(DISTINCT region)=2；空输入全局SUM=NULL/COUNT=0，分组为空；两行int64::MAX与1的SUM执行报溢出，不绕回。 |
+| H105 | 消费查询直接访问amount、source表sales或裸revenue分别报UNKNOWN_FIELD、UNKNOWN_RELATION、INVALID_MEASURE；MEASURE(region)、MEASURE(revenue+1)、错误位置、DISTINCT/FILTER/OVER修饰均报INVALID_MEASURE。 |
+| H106 | SQL解析错误定位/query或具体/definition/.../expr；JOIN/子查询/HAVING及星号等合法但超范围AST报UNSUPPORTED_SYNTAX；多条语句拒绝，不能只编译第一条。 |
+| H107 | 重名、未知源列、SUM(utf8)、非法布尔filter、定义间引用及未被使用的坏度量均拒绝；分别断言code/stage/path，不能只断言失败。 |
+| H108 | 不支持的profile/type、未知JSON字段、所有预算边界与超限、深度限制及非JSON请求按合同拒绝；4个许可均被持有时下一请求返回COMPILER_BUSY，取消请求不能提前释放运行中任务许可。 |
+| H109 | API和CLI处理同一fixture产生相同schema和错误code/stage/path；CLI文件/stdin、退出码与输出流正确；生产编译路径的扫描计数为0；实际HTTP与CLI冒烟通过。 |
+| H110 | 分组缺失、输出重名和非法GROUP BY拒绝；ORDER BY region ASC NULLS LAST LIMIT 2在oracle中输出east=30、west=7；ready仅标记compile能力。 |
+
+所有映射初始pending；不得用占位通过测试证明以上行为。实现前先建立断言并观察预期失败，实际通过后更新状态与证据。

@@ -1,0 +1,16 @@
+[package]
+name = "metric-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[[bin]]
+name = "metric"
+path = "src/main.rs"
+[dependencies]
+metric-api = { path = "../metric-api" }
+axum.workspace = true
+clap.workspace = true
+tokio.workspace = true
+[lints]
+workspace = true
