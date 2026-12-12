@@ -1,7 +1,8 @@
-//! 语义编译基座：请求合同、定义/查询绑定入口和类型化逻辑计划。
+//! 语义编译基座：请求合同、定义体与catalog绑定、查询绑定入口和类型化逻辑计划。
 
 pub mod contract;
 mod definition;
+mod metric_view;
 mod query;
 mod source;
 mod sql;
@@ -25,6 +26,7 @@ pub enum ErrorCode {
     InvalidRequest,
     UnsupportedProfile,
     UnsupportedType,
+    InvalidCatalog,
     InvalidDefinition,
     SqlParseError,
     UnsupportedSyntax,
@@ -42,6 +44,7 @@ pub enum ErrorCode {
 pub enum Stage {
     Request,
     Definition,
+    Catalog,
     QueryParse,
     QueryBind,
     Plan,
@@ -55,6 +58,7 @@ impl ErrorCode {
             Self::InvalidRequest => "INVALID_REQUEST",
             Self::UnsupportedProfile => "UNSUPPORTED_PROFILE",
             Self::UnsupportedType => "UNSUPPORTED_TYPE",
+            Self::InvalidCatalog => "INVALID_CATALOG",
             Self::InvalidDefinition => "INVALID_DEFINITION",
             Self::SqlParseError => "SQL_PARSE_ERROR",
             Self::UnsupportedSyntax => "UNSUPPORTED_SYNTAX",
@@ -75,6 +79,7 @@ impl Stage {
         match self {
             Self::Request => "request",
             Self::Definition => "definition",
+            Self::Catalog => "catalog",
             Self::QueryParse => "query_parse",
             Self::QueryBind => "query_bind",
             Self::Plan => "plan",
@@ -184,8 +189,8 @@ pub fn compile_with_source(
         return Err(CompileError::new(
             ErrorCode::InvalidRequest,
             Stage::Request,
-            "/definition/source/columns",
-            "源表提供器的schema与请求声明不一致",
+            format!("/catalog/tables/{}/columns", definition.table),
+            "源表提供器的schema与catalog声明不一致",
         ));
     }
     build(&definition, &request.query, source)

@@ -6,55 +6,76 @@
 
 建立一个可经API和CLI观察的最小语义编译闭环：请求内定义 → PG AST → 公开字段绑定 → MEASURE展开 → DataFusion类型化LogicalPlan。查询粒度由消费查询决定；隐藏源字段不能从消费查询直接访问。
 
-首切片只接受一个请求内的asset source及其schema，不读取真实表。定义不持久化、不依赖会话；JSON是传输合同，不是模型管理系统。计算基座在实现时引入DataFusion及兼容Arrow。产品不执行数据查询；测试可用内存数据执行编译出的同一个计划作为语义oracle。
+定义体采用Spark metric_view 0.1的YAML结构（version/source/filter/dimensions/measures）。source只接受表名（asset）；物理表schema来自请求内独立的catalog文档，不读取真实表。生产环境的catalog由数据目录或元数据接口提供，本切片只定义其文档形状。定义不持久化、不依赖会话；JSON请求是传输合同，不是模型管理系统。计算基座使用DataFusion及兼容Arrow。产品不执行数据查询；测试可用内存数据执行编译出的同一个计划作为语义oracle。
 
-非目标：YAML、DDL、SQLSource、目录/版本管理、持久化、管理界面、后端连接、目标SQL生成、跨表JOIN、CTE、子查询、窗口、派生指标、UDF、远端执行和本地补偿策略。本切片仅覆盖Spark能力矩阵中的一部分，不宣称达到完整能力下限。Doris/Druid/PrestoDB适配另立切片。
+非目标：`CREATE VIEW ... WITH METRICS` DDL、SQLSource（source写SQL，另立切片）、0.1以外的YAML版本、Spark表达式方言（表达式保持PG，Spark原文需先迁移）、后端物理类型到类型标签的映射、目录/版本管理、持久化、管理界面、后端连接、目标SQL生成、跨表JOIN、CTE、子查询、窗口、派生指标、UDF、远端执行和本地补偿策略。本切片仅覆盖Spark能力矩阵中的一部分，不宣称达到完整能力下限。Doris/Druid/PrestoDB适配另立切片。
 
 ## 输入合同
 
-`POST /v1/compile`，Content-Type为`application/json`。CLI：`metric compile --request <path|->`，`-`表示stdin；离线调用同一编译核心，不启动或请求HTTP服务。
+`POST /v1/compile`，Content-Type为`application/json`。CLI有两种互斥形式，均离线调用同一编译核心，不启动或请求HTTP服务：`metric compile --request <path|->`读取与API相同的JSON请求（`-`表示stdin）；`metric compile --name <视图名> --metric-view <yaml路径> --catalog <json路径> --query <path|->`分别读取定义体、catalog和查询，由CLI组装为同一请求。
 
 ```json
 {
   "input_dialect": "postgresql",
   "semantic_profile": "metric_pg@1",
-  "definition": {
+  "metric_view": {
     "name": "sales_metrics",
-    "source": {
-      "name": "sales",
-      "columns": [
-        {"name": "region", "type": "utf8", "nullable": true},
-        {"name": "amount", "type": "int64", "nullable": true}
-      ]
-    },
-    "filter": "amount >= 0",
-    "dimensions": [{"name": "region", "expr": "region"}],
-    "measures": [
-      {"name": "revenue", "expr": "SUM(amount)"},
-      {"name": "orders", "expr": "COUNT(*)"}
+    "definition": "version: \"0.1\"\nsource: sales\nfilter: amount >= 0\n..."
+  },
+  "catalog": {
+    "tables": [
+      {
+        "name": "sales",
+        "columns": [
+          {"name": "region", "type": "utf8", "nullable": true},
+          {"name": "amount", "type": "int64", "nullable": true}
+        ]
+      }
     ]
   },
   "query": "SELECT region, MEASURE(revenue) AS revenue FROM sales_metrics GROUP BY region"
 }
 ```
 
-必填字段如上；仅filter可省略或为null，dimensions可为空，measures至少一个。拒绝未知JSON字段；source.columns至少一列。type首版仅`utf8`、`int64`、`boolean`。Decimal、浮点、日期时间等返回不支持，不能自动降为字符串或DOUBLE。只接受所列dialect/profile值，不能静默回退Generic dialect；profile表示逐步实现的合同，响应还须注明本切片能力范围。
+metric_view.definition是一份YAML文档字符串，上例展开为：
 
-定义和schema的名称均限制为小写ASCII标识符`[a-z_][a-z0-9_]*`，单名1—63字节。列名唯一；dimension和measure共用公开命名空间，禁止重名；definition.name与source.name不同。SQL未引用标识符按PG规则折叠；双引号标识符精确匹配。仅绑定本请求，无catalog、默认schema或会话对象。
+```yaml
+version: "0.1"
+source: sales
+filter: amount >= 0
+dimensions:
+  - name: region
+    expr: region
+measures:
+  - name: revenue
+    expr: SUM(amount)
+  - name: orders
+    expr: COUNT(*)
+```
+
+请求字段全部必填，拒绝未知JSON字段。只接受所列dialect/profile值，不能静默回退Generic dialect；profile表示逐步实现的合同，响应还须注明本切片能力范围。
+
+定义体字段与Spark metric_view 0.1一致：version、source必填；filter可省略或为null；dimensions可省略或为空；measures至少一个；每个维度/度量恰好有name和expr。视图名称不在定义体内（Spark中来自CREATE VIEW），由metric_view.name提供。YAML读取规则：单个文档、根为mapping；标量一律按文本读取，因此`version: 0.1`与`version: "0.1"`等价；拒绝未知键、重复键、锚点、别名、显式tag和多文档。plain风格的空值、`~`、`null`、`Null`、`NULL`表示null：filter为null等同省略，dimensions、measures为null等同空列表，其余字段为null即拒绝；带引号的同名文本仍是文本。流首BOM忽略；含NUL字符的定义体拒绝。version仅接受0.1。
+
+source是表名：PG标识符，可多段，未引用折叠、双引号精确。它必须与catalog中恰好一张表的name逐段相等；没有默认catalog/schema或会话上下文。各段只能是未引用或双引号标识符，单引号文本不是表名。source若能解析为SQL语句则返回UNSUPPORTED_SYNTAX（SQLSource另立切片），两者都不是则为SQL_PARSE_ERROR。
+
+catalog.tables每项有name（以点分隔的表全名）和columns。只有被source引用的表参与校验：name为1—3段，至少一列，列名唯一，每列type仅`utf8`、`int64`、`boolean`。Decimal、浮点、日期时间等返回不支持，不能自动降为字符串或DOUBLE；该表任一列类型不支持即拒绝，按实际引用的列裁剪留待后续。其余表不校验，因此catalog可以携带本切片尚不支持的表。
+
+metric_view.name、被引用表名的各段及其列名、维度和度量名均限制为小写ASCII标识符`[a-z_][a-z0-9_]*`，单名1—63字节。dimension和measure共用公开命名空间，禁止重名；metric_view.name不得与catalog中任何单段表名相同。SQL未引用标识符按PG规则折叠；双引号标识符精确匹配。仅绑定本请求，无默认schema或会话对象。
 
 ## 表达式与查询子集
 
 - dimension.expr仅允许源列引用，可通过公开名称重命名。禁止聚合、MEASURE及引用其他定义字段。
-- measure.expr仅允许`SUM(int64_column)`、`COUNT(*)`、`COUNT(column)`、`COUNT(DISTINCT column)`；列类型来自本请求。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- measure.expr仅允许`SUM(int64_column)`、`COUNT(*)`、`COUNT(column)`、`COUNT(DISTINCT column)`；列类型来自catalog中被引用的表。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
 - filter及查询WHERE只接受列与同类型字面量的`= <> < <= > >=`比较（boolean仅`= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT`和括号。数字是int64范围内整数；NULL判断用IS NULL。定义filter绑定源列，消费WHERE绑定公开维度，均发生于聚合之前。
-- query是恰好一条SELECT，可有末尾分号。FROM恰好是definition.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
+- query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。选择的每个维度必须出现在GROUP BY；GROUP BY维度也必须出现在SELECT。至少选择一个MEASURE，零维度即全局聚合；首切片不提供dimension-only查询。
 - MEASURE只允许一个度量标识符参数（可带FROM别名限定）。禁止普通表达式参数、维度参数、未知参数、外层DISTINCT/FILTER/OVER和聚合嵌套；不能出现在WHERE或GROUP BY。查询不能直接调用SUM/COUNT，也不能直接投影measure名称。
 - ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
 
 结果类型：维度继承源列类型与nullable；SUM(int64)为int64、nullable=true；COUNT系列为int64、nullable=false。空集全局SUM为NULL、COUNT为0；空集分组无行。SUM溢出不得绕回，执行oracle应返回错误；编译阶段不扫描数据，不能预报数据依赖的溢出。SUM忽略NULL，COUNT(column)/COUNT(DISTINCT column)排除NULL。
 
-SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返回UNSUPPORTED_SYNTAX，不能误报PG语法不合法。无真实schema发现：请求schema是编译依据，成功不保证源表存在或后端可执行。
+SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返回UNSUPPORTED_SYNTAX，不能误报PG语法不合法。无真实schema发现：请求内catalog是编译依据，成功不保证源表存在或后端可执行。
 
 ## 输出与错误合同
 
@@ -75,17 +96,18 @@ SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返�
 
 output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展示，不承诺跨DataFusion版本文本稳定，不是目标SQL或可反序列化的公共IR。响应来自已绑定且类型检查通过的实际计划；内部不得有MEASURE/未解析指标节点。生产编译路径不得collect或执行TableProvider扫描；schema-only provider的scan应明确失败以防意外执行。
 
-错误结构：`{"error":{"code":"UNKNOWN_FIELD","stage":"query_bind","path":"/query","message":"..."}}`。code/stage/path为稳定机器字段，message不作为精确匹配合同。path是指向输入字段的JSON Pointer；根错误用空字符串，不强制首版提供SQL字符偏移。一次返回首个错误，按请求→定义声明顺序→查询顺序校验。
+错误结构：`{"error":{"code":"UNKNOWN_FIELD","stage":"query_bind","path":"/query","message":"..."}}`。code/stage/path为稳定机器字段，message不作为精确匹配合同。path是指向请求字段的JSON Pointer；定义体内部按解析后的YAML结构继续寻址，例如`/metric_view/definition/measures/0/expr`，YAML语法错误定位到`/metric_view/definition`并在message中给出行列。根错误用空字符串，不强制首版提供SQL字符偏移。一次返回首个错误，校验顺序为：请求（含定义体尺寸）→视图名称→定义体YAML结构（含measures至少一个）→source及其引用的catalog表→视图名称与表名冲突→filter、维度、度量（声明顺序）→查询。
 
 | 情形 | HTTP | code | stage |
 |---|---:|---|---|
 | JSON错误、缺字段、未知字段、参数形状错误 | 400 | INVALID_REQUEST | request |
 | dialect/profile不支持 | 422 | UNSUPPORTED_PROFILE | request |
-| 类型标签不支持 | 422 | UNSUPPORTED_TYPE | definition |
-| 重名、非法命名、定义不满足约束 | 422 | INVALID_DEFINITION | definition |
+| 被引用表的名称、列名非法或重复，表无列，表名匹配多张表 | 422 | INVALID_CATALOG | catalog |
+| 被引用表的类型标签不支持 | 422 | UNSUPPORTED_TYPE | catalog |
+| YAML语法或结构错误、version不支持、重名、非法命名、定义不满足约束 | 422 | INVALID_DEFINITION | definition |
 | SQL/表达式无法解析 | 422 | SQL_PARSE_ERROR | definition或query_parse |
-| 合法AST超出子集 | 422 | UNSUPPORTED_SYNTAX | definition或query_bind |
-| 查询试图访问源表、其他关系 | 422 | UNKNOWN_RELATION | query_bind |
+| 合法AST超出子集，含source写SQL | 422 | UNSUPPORTED_SYNTAX | definition或query_bind |
+| source表不在catalog；查询试图访问源表、其他关系 | 422 | UNKNOWN_RELATION | definition或query_bind |
 | 字段不存在或不在当前公开作用域 | 422 | UNKNOWN_FIELD | definition或query_bind |
 | MEASURE参数、位置、修饰符不合法 | 422 | INVALID_MEASURE | query_bind |
 | 维度分组或输出名称不合法 | 422 | INVALID_QUERY | query_bind |
@@ -96,7 +118,7 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 
 优先识别非法MEASURE形状，再应用通用AST白名单。CLI成功JSON写stdout；上述用户错误及本地文件/参数读取错误退出2并写stderr（文件错误code为INPUT_IO_ERROR，stage为request，path为空），内部错误退出1；失败stdout为空。CLI参数语法错误可沿用Clap原生文本。HTTP不回显内部堆栈或系统路径。
 
-预算：请求体最多256 KiB（HTTP超限413，CLI退出2）；query、filter和每个expr各最多16 KiB；最多128个源列、32个维度、32个度量；SQL AST深度最多64。其他结构超限HTTP422。检查尺寸后解析，并设置parser递归上限；不得仅在无限递归解析结束后检查。API最多4个编译任务并发，占满即503/COMPILER_BUSY、stage=request，不无限排队；CPU规划通过有界阻塞任务执行。任务完成前保留许可，包括客户端断开后。
+预算：请求体最多256 KiB（HTTP超限413，CLI退出2）；定义体YAML最多64 KiB；query、source、filter和每个expr各最多16 KiB；被引用表最多128列，最多32个维度、32个度量；SQL AST深度最多64。其他结构超限HTTP422。检查尺寸后解析，并设置parser递归上限；不得仅在无限递归解析结束后检查。API最多4个编译任务并发，占满即503/COMPILER_BUSY、stage=request，不无限排队；CPU规划通过有界阻塞任务执行。任务完成前保留许可，包括客户端断开后。
 
 实现本切片时`/healthz`保持200；`/readyz`仅当本地编译器初始化成功后200（status=ready、capabilities=[compile]），不表示后端查询可用。初始化失败应启动失败；不得以空实现报告ready。原000切片的compile=404及ready=503是骨架阶段历史合同，实现时更新对应活动测试并在000证据中注明被本切片替代。
 
@@ -116,5 +138,6 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 | H108 | 不支持的profile/type、未知JSON字段、所有预算边界与超限、深度限制及非JSON请求按合同拒绝；4个许可均被持有时下一请求返回COMPILER_BUSY，取消请求不能提前释放运行中任务许可。 |
 | H109 | API和CLI处理同一fixture产生相同schema和错误code/stage/path；CLI文件/stdin、退出码与输出流正确；生产编译路径的扫描计数为0；实际HTTP与CLI冒烟通过。 |
 | H110 | 分组缺失、输出重名和非法GROUP BY拒绝；ORDER BY region ASC NULLS LAST LIMIT 2在oracle中输出east=30、west=7；ready仅标记compile能力。 |
+| H111 | 定义体为Spark 0.1结构的YAML：规格示例原文编译并得到H101的结果；`version: 0.1`与带引号写法等价；多段source按catalog全名解析；catalog携带未被引用且类型不支持的表时仍可编译。缺version/source、未知键、重复键、锚点/别名、多文档、非0.1版本及YAML语法错误报INVALID_DEFINITION；source为SQL报UNSUPPORTED_SYNTAX，表不在catalog报UNKNOWN_RELATION；被引用表列重名或表名匹配多张表报INVALID_CATALOG，含不支持类型报UNSUPPORTED_TYPE；均断言code/stage/path。 |
 
 所有映射初始pending；不得用占位通过测试证明以上行为。实现前先建立断言并观察预期失败，实际通过后更新状态与证据。

@@ -130,6 +130,57 @@ pub(crate) fn parse_expression(
     Ok(expr)
 }
 
+/// 定义体source的表引用：返回按PG规则折叠后的各段名称。
+///
+/// 与Spark一致，先按多段标识符解析；失败后若能解析为SQL语句，说明是尚未支持的SQL来源。
+pub(crate) fn parse_table_reference(text: &str, path: &str) -> Result<Vec<String>, CompileError> {
+    check_size(text, path)?;
+    if text.trim().is_empty() {
+        return Err(CompileError::new(
+            ErrorCode::InvalidDefinition,
+            Stage::Definition,
+            path,
+            "source不能为空",
+        ));
+    }
+    if let Some(parts) = multipart_identifier(text) {
+        return Ok(parts);
+    }
+    if parse_statements(text, Stage::Definition, path)?.is_empty() {
+        return Err(CompileError::new(
+            ErrorCode::SqlParseError,
+            Stage::Definition,
+            path,
+            "source既不是表名也不是SQL语句",
+        ));
+    }
+    Err(CompileError::new(
+        ErrorCode::UnsupportedSyntax,
+        Stage::Definition,
+        path,
+        "source为SQL的定义尚未支持，只接受表名",
+    ))
+}
+
+/// 整段文本恰好是以点分隔的标识符时返回各段，否则返回None。
+fn multipart_identifier(text: &str) -> Option<Vec<String>> {
+    let mut parser = Parser::new(&PostgreSqlDialect {}).try_with_sql(text).ok()?;
+    let name = parser.parse_object_name(false).ok()?;
+    if parser.peek_token().token != Token::EOF {
+        return None;
+    }
+    name.0
+        .iter()
+        .map(|part| match part {
+            // 解析器也把单引号字符串当作标识符接受；表名只允许未引用或双引号。
+            ObjectNamePart::Identifier(ident) if matches!(ident.quote_style, None | Some('"')) => {
+                Some(fold(ident))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 fn check_size(sql: &str, path: &str) -> Result<(), CompileError> {
     if sql.len() > MAX_SQL_BYTES {
         return Err(CompileError::new(

@@ -10,6 +10,7 @@ async-trait.workspace = true
 datafusion = { version = "=55.2.0", default-features = false, features = ["sql", "recursive_protection"] }
 
 serde = { version = "1", features = ["derive"] }
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [dev-dependencies]
 tokio.workspace = true

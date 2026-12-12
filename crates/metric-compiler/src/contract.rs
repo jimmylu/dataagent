@@ -11,23 +11,30 @@ pub const CAPABILITY_SET: &str = "semantic_compile_v1";
 pub struct CompileRequest {
     pub input_dialect: String,
     pub semantic_profile: String,
-    pub definition: Definition,
+    pub metric_view: MetricViewInput,
+    pub catalog: Catalog,
     pub query: String,
 }
 
+/// 视图名称与定义体；定义体是Spark metric view 0.1结构的YAML文本，由绑定器解析。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Definition {
+pub struct MetricViewInput {
     pub name: String,
-    pub source: Source,
-    pub filter: Option<String>,
-    pub dimensions: Vec<NamedExpression>,
-    pub measures: Vec<NamedExpression>,
+    pub definition: String,
+}
+
+/// 物理表元数据文档；生产环境由数据目录或元数据接口提供。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalog {
+    pub tables: Vec<Table>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Source {
+pub struct Table {
+    /// 以点分隔的1—3段全名，例如`main.shop.sales`。
     pub name: String,
     pub columns: Vec<Column>,
 }
@@ -39,13 +46,6 @@ pub struct Column {
     #[serde(rename = "type")]
     pub data_type: String,
     pub nullable: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NamedExpression {
-    pub name: String,
-    pub expr: String,
 }
 
 #[derive(Debug, Serialize)]

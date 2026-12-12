@@ -1,5 +1,47 @@
 # 001 验证证据
 
+## 提交前复核（2026-12-12，T4/T4a/T4b）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、切片映射检查、fmt、Clippy（-D warnings）、25个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋11个业务编译）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T4b记录的测试数一致。
+- 本批T4/T4a/T4b改动已本地提交，未推送远端；下文各节中的"本次改动未commit/push"以本节为准。
+- 限制不变：未执行cargo audit，未运行远端CI；H108—H110仍为pending，状态draft。
+
+## T4a/T4b定义合同对齐Spark（2026-12-12，本地验证完成）
+
+- 依据：用户2026-12-12确认定义体用YAML、source写SQL另立切片、表达式方言保持PG。请求合同改为`metric_view{name, definition}`＋`catalog{tables[{name, columns}]}`；`definition`是Spark metric view 0.1结构的YAML文本，物理表元数据只来自catalog。旧的内联JSON定义形状已移除，不保留兼容入口。
+- 先改规格再改代码：spec.md（输入合同、错误表、校验顺序、预算、CLI两种形式、H111）、plan.md、spec.toml、tasks.md、dependencies.md（yaml-rust2 0.13.2，`default-features = false`，Cargo.lock新增arraydeque、hashlink、yaml-rust2）。
+- 红灯：DTO改为新形状、`definition::bind`以内部错误占位后，`cargo test -p metric-compiler --offline`退出101；`semantic_compile`的10个测试全部失败，原因均为占位返回`(InternalError, Internal, "")`，其余11个测试（受检SUM、合同形状、依赖前提）通过。日志`.artifacts/t4a-red.log`。既有H101—H107测试只改了夹具渲染（测试模型→YAML定义体＋catalog）和错误路径（`/definition/...`→`/metric_view/definition/...`、`/metric_view/name`、`/catalog/tables/0/columns/...`），断言的语义不变；源列重名、列名非法、表无列三项的期望由`(INVALID_DEFINITION, definition)`改为`(INVALID_CATALOG, catalog)`，与新错误表一致。
+- 实现：新增`metric_view.rs`（按字段结构消费yaml-rust2事件流，不建通用YAML树，不随嵌套深度递归）；`sql.rs`新增`parse_table_reference`（先按多段标识符、再按SQL语句分类，与Spark `Source.apply`顺序一致）；`definition.rs`新增`bind_source`（按全名逐段匹配恰好一张表，只校验被引用表）；`lib.rs`新增`INVALID_CATALOG`与stage `catalog`。同一命令退出0，21个测试通过（日志`.artifacts/t4b-green.log`）。
+- 断言有效性：19个临时变异逐个应用、运行`semantic_compile`、恢复并核对文件哈希，全部被发现（日志`.artifacts/t4b-mutation.log`记录前18个，第19个“不校验表名各段”单独运行）。覆盖：语法预扫描、重复键、锚点、tag、`~`为null、多文档、version、路径转义、定义体预算、维度/度量上限、同名表、视图名与表名冲突、source折叠、表名后多余内容、SQL来源分类、表名段数与各段合法性、未引用表不校验、列重名。变异只覆盖这19处。
+- 独立只读审查（未运行代码，结论由我逐条写成测试复核）：未发现panic、事件流错位或无界资源路径；5条成立并已修复，均先红后绿（`.artifacts/t4b-review-red.log`为首个红灯，`.artifacts/t4b-review-steps.log`记录每修一条后失败点前移）：
+  1. 定义体含NUL字符时，其后的内容被读取器当作流结束而静默丢弃，文档仍被接受→改为`(INVALID_DEFINITION, definition, /metric_view/definition)`。
+  2. `source: "'sales'"`被当作表名接受（sqlparser把单引号字符串也当标识符）→表名各段只允许未引用或双引号，现为SQL_PARSE_ERROR。
+  3. 流首BOM被并入第一个键，报出含不可见字符的“未知字段”路径→忽略流首BOM。
+  4. 视图名称先于定义体尺寸校验→尺寸预算提前到请求阶段。
+  5. “measures至少一个”晚于source和catalog→归入定义体结构校验。
+  回归测试`metric_view_review_regressions_keep_contract`另固定了审查指出的测试缺口：恰好128列、source恰好16 KiB、键上的锚点/tag/复杂键、不同引号写法的重复键、容器上的锚点和tag、plain null与带引号`"null"`的区别、视图名与多段表名末段相同应允许；`tests/contract.rs`补充嵌套层级必填字段与`definition`传对象的拒绝。该测试不映射H编号。
+- 规格随修复补充的条文：null写法的适用范围、BOM与NUL、表名段的引号规则、完整校验顺序。
+- 完整门禁：`python3 scripts/check.py`退出0（日志`.artifacts/t4b-check.log`）：6个Python门禁测试、切片映射检查、fmt、Clippy（-D warnings）、25个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋11个业务编译）及rustdoc全部通过。H111移除pending；H108—H110仍pending，状态draft。
+- 已知偏差与限制：
+  - 未加引号的保留字（如`source: select`、`source: table`）被当作普通标识符：catalog无此表时报UNKNOWN_RELATION，有则可编译。sqlparser不按PG保留字表拒绝，本次未自建保留字表。
+  - `%YAML`指令和未知指令后接`---`时被读取器接受；别名分支实际不可达（引用已定义的锚点时锚点先被拒绝，引用未定义的锚点由读取器报语法错误）。
+  - flow嵌套超过读取器的256层上限按YAML语法错误报告，不是RESOURCE_LIMIT。
+  - filter、expr、query各自的16 KiB边界仍只有T3/T4的既有覆盖，HTTP层预算属于H108（T5）。
+  - CLI的`--name/--metric-view/--catalog/--query`形式只写入了规格，T5实现；API/CLI骨架尚未接入compile。
+  - SQL来源切片尚未建立规格目录。
+  - 未执行cargo audit和远端CI；本次改动未commit/push。
+
+## T4核心矩阵（2026-12-12，本地验证完成）
+
+- 基线：T2/T3及审查修复已在提交f867831中；本次只新增测试和文档，未改动`crates/metric-compiler/src`。
+- 在`semantic_compile.rs`新增6个测试：`global_grain_and_filters_preserve_semantics`（H102）、`multiple_dimensions_and_identifier_scopes`（H103）、`null_empty_distinct_and_overflow_contracts`（H104）、`distinguishes_parse_errors_from_unsupported_syntax`（H106）、`validates_all_definitions_and_types`（H107）、`grouping_and_ordering_core_contract`（H110的编译器核心部分）。成功用例执行编译器生成的实际计划，结果按物理类型严格读取、不做类型转换；拒绝用例逐条断言code/stage/path。
+- 没有取得红灯：`cargo test -p metric-compiler --offline --test semantic_compile`首次运行即退出0，9个测试通过（日志`.artifacts/t4-red.log`）。这些行为已由T3实现和审查修复覆盖，新测试没有发现生产缺陷。
+- 因首次即通过，改用临时变异确认断言有效（脚本逐个修改`src`、运行同一命令、再从备份恢复，恢复后文件哈希一致；日志`.artifacts/t4-mutation.log`）。7个变异全部被发现：丢弃消费WHERE→H102失败；表别名不生效→H103失败；SUM改回原生int64累加→H104失败；多语句只取第一条→H106失败；SUM接受utf8列→H107失败；NULL排序默认值取反→H110核心失败；不折叠未加引号标识符→9个测试全部失败。变异只覆盖这7处，不等于全部断言都经过反向验证。
+- 规格映射：H102、H103、H104、H106、H107移除pending。H110保持pending，其映射指向尚未建立的`crates/metric-api/tests/compile.rs`，ready能力标记属于T5；H108、H109同样待T5/T6。
+- 规格未逐条规定、由测试固定下来的错误码选择：多条语句和非SELECT语句报UNSUPPORTED_SYNTAX/query_bind；GROUP BY序号、ALL、ROLLUP报UNSUPPORTED_SYNTAX，GROUP BY输出别名报UNKNOWN_FIELD；ORDER BY非输出名称报INVALID_QUERY；查询直接调用SUM/COUNT报UNSUPPORTED_SYNTAX；LIMIT超过10000报RESOURCE_LIMIT/request。
+- 完整门禁：`python3 scripts/check.py`退出0（日志`.artifacts/t4-check.log`）：6个Python门禁测试、切片映射检查、fmt、Clippy（-D warnings）、23个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋9个业务编译）及rustdoc全部通过。
+- 限制：T4未做独立审查；未执行cargo audit和远端CI；本次改动未commit/push。切片状态仍为draft。
+
 ## 提交前复核（2026-12-12）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、切片映射、fmt、Clippy（-D warnings）、17个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋3个业务编译）与rustdoc全部通过；最终日志`.artifacts/check.log`。

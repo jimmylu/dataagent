@@ -1,5 +1,5 @@
-//! 请求内定义绑定：名称、源schema、filter、维度和度量。
-//! 全部定义都会校验，不因查询未引用而跳过。
+//! 定义绑定：视图名称、定义体YAML、source引用的catalog表、filter、维度和度量。
+//! 全部定义都会校验，不因查询未引用而跳过；catalog中未被引用的表不校验。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -12,14 +12,16 @@ use datafusion::sql::sqlparser::ast::{
     DuplicateTreatment, Expr as AstExpr, Function, FunctionArg, FunctionArgExpr, FunctionArguments,
 };
 
-use crate::contract::{CompileRequest, SEMANTIC_PROFILE};
+use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
+use crate::metric_view;
 use crate::sql::{self, ScalarType, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum};
 
 const MAX_COLUMNS: usize = 128;
-const MAX_DIMENSIONS: usize = 32;
-const MAX_MEASURES: usize = 32;
 const MAX_NAME_BYTES: usize = 63;
+/// catalog表全名的最大段数：catalog.schema.table。
+const MAX_NAME_PARTS: usize = 3;
+const VIEW_NAME_PATH: &str = "/metric_view/name";
 
 /// 已绑定到源列的公开维度。
 pub(crate) struct BoundDimension {
@@ -57,7 +59,9 @@ pub(crate) struct BoundMeasure {
 
 pub(crate) struct BoundDefinition {
     pub name: String,
-    /// 请求声明的源schema；不读取真实表。
+    /// 被引用表在catalog.tables中的索引。
+    pub table: usize,
+    /// catalog声明的源schema；不读取真实表。
     pub schema: SchemaRef,
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
@@ -77,13 +81,16 @@ fn unsupported(path: &str, expr: &AstExpr) -> CompileError {
     )
 }
 
-/// 定义和schema名称限制为小写ASCII标识符，单名1—63字节。
-fn check_name(name: &str, path: &str) -> Result<(), CompileError> {
+/// 视图、表、列、维度和度量名称限制为小写ASCII标识符，单名1—63字节。
+fn is_valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
-    let valid = matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
         && bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
-        && name.len() <= MAX_NAME_BYTES;
-    if valid {
+        && name.len() <= MAX_NAME_BYTES
+}
+
+fn check_name(name: &str, path: &str) -> Result<(), CompileError> {
+    if is_valid_name(name) {
         Ok(())
     } else {
         Err(error(
@@ -92,6 +99,100 @@ fn check_name(name: &str, path: &str) -> Result<(), CompileError> {
             format!("非法名称{name}"),
         ))
     }
+}
+
+fn catalog_error(path: &str, message: impl Into<String>) -> CompileError {
+    CompileError::new(ErrorCode::InvalidCatalog, Stage::Catalog, path, message)
+}
+
+/// source引用的catalog表：索引、可见列和schema。
+struct BoundSource {
+    table: usize,
+    columns: BTreeMap<String, (Expr, ScalarType)>,
+    schema: SchemaRef,
+}
+
+/// 解析source表名，在catalog中按全名逐段匹配恰好一张表并校验其元数据。
+fn bind_source(source: &str, catalog: &Catalog) -> Result<BoundSource, CompileError> {
+    let source_path = format!("{}/source", metric_view::PATH);
+    let parts = sql::parse_table_reference(source, &source_path)?;
+    let mut matches = catalog
+        .tables
+        .iter()
+        .enumerate()
+        .filter(|(_, table)| table.name.split('.').eq(parts.iter().map(String::as_str)));
+    let Some((index, table)) = matches.next() else {
+        return Err(error(
+            ErrorCode::UnknownRelation,
+            &source_path,
+            format!("catalog中没有表{}", parts.join(".")),
+        ));
+    };
+    if let Some((duplicate, _)) = matches.next() {
+        return Err(catalog_error(
+            &format!("/catalog/tables/{duplicate}/name"),
+            format!("表{}在catalog中重复", table.name),
+        ));
+    }
+
+    let table_path = format!("/catalog/tables/{index}");
+    if parts.len() > MAX_NAME_PARTS || !parts.iter().all(|part| is_valid_name(part)) {
+        return Err(catalog_error(
+            &format!("{table_path}/name"),
+            format!("非法表名{}", table.name),
+        ));
+    }
+    let columns_path = format!("{table_path}/columns");
+    if table.columns.len() > MAX_COLUMNS {
+        return Err(CompileError::new(
+            ErrorCode::ResourceLimit,
+            Stage::Request,
+            columns_path,
+            format!("列数{}超过上限{MAX_COLUMNS}", table.columns.len()),
+        ));
+    }
+    if table.columns.is_empty() {
+        return Err(catalog_error(&columns_path, "表至少需要一列"));
+    }
+    let mut columns: BTreeMap<String, (Expr, ScalarType)> = BTreeMap::new();
+    let mut fields = Vec::new();
+    for (position, column) in table.columns.iter().enumerate() {
+        let path = format!("{columns_path}/{position}");
+        if !is_valid_name(&column.name) {
+            return Err(catalog_error(
+                &format!("{path}/name"),
+                format!("非法列名{}", column.name),
+            ));
+        }
+        if columns.contains_key(&column.name) {
+            return Err(catalog_error(
+                &format!("{path}/name"),
+                format!("列{}重复", column.name),
+            ));
+        }
+        let data_type = ScalarType::from_tag(&column.data_type).ok_or_else(|| {
+            CompileError::new(
+                ErrorCode::UnsupportedType,
+                Stage::Catalog,
+                format!("{path}/type"),
+                format!("不支持的类型标签{}", column.data_type),
+            )
+        })?;
+        columns.insert(
+            column.name.clone(),
+            (sql::source_column(&column.name), data_type),
+        );
+        fields.push(Field::new(
+            column.name.clone(),
+            data_type.data_type(),
+            column.nullable,
+        ));
+    }
+    Ok(BoundSource {
+        table: index,
+        columns,
+        schema: Arc::new(Schema::new(fields)),
+    })
 }
 
 fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
@@ -110,37 +211,6 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
             "/semantic_profile",
             "不支持的semantic_profile",
         ));
-    }
-    Ok(())
-}
-
-fn check_budgets(request: &CompileRequest) -> Result<(), CompileError> {
-    let limits = [
-        (
-            request.definition.source.columns.len(),
-            MAX_COLUMNS,
-            "/definition/source/columns",
-        ),
-        (
-            request.definition.dimensions.len(),
-            MAX_DIMENSIONS,
-            "/definition/dimensions",
-        ),
-        (
-            request.definition.measures.len(),
-            MAX_MEASURES,
-            "/definition/measures",
-        ),
-    ];
-    for (count, limit, path) in limits {
-        if count > limit {
-            return Err(CompileError::new(
-                ErrorCode::ResourceLimit,
-                Stage::Request,
-                path,
-                format!("元素数量{count}超过上限{limit}"),
-            ));
-        }
     }
     Ok(())
 }
@@ -205,69 +275,43 @@ fn bind_measure(
     }
 }
 
-/// 按请求→定义声明顺序校验并绑定全部定义。
+/// 按请求→定义体结构→source及其catalog表→filter、维度、度量的顺序校验并绑定。
 pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileError> {
     check_profile(request)?;
-    check_budgets(request)?;
-    let definition = &request.definition;
-    check_name(&definition.name, "/definition/name")?;
-    check_name(&definition.source.name, "/definition/source/name")?;
-    if definition.name == definition.source.name {
+    metric_view::check_size(&request.metric_view.definition)?;
+    let name = &request.metric_view.name;
+    check_name(name, VIEW_NAME_PATH)?;
+    let view = metric_view::parse(&request.metric_view.definition)?;
+    let BoundSource {
+        table,
+        columns,
+        schema,
+    } = bind_source(&view.source, &request.catalog)?;
+    // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。
+    if request
+        .catalog
+        .tables
+        .iter()
+        .any(|table| table.name == *name)
+    {
         return Err(error(
             ErrorCode::InvalidDefinition,
-            "/definition/name",
-            "定义名称不能与源名称相同",
-        ));
-    }
-    if definition.source.columns.is_empty() {
-        return Err(error(
-            ErrorCode::InvalidDefinition,
-            "/definition/source/columns",
-            "源至少需要一列",
+            VIEW_NAME_PATH,
+            "视图名称不能与catalog中的表名相同",
         ));
     }
 
-    let mut columns: BTreeMap<String, (Expr, ScalarType)> = BTreeMap::new();
-    let mut fields = Vec::new();
-    for (index, column) in definition.source.columns.iter().enumerate() {
-        let path = format!("/definition/source/columns/{index}");
-        check_name(&column.name, &format!("{path}/name"))?;
-        if columns.contains_key(&column.name) {
-            return Err(error(
-                ErrorCode::InvalidDefinition,
-                &format!("{path}/name"),
-                format!("源列{}重复", column.name),
-            ));
-        }
-        let data_type = ScalarType::from_tag(&column.data_type).ok_or_else(|| {
-            error(
-                ErrorCode::UnsupportedType,
-                &format!("{path}/type"),
-                format!("不支持的类型标签{}", column.data_type),
-            )
-        })?;
-        columns.insert(
-            column.name.clone(),
-            (sql::source_column(&column.name), data_type),
-        );
-        fields.push(Field::new(
-            column.name.clone(),
-            data_type.data_type(),
-            column.nullable,
-        ));
-    }
-    let schema = Arc::new(Schema::new(fields));
-
-    let filter = match &definition.filter {
+    let filter = match &view.filter {
         Some(text) => {
-            let ast = sql::parse_expression(text, Stage::Definition, "/definition/filter")?;
+            let path = format!("{}/filter", metric_view::PATH);
+            let ast = sql::parse_expression(text, Stage::Definition, &path)?;
             let scope = Scope {
                 columns: &columns,
                 measures: &BTreeSet::new(),
                 qualifier: None,
                 stage: Stage::Definition,
                 type_stage: Stage::Definition,
-                path: "/definition/filter",
+                path: &path,
             };
             Some(sql::bind_predicate(&ast, &scope)?)
         }
@@ -276,8 +320,8 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
 
     let mut public = BTreeSet::new();
     let mut dimensions = Vec::new();
-    for (index, dimension) in definition.dimensions.iter().enumerate() {
-        let path = format!("/definition/dimensions/{index}");
+    for (index, dimension) in view.dimensions.iter().enumerate() {
+        let path = format!("{}/dimensions/{index}", metric_view::PATH);
         check_name(&dimension.name, &format!("{path}/name"))?;
         if !public.insert(dimension.name.clone()) {
             return Err(error(
@@ -310,16 +354,9 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
         });
     }
 
-    if definition.measures.is_empty() {
-        return Err(error(
-            ErrorCode::InvalidDefinition,
-            "/definition/measures",
-            "至少需要一个度量",
-        ));
-    }
     let mut measures = Vec::new();
-    for (index, measure) in definition.measures.iter().enumerate() {
-        let path = format!("/definition/measures/{index}");
+    for (index, measure) in view.measures.iter().enumerate() {
+        let path = format!("{}/measures/{index}", metric_view::PATH);
         check_name(&measure.name, &format!("{path}/name"))?;
         if !public.insert(measure.name.clone()) {
             return Err(error(
@@ -337,7 +374,8 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     }
 
     Ok(BoundDefinition {
-        name: definition.name.clone(),
+        name: name.clone(),
+        table,
         schema,
         filter,
         dimensions,

@@ -9,19 +9,16 @@ test_name = "compiles_grouped_measure_and_executes_same_plan"
 
 [[acceptance]]
 id = "H102"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "global_grain_and_filters_preserve_semantics"
 
 [[acceptance]]
 id = "H103"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "multiple_dimensions_and_identifier_scopes"
 
 [[acceptance]]
 id = "H104"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "null_empty_distinct_and_overflow_contracts"
 
@@ -32,13 +29,11 @@ test_name = "rejects_hidden_fields_and_invalid_measure_shapes"
 
 [[acceptance]]
 id = "H106"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "distinguishes_parse_errors_from_unsupported_syntax"
 
 [[acceptance]]
 id = "H107"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "validates_all_definitions_and_types"
 
@@ -59,3 +54,8 @@ id = "H110"
 pending = true
 test_file = "crates/metric-api/tests/compile.rs"
 test_name = "grouping_ordering_and_compile_readiness_contract"
+
+[[acceptance]]
+id = "H111"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "metric_view_yaml_and_catalog_contract"

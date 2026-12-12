@@ -22,3 +22,10 @@
 原生整数SUM实测绕回：MAX+1返回MIN，原始溢出断言失败。新增checked_int64_sum表达式规则，将int64输入转为Decimal256(76,0)累加，再通过普通CAST转换回int64，超限返回转换错误；保留原始int64输出与NULL语义，不使用TRY_CAST掩盖溢出。该规则是内部精确累加策略，不开放Decimal请求类型，也不更改公开SUM合同。针对正溢出的原测试经适配后通过，额外回归覆盖空输入、NULL、边界值、抵消和分组负溢出。最终结果见evidence.md。
 
 Decimal256累加仍为有限精度，不承诺无限行数/无限精度；以int64输入达到其76位上限需要超过10^57行，远超本切片可处理规模。后续执行引擎仍需查询行数和资源预算。
+
+## 定义体YAML读取（T4a，2026-12-12）
+
+- 选择yaml-rust2 0.13.2，default-features=false（不启用encoding，避免引入encoding_rs），只用其事件接口`Parser::next_token`。用途：读取metric_view定义体，并在事件层拒绝锚点、别名、tag、重复键和多文档。
+- 在线核查（crates.io API，2026-12-12）：最新稳定版0.13.2发布于2026-11-21，此前0.13.1为2026-11-20、0.13.0为2026-09-11；MSRV 1.85.0，许可MIT OR Apache-2.0，仓库https://github.com/Ethiraric/yaml-rust2。直接依赖为arraydeque与hashlink。
+- 未选：serde_yaml已标记deprecated；serde_yaml_ng（最近发布2024-05-26）与serde_norway（2024-12-21）基于unsafe-libyaml；serde-saphyr 3.0.0发布于2026-12-06，主版本刚发布且定义体只有五个字段，不需要serde映射层。
+- 限制：只核对了crates.io的版本元数据，没有审阅上游issue或安全公告；`cargo audit`仍未安装。

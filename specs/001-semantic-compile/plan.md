@@ -6,8 +6,9 @@
 
 | 文件/模块 | 职责与依赖方向 |
 |---|---|
-| crates/metric-compiler/src/contract.rs（待建） | 强类型JSON DTO、错误code/stage/path、稳定schema输出；不依赖HTTP/CLI。 |
-| crates/metric-compiler/src/definition.rs（待建） | 名称/类型检查、源schema、全部定义绑定，保留原始字段路径。 |
+| crates/metric-compiler/src/contract.rs | 强类型JSON DTO（metric_view、catalog、query）、错误code/stage/path、稳定schema输出；不依赖HTTP/CLI。 |
+| crates/metric-compiler/src/metric_view.rs | 定义体YAML 0.1读取：按事件流依字段结构逐项读取，拒绝未知键、重复键、锚点、别名、tag和多文档；不构建通用YAML树。 |
+| crates/metric-compiler/src/definition.rs | source分类与catalog查表、被引用表校验、名称/类型检查、全部定义绑定，保留原始字段路径。 |
 | crates/metric-compiler/src/query.rs（待建） | PG AST白名单、公开作用域、MEASURE形状校验及展开。按AST节点改写，不做SQL字符串替换。 |
 | crates/metric-compiler/src/lib.rs（待建） | 编译入口、DataFusion计划构建、结果schema提取、schema-only provider；内部CompiledQuery持有计划，wire DTO只暴露描述。 |
 | crates/metric-api | /v1/compile传输适配、JSON rejection归一化、尺寸及并发预算、readiness。依赖compiler。 |
@@ -20,13 +21,15 @@
 ## 数据流
 
 1. 检查body尺寸、JSON结构、profile和各字段预算。
-2. 构建请求内schema与定义作用域，验证全部维度、度量和filter。解析器显式PostgreSQL方言，递归限制在解析前设置。
+2. 读取定义体YAML；source先按多段标识符解析，失败再按SQL语句解析以区分“SQL来源尚未支持”和“无法解析”（与Spark的分类顺序一致）。按全名在catalog中找到恰好一张表，校验该表后构建schema与定义作用域，验证全部维度、度量和filter。解析器显式PostgreSQL方言，递归限制在解析前设置。
 3. 验证查询AST子集及公开名称。先处理MEASURE错误，再拒绝其余不支持节点，防止DF容许但产品未承诺的行为漏入。
 4. 将公开维度解析为源列，将MEASURE替换为原聚合AST。内部源别名由编译器控制，查询不能访问。两层filter进入聚合之前，SELECT/GROUP BY/ORDER BY保持独立作用域。
 5. 使用DataFusion完成名称与类型检查，构建LogicalPlan；遍历验证没有指标占位节点，输出稳定schema和调试文本。不通过Display拼接可执行SQL，不执行collect。
 6. API/CLI转换同一结果。API阻塞任务持有编译许可直到任务实际完成；拒绝无限排队。
 
 ## 依赖决策与实施前验证
+
+YAML读取使用yaml-rust2的事件接口（default-features=false，不引入encoding_rs）；选择理由与维护状态见dependencies.md。不使用已弃用的serde_yaml。
 
 新增依赖仅在实现阶段选择具体版本并提交Cargo.lock：DataFusion与其同版本体系的Arrow/sqlparser，serde派生及类型化错误库按实际需要引入。优先用DataFusion公开重导出的兼容类型，避免两套Arrow/sqlparser。检查官方release、MSRV、维护状态及cargo tree重复类型。固定Rust 1.98.1能否构建所选版本必须实测；不因为历史Python探针通过就认定Rust依赖可用。
 
