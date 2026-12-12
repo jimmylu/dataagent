@@ -20,8 +20,9 @@ use crate::{CompileError, ErrorCode, Stage};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
-/// 解析器递归上限；必须在解析前设置。
+/// 表达式深度包含叶节点。语句解析还会进入parse_statement和parse_query。
 pub(crate) const MAX_AST_DEPTH: usize = 64;
+const STATEMENT_RECURSION_LIMIT: usize = MAX_AST_DEPTH + 2;
 
 /// 请求支持的标量类型标签。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +93,7 @@ pub(crate) fn parse_statements(
 ) -> Result<Vec<Statement>, CompileError> {
     check_size(sql, path)?;
     let mut parser = Parser::new(&PostgreSqlDialect {})
-        .with_recursion_limit(MAX_AST_DEPTH)
+        .with_recursion_limit(STATEMENT_RECURSION_LIMIT)
         .try_with_sql(sql)
         .map_err(|error| parse_error(stage, path, error))?;
     let statements = parser
@@ -164,7 +165,10 @@ pub(crate) fn parse_table_reference(text: &str, path: &str) -> Result<Vec<String
 
 /// 整段文本恰好是以点分隔的标识符时返回各段，否则返回None。
 fn multipart_identifier(text: &str) -> Option<Vec<String>> {
-    let mut parser = Parser::new(&PostgreSqlDialect {}).try_with_sql(text).ok()?;
+    let mut parser = Parser::new(&PostgreSqlDialect {})
+        .with_recursion_limit(MAX_AST_DEPTH)
+        .try_with_sql(text)
+        .ok()?;
     let name = parser.parse_object_name(false).ok()?;
     if parser.peek_token().token != Token::EOF {
         return None;
@@ -209,14 +213,15 @@ fn parse_error(stage: Stage, path: &str, error: ParserError) -> CompileError {
 fn check_depth<V: Visit>(node: &V, path: &str) -> Result<(), CompileError> {
     struct Depth {
         current: usize,
-        max: usize,
     }
     impl Visitor for Depth {
         type Break = ();
 
         fn pre_visit_expr(&mut self, _expr: &AstExpr) -> ControlFlow<()> {
             self.current += 1;
-            self.max = self.max.max(self.current);
+            if self.current > MAX_AST_DEPTH {
+                return ControlFlow::Break(());
+            }
             ControlFlow::Continue(())
         }
 
@@ -225,14 +230,12 @@ fn check_depth<V: Visit>(node: &V, path: &str) -> Result<(), CompileError> {
             ControlFlow::Continue(())
         }
     }
-    let mut depth = Depth { current: 0, max: 0 };
-    let _ = node.visit(&mut depth);
-    if depth.max > MAX_AST_DEPTH {
+    if node.visit(&mut Depth { current: 0 }).is_break() {
         return Err(CompileError::new(
             ErrorCode::ResourceLimit,
             Stage::Request,
             path,
-            format!("AST深度{}超过上限{MAX_AST_DEPTH}", depth.max),
+            format!("AST深度超过上限{MAX_AST_DEPTH}"),
         ));
     }
     Ok(())

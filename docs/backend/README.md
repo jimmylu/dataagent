@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust语义层工程。当前交付工程harness与API/CLI骨架，指标编译、执行和模型管理尚未实现。[001语义编译切片](specs/001-semantic-compile/spec.md)已有编译器核心（定义体/catalog/查询绑定、MEASURE展开、类型化逻辑计划）：定义体采用Spark metric view 0.1的YAML结构，source为表名，物理表元数据由请求内独立的catalog文档提供；source写SQL尚未支持。H101—H107、H111通过，H110的分组/排序核心已由编译器测试覆盖；目前为draft，H108—H110的API/CLI部分及compile入口待实现。依赖选择及语义差异见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+Rust语义层工程。[001语义编译切片](specs/001-semantic-compile/spec.md)提供HTTP与离线CLI入口，将Spark metric view 0.1结构的YAML定义、请求内catalog和PG查询编译为DataFusion类型化逻辑计划。source只接受表名。当前不执行数据查询，不持久化模型。切片保持draft，H109集成验收待完成。依赖选择及语义差异见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 ## 开始
 
@@ -9,10 +9,15 @@ Rust语义层工程。当前交付工程harness与API/CLI骨架，指标编译�
 ```bash
 python3 scripts/check.py
 cargo run --locked -p metric-cli -- --help
+fixtures=crates/metric-cli/tests/fixtures
+cargo run --locked -p metric-cli -- compile --request "$fixtures/request.json"
+cargo run --locked -p metric-cli -- compile --name sales_metrics \
+  --metric-view "$fixtures/metrics.yaml" --catalog "$fixtures/catalog.json" \
+  --query - < "$fixtures/query.sql"
 cargo run --locked -p metric-cli -- serve --bind 127.0.0.1:8080
 ```
 
-`GET /healthz`为进程存活；`GET /readyz`当前返回503，表示语义引擎尚未配置。没有伪装成功的compile接口。
+`--request -`和`--query -`从stdin读取。HTTP使用`POST /v1/compile`，以`application/json`发送同一份`request.json`。`GET /healthz`报告进程存活。服务启动前会编译本地样例，成功后`GET /readyz`返回200并仅声明`compile`能力。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

@@ -1,6 +1,6 @@
 # 001 实施计划
 
-切片已进入T1依赖前提验证；范围和错误合同以spec.md为准。先验证计算基座，再完成一个请求的贯通并扩展验收矩阵。依赖前提测试使用手写SQL，不计入H101—H110业务验收。
+切片已完成T5的本地入口接入。范围和错误合同以spec.md为准。依赖前提测试使用手写SQL，不计入H101—H110业务验收。
 
 ## 模块与写入归属
 
@@ -9,12 +9,12 @@
 | crates/metric-compiler/src/contract.rs | 强类型JSON DTO（metric_view、catalog、query）、错误code/stage/path、稳定schema输出；不依赖HTTP/CLI。 |
 | crates/metric-compiler/src/metric_view.rs | 定义体YAML 0.1读取：按事件流依字段结构逐项读取，拒绝未知键、重复键、锚点、别名、tag和多文档；不构建通用YAML树。 |
 | crates/metric-compiler/src/definition.rs | source分类与catalog查表、被引用表校验、名称/类型检查、全部定义绑定，保留原始字段路径。 |
-| crates/metric-compiler/src/query.rs（待建） | PG AST白名单、公开作用域、MEASURE形状校验及展开。按AST节点改写，不做SQL字符串替换。 |
-| crates/metric-compiler/src/lib.rs（待建） | 编译入口、DataFusion计划构建、结果schema提取、schema-only provider；内部CompiledQuery持有计划，wire DTO只暴露描述。 |
+| crates/metric-compiler/src/query.rs | PG AST白名单、公开作用域、MEASURE形状校验及展开。按AST节点改写，不做SQL字符串替换。 |
+| crates/metric-compiler/src/lib.rs | 编译入口、DataFusion计划构建、结果schema提取、schema-only provider；内部CompiledQuery持有计划，wire DTO只暴露描述。 |
 | crates/metric-api | /v1/compile传输适配、JSON rejection归一化、尺寸及并发预算、readiness。依赖compiler。 |
 | crates/metric-cli | compile文件/stdin入口，使用同一compiler，统一JSON/退出码；保留serve/help/version。 |
-| crates/metric-compiler/tests/semantic_compile.rs（待建） | H101—H108、H110核心语义矩阵；内存oracle执行实际编译器产生的计划。 |
-| crates/metric-api/tests/compile.rs、crates/metric-cli/tests/compile.rs（待建） | HTTP/CLI合同、预算、readiness、跨入口等价。 |
+| crates/metric-compiler/tests/semantic_compile.rs | H101—H107、H110核心语义矩阵与H111；内存oracle执行实际编译器产生的计划。 |
+| crates/metric-api/tests/compile.rs、crates/metric-api/src/tests.rs、crates/metric-cli/tests/compile.rs | HTTP/CLI合同、预算、阻塞任务取消、readiness；跨入口等价待T6验证。 |
 
 首切片只新增一个有实际职责的metric-compiler crate；无需预建完整目录服务、后端adapter或独立IR crate。源码文件可按实现规模合并，但测试映射更新必须同步。
 

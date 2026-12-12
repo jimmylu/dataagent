@@ -1,5 +1,30 @@
 # 001 验证证据
 
+## 提交前复核（2026-12-12，T5）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、2个切片映射、fmt、Clippy（-D warnings）、35个Rust测试（API 8、CLI 6、编译器21）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T5记录的35个测试一致。
+- 本批T5改动已本地提交，未推送远端；下文T5一节中的"未提交、推送或发布"以本节为准。
+- 限制不变：未执行依赖审计与远端CI；001仍为draft，仅H109保留pending。
+
+## T5 API与离线CLI（2026-12-12）
+
+### 测试先行与修复
+
+- 基线`cargo test --locked -p metric-api -p metric-cli -p metric-compiler --test health --test cli --test contract --test semantic_compile`退出0，18个测试通过。
+- 更新000活动合同后，`cargo test --offline -p metric-api --tests --no-fail-fast`退出101。旧ready返回503，空JSON请求返回404。首次预算测试还触发了格式化宽度上限，改用空格填充正文，先断言状态码再解析响应。
+- `cargo test --offline -p metric-api -p metric-cli --test compile --no-fail-fast`退出101。API两个测试收到404，ready收到503。CLI报告未知子命令`compile`，参数帮助缺失，向提前退出的进程写入大请求出现BrokenPipe。
+- 接入后`cargo test --offline -p metric-api --no-fail-fast`仍有1项失败。`cargo test --offline -p metric-api --test compile enforces_request_budgets_and_compiler_capacity`定位到合法64层嵌套谓词返回422/RESOURCE_LIMIT。语句解析为parse_statement、parse_query各留一层递归空间，表达式深度仍限制为64，超限即停止遍历。`cargo test --locked --offline -p metric-api`通过。预算测试后改名为`enforces_request_budgets`，并发另有单元测试。
+- `cargo test --locked --offline -p metric-cli --no-fail-fast`通过。另用`target/debug/metric compile --request -`复现将metric_view对象改写成位置数组仍成功。`cargo test --offline -p metric-compiler --test contract rejects_positional_arrays_in_place_of_json_objects`退出101。改为严格按对象读取请求、定义、catalog、表和列，保留Serde的重复字段与未知字段检查。`cargo test --offline --locked -p metric-compiler --test contract`及`cargo test --locked --offline -p metric-api -p metric-cli --test compile`通过。
+
+### 验收与限制
+
+- H108由API的`enforces_request_budgets`、`rejects_json_shape_media_and_unsupported_inputs`覆盖。请求体256 KiB、定义64 KiB、各SQL字段16 KiB、128列、32维度、32度量、64层嵌套与左结合分别验证边界和超限。另验证8000个加号组成的长链被拒绝。超大正文返回413，结构超限返回422，JSON错误400，媒体类型错误415。
+- `cancellation_keeps_capacity_until_worker_finishes`持有3个许可，启动第4个阻塞任务后取消等待方，路由仍返回503/COMPILER_BUSY，任务结束后可重新获取许可。`internal_errors_hide_details`验证500不暴露内部路径。未模拟真实网络断连。
+- H110由`grouping_ordering_and_compile_readiness_contract`、`grouping_and_ordering_core_contract`与000活动测试覆盖。`metric_api::app()`返回Result，服务绑定端口前实际编译本地COUNT样例，成功才开放仅声明compile的ready路由。
+- H109的CLI部分验证两种互斥形式、文件与stdin、输入错误、请求体与组装后预算、退出0/2及输出流。分文件模式采用固定dialect/profile并以紧凑JSON计算总大小。退出1和内部错误脱敏由`internal_failure_uses_stderr_and_exit_one`注入内部错误验证。`cargo fmt --all`后`cargo test --offline --locked -p metric-api -p metric-cli --no-fail-fast`退出0，14个测试通过。
+- `python3 scripts/check.py`退出0，6个Python测试、2个切片映射、fmt、Clippy（-D warnings）、35个Rust测试（API 8、CLI 6、编译器21）和rustdoc全部通过，日志`.artifacts/check.log`。`git diff --check`通过。复用已有工作区依赖，Cargo.lock仅更新本地crate依赖关系。
+- 001仍为draft，仅H109保留pending。未运行T6共享fixture跨入口等价、生产扫描计数和真实HTTP/CLI联调冒烟，未执行依赖审计、远端CI或后端验证。未提交、推送或发布。
+
 ## 提交前复核（2026-12-12，T4/T4a/T4b）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、切片映射检查、fmt、Clippy（-D warnings）、25个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋11个业务编译）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T4b记录的测试数一致。

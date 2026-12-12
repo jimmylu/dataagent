@@ -55,6 +55,8 @@ measures:
 
 请求字段全部必填，拒绝未知JSON字段。只接受所列dialect/profile值，不能静默回退Generic dialect；profile表示逐步实现的合同，响应还须注明本切片能力范围。
 
+HTTP接受`application/json`（可带charset参数）。JSON语法和请求形状错误统一定位根路径，分文件模式的catalog文档格式错误定位`/catalog`。分文件模式默认使用上述dialect与profile，定义体和查询读取UTF-8文本，按组装后的紧凑JSON检查请求体预算。各输入流均限量读取。
+
 定义体字段与Spark metric_view 0.1一致：version、source必填；filter可省略或为null；dimensions可省略或为空；measures至少一个；每个维度/度量恰好有name和expr。视图名称不在定义体内（Spark中来自CREATE VIEW），由metric_view.name提供。YAML读取规则：单个文档、根为mapping；标量一律按文本读取，因此`version: 0.1`与`version: "0.1"`等价；拒绝未知键、重复键、锚点、别名、显式tag和多文档。plain风格的空值、`~`、`null`、`Null`、`NULL`表示null：filter为null等同省略，dimensions、measures为null等同空列表，其余字段为null即拒绝；带引号的同名文本仍是文本。流首BOM忽略；含NUL字符的定义体拒绝。version仅接受0.1。
 
 source是表名：PG标识符，可多段，未引用折叠、双引号精确。它必须与catalog中恰好一张表的name逐段相等；没有默认catalog/schema或会话上下文。各段只能是未引用或双引号标识符，单引号文本不是表名。source若能解析为SQL语句则返回UNSUPPORTED_SYNTAX（SQLSource另立切片），两者都不是则为SQL_PARSE_ERROR。
@@ -115,6 +117,7 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 | body或结构预算超限 | 413或422 | RESOURCE_LIMIT | request |
 | 非JSON媒体类型 | 415 | INVALID_REQUEST | request |
 | 内部非预期错误 | 500 | INTERNAL_ERROR | internal |
+| 编译并发已满 | 503 | COMPILER_BUSY | request |
 
 优先识别非法MEASURE形状，再应用通用AST白名单。CLI成功JSON写stdout；上述用户错误及本地文件/参数读取错误退出2并写stderr（文件错误code为INPUT_IO_ERROR，stage为request，path为空），内部错误退出1；失败stdout为空。CLI参数语法错误可沿用Clap原生文本。HTTP不回显内部堆栈或系统路径。
 

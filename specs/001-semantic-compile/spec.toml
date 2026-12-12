@@ -39,9 +39,8 @@ test_name = "validates_all_definitions_and_types"
 
 [[acceptance]]
 id = "H108"
-pending = true
 test_file = "crates/metric-api/tests/compile.rs"
-test_name = "enforces_request_budgets_and_compiler_capacity"
+test_name = "enforces_request_budgets"
 
 [[acceptance]]
 id = "H109"
@@ -51,7 +50,6 @@ test_name = "api_and_cli_share_compile_contract_without_scanning"
 
 [[acceptance]]
 id = "H110"
-pending = true
 test_file = "crates/metric-api/tests/compile.rs"
 test_name = "grouping_ordering_and_compile_readiness_contract"
 

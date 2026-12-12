@@ -9,7 +9,7 @@
 
 ## 实现任务
 
-T1—T4b本地实现与验证完成：依赖前提、合同DTO、受检SUM、YAML定义体与catalog绑定、查询绑定和计划构建已落地，H101—H107、H111及H110的分组/排序核心由编译器测试覆盖，固定Rust 1.98.1下完整门禁通过。H108—H110的API/CLI部分仍待实现，compile入口尚未接入。官方在线维护状态及依赖审计受环境限制，作为下列单独待办保留。
+T1—T5已完成本地实现。H101—H108、H110、H111有测试覆盖，H109的跨入口等价、生产扫描计数及真实服务冒烟留给T6。官方在线维护状态及依赖审计受环境限制，作为下列单独待办保留。
 
 - [x] T1 依赖与合同的本地交付：维护Cargo.toml/Cargo.lock及metric-compiler合同类型；核对缓存版本元数据/MSRV。验证：固定工具链构建、schema-only规划、聚合类型/溢出、合同红绿测试及统一门禁通过。
 - [ ] T1补充核查：网络可用后核查官方当前维护状态及依赖审计；限制与已尝试命令见dependencies.md和evidence.md。
@@ -19,6 +19,6 @@ T1—T4b本地实现与验证完成：依赖前提、合同DTO、受检SUM、YAM
 - [x] T4 核心矩阵：实现H102—H107及H110核心检查。验证：NULL/空集/distinct/溢出、双维粒度、名称与错误合同全部断言通过；新增6个测试首次运行即通过（行为已由T3及审查修复实现），以7个临时变异确认断言有效。H110映射保持pending，等待T5的API测试。
 - [x] T4a 定义合同对齐Spark（用户2026-12-12确认：定义体用YAML、SQL来源另立切片、表达式保持PG）：更新spec/plan与H111映射；DTO改为metric_view＋catalog；迁移测试夹具并取得红灯。验证：既有H101—H107断言语义不变，失败原因是新合同尚未实现。
 - [x] T4b YAML与catalog绑定：实现metric_view.rs读取器、source分类、catalog查表与被引用表校验。验证：H101—H107及H111通过，完整门禁通过。
-- [ ] T5 API/CLI：实现compile、统一错误、预算/并发与readiness；同步000活动测试及替代说明。验证：H108—H110、文件/stdin及退出码测试。
+- [x] T5 API/CLI：接入compile、统一错误、预算/并发与readiness；同步000活动测试及替代说明。验证：H108、H110及H109的CLI文件/stdin、退出码与输出流测试。
 - [ ] T6 集成验收：共享fixture验证API/CLI等价，运行真实HTTP/CLI冒烟和python3 scripts/check.py；依赖审计运行情况写入evidence.md。
 - [ ] T7 状态收尾：测试建立后清除对应pending，验收通过后标implemented，检查未实现范围仍明确；不提交或发布，除非另有授权。

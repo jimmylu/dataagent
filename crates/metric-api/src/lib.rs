@@ -1,21 +1,142 @@
-//! API传输层；指标编译能力尚未实现。
-use axum::{Json, Router, http::StatusCode, routing::get};
-use serde_json::{Value, json};
+//! HTTP传输层与本地语义编译任务的并发控制。
+use std::sync::Arc;
 
-/// 构造可独立测试的HTTP接口。
-pub fn app() -> Router {
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, State, rejection::BytesRejection},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use metric_compiler::{
+    CompileError, ErrorCode, Stage,
+    contract::{
+        CompileRequest, CompileResponse, ErrorResponse, MAX_REQUEST_BYTES, SEMANTIC_PROFILE,
+    },
+};
+use serde_json::{Value, json};
+use tokio::sync::Semaphore;
+
+const COMPILER_CAPACITY: usize = 4;
+
+/// 在开放路由前验证本地绑定与规划路径，不访问任何后端。
+pub fn app() -> Result<Router, CompileError> {
+    let probe = json!({
+        "input_dialect":"postgresql", "semantic_profile":SEMANTIC_PROFILE,
+        "metric_view":{"name":"metrics","definition":"version: 0.1\nsource: sales\nmeasures: [{name: orders, expr: COUNT(*)}]"},
+        "catalog":{"tables":[{"name":"sales","columns":[{"name":"id","type":"int64","nullable":false}]}]},
+        "query":"SELECT MEASURE(orders) AS orders FROM metrics"
+    });
+    compile_json(probe.to_string().as_bytes())?;
+    Ok(router(Arc::new(Semaphore::new(COMPILER_CAPACITY))))
+}
+
+fn router(slots: Arc<Semaphore>) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/readyz", get(readiness))
+        .route("/v1/compile", post(compile))
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
+        .with_state(slots)
 }
 
 async fn health() -> Json<Value> {
     Json(json!({"status": "ok"}))
 }
 
-async fn readiness() -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"status": "not_configured", "reason": "semantic_engine_not_implemented"})),
-    )
+async fn readiness() -> Json<Value> {
+    Json(json!({"status":"ready","capabilities":["compile"]}))
 }
+
+fn failure(status: StatusCode, error: CompileError) -> Response {
+    (status, Json(ErrorResponse::from(error))).into_response()
+}
+
+fn compile_json(bytes: &[u8]) -> Result<CompileResponse, CompileError> {
+    let request = CompileRequest::from_json(bytes)?;
+    Ok(metric_compiler::compile(&request)?.response())
+}
+
+async fn compile(
+    State(slots): State<Arc<Semaphore>>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let media = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next());
+    if !media.is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json")) {
+        return failure(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            CompileError::new(
+                ErrorCode::InvalidRequest,
+                Stage::Request,
+                "",
+                "需要application/json",
+            ),
+        );
+    }
+    let bytes = match body {
+        Ok(bytes) => bytes,
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return failure(
+                error.status(),
+                CompileError::new(
+                    ErrorCode::ResourceLimit,
+                    Stage::Request,
+                    "",
+                    "请求体超过256 KiB",
+                ),
+            );
+        }
+        Err(_) => {
+            return failure(
+                StatusCode::BAD_REQUEST,
+                CompileError::new(
+                    ErrorCode::InvalidRequest,
+                    Stage::Request,
+                    "",
+                    "无法读取请求体",
+                ),
+            );
+        }
+    };
+    run(slots, move || compile_json(&bytes)).await
+}
+
+async fn run(
+    slots: Arc<Semaphore>,
+    job: impl FnOnce() -> Result<CompileResponse, CompileError> + Send + 'static,
+) -> Response {
+    let Ok(permit) = slots.try_acquire_owned() else {
+        return failure(
+            StatusCode::SERVICE_UNAVAILABLE,
+            CompileError::new(ErrorCode::CompilerBusy, Stage::Request, "", "编译任务已满"),
+        );
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        job()
+    })
+    .await;
+    match result {
+        Ok(Ok(response)) => Json(response).into_response(),
+        Ok(Err(error)) => {
+            let status = match error.code {
+                ErrorCode::InvalidRequest => StatusCode::BAD_REQUEST,
+                ErrorCode::InternalError => StatusCode::INTERNAL_SERVER_ERROR,
+                _ => StatusCode::UNPROCESSABLE_ENTITY,
+            };
+            failure(status, error)
+        }
+        Err(_) => failure(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            CompileError::internal("编译任务异常"),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests;

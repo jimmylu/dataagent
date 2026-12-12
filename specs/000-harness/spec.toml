@@ -8,11 +8,11 @@ test_name = "liveness_returns_machine_readable_status"
 [[acceptance]]
 id = "H002"
 test_file = "crates/metric-api/tests/health.rs"
-test_name = "readiness_does_not_claim_an_unimplemented_engine_is_ready"
+test_name = "readiness_reports_local_compiler_only"
 [[acceptance]]
 id = "H003"
 test_file = "crates/metric-api/tests/health.rs"
-test_name = "missing_compiler_is_not_a_successful_stub"
+test_name = "compile_rejects_empty_json"
 [[acceptance]]
 id = "H004"
 test_file = "crates/metric-cli/tests/cli.rs"

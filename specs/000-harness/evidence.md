@@ -1,5 +1,11 @@
 # 验证证据
 
+## 001 T5替代说明（2026-12-12）
+
+H002、H003的初始503和404仅适用于下文的骨架阶段。001 T5接入真实编译入口后，活动测试改为初始化成功时`/readyz`返回200且仅声明compile，以及`POST /v1/compile`传空JSON正文返回400与INVALID_REQUEST。`cargo test --offline --locked -p metric-api -p metric-cli --no-fail-fast`通过，含H001—H005。详见[001证据](../001-semantic-compile/evidence.md)。
+
+## 骨架历史
+
 日期：2026-12-12；平台macOS x86_64；固定Rust1.98.1，Python检查实际使用3.14（入口发现系统Python3.9后自动选择已安装的3.11+）。
 
 ## 红灯

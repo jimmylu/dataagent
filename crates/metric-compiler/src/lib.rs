@@ -36,6 +36,8 @@ pub enum ErrorCode {
     InvalidQuery,
     TypeError,
     ResourceLimit,
+    CompilerBusy,
+    InputIoError,
     InternalError,
 }
 
@@ -68,6 +70,8 @@ impl ErrorCode {
             Self::InvalidQuery => "INVALID_QUERY",
             Self::TypeError => "TYPE_ERROR",
             Self::ResourceLimit => "RESOURCE_LIMIT",
+            Self::CompilerBusy => "COMPILER_BUSY",
+            Self::InputIoError => "INPUT_IO_ERROR",
             Self::InternalError => "INTERNAL_ERROR",
         }
     }
@@ -98,7 +102,7 @@ pub struct CompileError {
 }
 
 impl CompileError {
-    pub(crate) fn new(
+    pub fn new(
         code: ErrorCode,
         stage: Stage,
         path: impl Into<String>,
@@ -113,7 +117,7 @@ impl CompileError {
     }
 
     /// 绑定或规划阶段的非预期失败；不应回显内部细节给调用方。
-    pub(crate) fn internal(message: impl Into<String>) -> Self {
+    pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::InternalError, Stage::Internal, "", message)
     }
 

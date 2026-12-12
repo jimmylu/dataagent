@@ -3,6 +3,36 @@ use serde_json::{Value, json};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn rejects_positional_arrays_in_place_of_json_objects() -> TestResult {
+    for (path, keys) in [
+        (
+            "",
+            &[
+                "input_dialect",
+                "semantic_profile",
+                "metric_view",
+                "catalog",
+                "query",
+            ][..],
+        ),
+        ("/metric_view", &["name", "definition"]),
+        ("/catalog", &["tables"]),
+        ("/catalog/tables/0", &["name", "columns"]),
+        ("/catalog/tables/0/columns/0", &["name", "type", "nullable"]),
+    ] {
+        let mut input = request();
+        let object = input.pointer_mut(path).ok_or("fixture缺少字段")?;
+        *object = Value::Array(keys.iter().map(|key| object[*key].clone()).collect());
+        let result = CompileRequest::from_json(&serde_json::to_vec(&input)?);
+        assert!(
+            result.is_err_and(|error| error.code == metric_compiler::ErrorCode::InvalidRequest),
+            "{path}接受了数组"
+        );
+    }
+    Ok(())
+}
+
 fn request() -> Value {
     json!({
         "input_dialect": "postgresql",

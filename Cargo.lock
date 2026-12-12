@@ -1907,6 +1907,7 @@ name = "metric-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "metric-compiler",
  "serde_json",
  "tokio",
  "tower",
@@ -1919,6 +1920,8 @@ dependencies = [
  "axum",
  "clap",
  "metric-api",
+ "metric-compiler",
+ "serde_json",
  "tokio",
 ]
 
