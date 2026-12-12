@@ -1,5 +1,28 @@
 # 001 验证证据
 
+## T1 补充核查（2026-12-12，UTC）
+
+本次只更新了锁文件和文档。T6、T7 的审计结果保留为当时的快照。当前状态及上游链接见[依赖记录](dependencies.md)。
+
+- **基线**。`cargo test --locked --offline --workspace` 通过37个测试。`cargo audit --version` 退出101，本机未安装 cargo-audit，未运行该工具。`cargo deny --frozen check advisories` 使用 cargo-deny 0.20.2 默认配置，在 `35cac1c` 上复现3项 `unmaintained` 和3项 `yanked`，退出1。
+- **刷新**。`cargo deny --locked fetch db index` 退出0。`git ls-remote https://github.com/RustSec/advisory-db.git HEAD` 与本地公告库的 `git rev-parse HEAD` 均为 `9af89d8dc6de67777f9d58b78106c8add835ea2b`（2026-12-11）。更新锁文件前运行 `cargo deny --locked check advisories` 仍报相同6项，退出1。
+- **上游与依赖树**。用 `curl` 读取 crates.io API 和稀疏索引。GitHub REST API 返回403限流，改用上游仓库的 `commits/HEAD.atom`、维护公告及 RustSec 原文。用 `cargo tree --locked --offline -i <包名> --depth 1` 反查 chrono、chrono-tz、humantime 和 object_store，用 `cargo tree --locked --offline -i chrono-tz -e features` 确认特性来源。反查 arrow 和 sqlparser 各得到一个版本。仅对照 55.3.0 和 56.0.0 的发布元数据，未切换或构建这两个 DataFusion 版本。
+- **修复撤回版本**。先运行 `cargo update -p serde --precise 1.0.230 --dry-run`，确认范围后去掉 `--dry-run` 执行。`cargo fetch --locked --target x86_64-apple-darwin` 成功。用 `python3.14` 解析 `git show HEAD:Cargo.lock` 和新锁文件，逐项断言只有 serde、serde_core、serde_derive 的版本和校验和变化。三个包的新旧校验和均匹配 crates.io 索引，1.0.229 均已撤回，1.0.230 均未撤回。
+- **独立审计未通过**。新锁文件下 `cargo deny --locked check advisories` 与 `cargo deny --frozen check advisories` 均退出1，撤回警告归零。逐一读取该提交的三份公告，确认 `RUSTSEC-2026-0543`、`RUSTSEC-2026-0555`、`RUSTSEC-2026-0542` 均未撤回、无修复版本，分别对应 chrono、chrono-tz、humantime。未配置忽略项或降低检查级别。
+- **序列化回归**。新锁文件下 `cargo test --locked --offline --workspace` 通过37个测试。`cargo build --locked --offline -p metric-cli` 成功。用 `python3.14` 提取本规格首个 JSON 示例，核对定义和 YAML 示例一致。启动 `target/debug/metric serve --bind 127.0.0.1:0`，实测 `127.0.0.1:56332` 的 `/healthz`、`/readyz` 均返回200。将相同字节分别传给 `POST /v1/compile` 和 `target/debug/metric compile --request -`，三组响应解析后逐项相等。成功示例返回200，CLI 退出0，输出依次为可空的 `region:utf8` 和 `revenue:int64`。查询隐藏列返回422与 `UNKNOWN_FIELD`，单字符 `{` 返回400与 `INVALID_REQUEST`，两次 CLI 均退出2。SIGINT 后服务退出0。
+
+- **完整门禁**。`python3 scripts/check.py` 退出0。6个 Python 测试、2个切片的规格映射、fmt、Clippy（`-D warnings`）、37个全特性 Rust 测试及 rustdoc 全部通过。用 `python3.14` 对照 `spec.toml` 与 `.artifacts/check.log`，H101—H111 各有一条对应测试通过记录。`git diff --check` 和 `git diff --cached --check` 均通过。未运行远端 CI、后端验证或发布操作。
+
+## T7 状态收尾（2026-12-12）
+
+以T6提交`fe9ea29`为基线，001由`ready`转为`implemented`。本次仅更新规格、产品边界与验收记录，未修改Rust代码、依赖或对外合同。
+
+- `python3.14 scripts/check_specs.py`在变更前检查2个切片，0个错误。变更后用`python3.14`的`tomllib`读取`spec.toml`并逐项对照本轮`.artifacts/check.log`。H101—H111连续且无重复，11项均无`pending`字段，每个映射的测试均有一条通过记录。
+- `python3 scripts/check.py`在固定的Rust 1.98.1下退出0。6个Python测试、2个切片映射、fmt、Clippy（-D warnings）、37个Rust测试（API 8、CLI 7、编译器22）及rustdoc全部通过。H108的取消与许可回收、H109的生产扫描计数、H110的分组排序执行结果由映射外的补充测试一并验证。
+- 直接提取`spec.md`首个JSON代码块传给`target/debug/metric compile --request -`。原示例省略了度量，退出2并返回`INVALID_DEFINITION`，路径为`/metric_view/definition/measures`。补全后核对解码的definition与下方YAML逐字一致。CLI退出0，stderr为空，结果符合示例，计划文本非空且无MEASURE残留。
+- 使用`target/debug/metric serve --bind 127.0.0.1:0`在本机`127.0.0.1:50413`复跑真实冒烟。Python标准库`http.client`请求`GET /healthz`、`GET /readyz`和`POST /v1/compile`均返回200。就绪能力仅有compile。以修正后的JSON示例作为正文，HTTP与CLI响应解析后完全一致，输出依次为可空的`region:utf8`和`revenue:int64`。SIGINT后服务退出0。
+- 验收限于请求内定义和catalog到类型化计划的编译。生产不执行查询，SQL来源、DDL、持久化、目标SQL生成、后端连接与补偿执行均在范围外。T7未运行远端CI、后端验证或依赖审计。T6离线审计的3项停止维护错误和3项撤回版本警告仍由[T1补充核查](tasks.md)跟踪，见[依赖记录](dependencies.md)。未提交、推送或发布。
+
 ## 提交前复核（2026-12-12，T6）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、2个切片映射、fmt、Clippy（-D warnings）、37个Rust测试（API 8、CLI 7、编译器22）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T6记录的37个测试一致。

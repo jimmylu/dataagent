@@ -1,6 +1,6 @@
 # 001 实施计划
 
-切片已完成T6本地集成验收。范围和错误合同以spec.md为准。依赖前提测试使用手写SQL，不计入业务验收。
+切片已完成T7收尾，状态为`implemented`。范围和错误合同以[规格](spec.md)为准。依赖前提测试使用手写SQL，不计入[业务验收](evidence.md)。
 
 ## 模块与写入归属
 
@@ -9,8 +9,10 @@
 | crates/metric-compiler/src/contract.rs | 强类型JSON DTO（metric_view、catalog、query）、错误code/stage/path、稳定schema输出；不依赖HTTP/CLI。 |
 | crates/metric-compiler/src/metric_view.rs | 定义体YAML 0.1读取：按事件流依字段结构逐项读取，拒绝未知键、重复键、锚点、别名、tag和多文档；不构建通用YAML树。 |
 | crates/metric-compiler/src/definition.rs | source分类与catalog查表、被引用表校验、名称/类型检查、全部定义绑定，保留原始字段路径。 |
-| crates/metric-compiler/src/query.rs | PG AST白名单、公开作用域、MEASURE形状校验及展开。按AST节点改写，不做SQL字符串替换。 |
-| crates/metric-compiler/src/lib.rs | 编译入口、DataFusion计划构建、结果schema提取、schema-only provider；内部CompiledQuery持有计划，wire DTO只暴露描述。 |
+| crates/metric-compiler/src/sql.rs | PG解析、递归与表达式深度限制、标识符折叠和谓词绑定。 |
+| crates/metric-compiler/src/query.rs | 校验PG AST白名单、公开作用域与MEASURE形状，将查询输出绑定到维度或度量。 |
+| crates/metric-compiler/src/lib.rs | 编译入口、聚合表达式展开、DataFusion计划构建和结果schema核对。内部CompiledQuery持有计划，响应只暴露描述。 |
+| crates/metric-compiler/src/source.rs | 生产编译使用的SchemaOnlySource只提供schema，记录并拒绝扫描请求。 |
 | crates/metric-api | /v1/compile传输适配、JSON rejection归一化、尺寸及并发预算、readiness。依赖compiler。 |
 | crates/metric-cli | compile文件/stdin入口，使用同一compiler，统一JSON/退出码；保留serve/help/version。 |
 | crates/metric-compiler/tests/semantic_compile.rs | H101—H107、H110核心语义矩阵与H111，内存oracle执行实际编译器产生的计划。H109直接检查生产计划中源表的扫描计数。 |
@@ -23,8 +25,8 @@
 1. 检查body尺寸、JSON结构、profile和各字段预算。
 2. 读取定义体YAML；source先按多段标识符解析，失败再按SQL语句解析以区分“SQL来源尚未支持”和“无法解析”（与Spark的分类顺序一致）。按全名在catalog中找到恰好一张表，校验该表后构建schema与定义作用域，验证全部维度、度量和filter。解析器显式PostgreSQL方言，递归限制在解析前设置。
 3. 验证查询AST子集及公开名称。先处理MEASURE错误，再拒绝其余不支持节点，防止DF容许但产品未承诺的行为漏入。
-4. 将公开维度解析为源列，将MEASURE替换为原聚合AST。内部源别名由编译器控制，查询不能访问。两层filter进入聚合之前，SELECT/GROUP BY/ORDER BY保持独立作用域。
-5. 使用DataFusion完成名称与类型检查，构建LogicalPlan；遍历验证没有指标占位节点，输出稳定schema和调试文本。不通过Display拼接可执行SQL，不执行collect。
+4. 将公开维度解析为源列，按绑定的度量构造DataFusion聚合表达式。两层filter先于聚合生效。编译器为分组和聚合生成内部别名，再按SELECT顺序投影，最后应用排序和LIMIT。
+5. 从实际LogicalPlan提取输出列，逐项核对名称、类型和可空性。计划文本只用于调试。生产路径不执行collect，测试验证计划没有MEASURE残留且扫描计数为零。
 6. API/CLI转换同一结果。API阻塞任务持有编译许可直到任务实际完成；拒绝无限排队。
 
 ## 依赖决策与实施前验证

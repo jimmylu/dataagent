@@ -1,6 +1,6 @@
 # 001 首个语义编译切片
 
-状态：ready。全部验收场景已有测试映射，验证范围见[evidence.md](evidence.md)。范围依据：[当前产品边界](../../docs/PROJECT.md)、[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)。
+状态为`implemented`。H101—H111已通过[本地验收](evidence.md)。交付范围为[当前产品边界](../../docs/PROJECT.md)与[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)中的语义编译子集。[依赖审计](dependencies.md)仍因3项传递依赖停维而未通过。
 
 ## 目标与边界
 
@@ -20,7 +20,7 @@
   "semantic_profile": "metric_pg@1",
   "metric_view": {
     "name": "sales_metrics",
-    "definition": "version: \"0.1\"\nsource: sales\nfilter: amount >= 0\n..."
+    "definition": "version: \"0.1\"\nsource: sales\nfilter: amount >= 0\ndimensions:\n  - name: region\n    expr: region\nmeasures:\n  - name: revenue\n    expr: SUM(amount)\n  - name: orders\n    expr: COUNT(*)\n"
   },
   "catalog": {
     "tables": [
@@ -123,7 +123,7 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 
 预算：请求体最多256 KiB（HTTP超限413，CLI退出2）；定义体YAML最多64 KiB；query、source、filter和每个expr各最多16 KiB；被引用表最多128列，最多32个维度、32个度量；SQL AST深度最多64。其他结构超限HTTP422。检查尺寸后解析，并设置parser递归上限；不得仅在无限递归解析结束后检查。API最多4个编译任务并发，占满即503/COMPILER_BUSY、stage=request，不无限排队；CPU规划通过有界阻塞任务执行。任务完成前保留许可，包括客户端断开后。
 
-实现本切片时`/healthz`保持200；`/readyz`仅当本地编译器初始化成功后200（status=ready、capabilities=[compile]），不表示后端查询可用。初始化失败应启动失败；不得以空实现报告ready。原000切片的compile=404及ready=503是骨架阶段历史合同，实现时更新对应活动测试并在000证据中注明被本切片替代。
+`/healthz`保持200。`/readyz`仅当本地编译器初始化成功后返回200（status=ready、capabilities=[compile]），不表示后端查询可用。初始化失败应启动失败。原000切片的compile=404及ready=503已由本切片替代，见[000历史证据](../000-harness/evidence.md)。
 
 ## 验收场景
 

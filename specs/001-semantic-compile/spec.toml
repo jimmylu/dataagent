@@ -1,5 +1,5 @@
 id = "001-semantic-compile"
-status = "ready"
+status = "implemented"
 
 [[acceptance]]
 id = "H101"

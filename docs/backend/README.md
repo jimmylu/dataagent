@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust语义层工程。[001语义编译切片](specs/001-semantic-compile/spec.md)提供HTTP与离线CLI入口，将Spark metric view 0.1结构的YAML定义、请求内catalog和PG查询编译为DataFusion类型化逻辑计划。source只接受表名。当前不执行数据查询，不持久化模型。H101—H111已通过[本地验收](specs/001-semantic-compile/evidence.md)。依赖选择、语义差异与未解决的离线审计项见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+Rust语义层工程。[001语义编译切片](specs/001-semantic-compile/spec.md)提供HTTP与离线CLI入口，将Spark metric view 0.1结构的YAML定义、请求内catalog和PG查询编译为DataFusion类型化逻辑计划。source只接受表名。当前不执行数据查询，不持久化模型。H101—H111已通过[本地验收](specs/001-semantic-compile/evidence.md)。依赖选择、语义差异与3项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 ## 开始
 
