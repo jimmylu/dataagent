@@ -1,0 +1,444 @@
+//! SQL解析、标识符折叠和谓词子集绑定。
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
+
+use datafusion::arrow::datatypes::DataType;
+use datafusion::common::Column as DfColumn;
+use datafusion::logical_expr::{
+    Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
+};
+use datafusion::sql::sqlparser::ast::{
+    Expr as AstExpr, Ident, ObjectNamePart, Statement, UnaryOperator, Value, Visit, Visitor,
+    visit_expressions,
+};
+use datafusion::sql::sqlparser::dialect::PostgreSqlDialect;
+use datafusion::sql::sqlparser::parser::{Parser, ParserError};
+use datafusion::sql::sqlparser::tokenizer::Token;
+
+use crate::{CompileError, ErrorCode, Stage};
+
+/// 单个SQL字段的最大字节数。
+pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
+/// 解析器递归上限；必须在解析前设置。
+pub(crate) const MAX_AST_DEPTH: usize = 64;
+
+/// 请求支持的标量类型标签。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScalarType {
+    Utf8,
+    Int64,
+    Boolean,
+}
+
+impl ScalarType {
+    pub(crate) fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "utf8" => Some(Self::Utf8),
+            "int64" => Some(Self::Int64),
+            "boolean" => Some(Self::Boolean),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn from_data_type(data_type: &DataType) -> Option<Self> {
+        match data_type {
+            DataType::Utf8 => Some(Self::Utf8),
+            DataType::Int64 => Some(Self::Int64),
+            DataType::Boolean => Some(Self::Boolean),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tag(self) -> &'static str {
+        match self {
+            Self::Utf8 => "utf8",
+            Self::Int64 => "int64",
+            Self::Boolean => "boolean",
+        }
+    }
+
+    pub(crate) fn data_type(self) -> DataType {
+        match self {
+            Self::Utf8 => DataType::Utf8,
+            Self::Int64 => DataType::Int64,
+            Self::Boolean => DataType::Boolean,
+        }
+    }
+}
+
+/// PG规则折叠：未加引号的标识符转ASCII小写，双引号标识符精确匹配。
+pub(crate) fn fold(ident: &Ident) -> String {
+    if ident.quote_style.is_some() {
+        ident.value.clone()
+    } else {
+        ident.value.to_ascii_lowercase()
+    }
+}
+
+/// 对象名必须恰好是一个标识符部分。
+pub(crate) fn single_ident(name: &datafusion::sql::sqlparser::ast::ObjectName) -> Option<&Ident> {
+    match name.0.as_slice() {
+        [ObjectNamePart::Identifier(ident)] => Some(ident),
+        _ => None,
+    }
+}
+
+/// 解析恰好一条或多条语句；stage和path由调用方指定。
+pub(crate) fn parse_statements(
+    sql: &str,
+    stage: Stage,
+    path: &str,
+) -> Result<Vec<Statement>, CompileError> {
+    check_size(sql, path)?;
+    let mut parser = Parser::new(&PostgreSqlDialect {})
+        .with_recursion_limit(MAX_AST_DEPTH)
+        .try_with_sql(sql)
+        .map_err(|error| parse_error(stage, path, error))?;
+    let statements = parser
+        .parse_statements()
+        .map_err(|error| parse_error(stage, path, error))?;
+    for statement in &statements {
+        check_depth(statement, path)?;
+    }
+    Ok(statements)
+}
+
+/// 解析恰好一个表达式，不允许尾随内容。
+pub(crate) fn parse_expression(
+    sql: &str,
+    stage: Stage,
+    path: &str,
+) -> Result<AstExpr, CompileError> {
+    check_size(sql, path)?;
+    let mut parser = Parser::new(&PostgreSqlDialect {})
+        .with_recursion_limit(MAX_AST_DEPTH)
+        .try_with_sql(sql)
+        .map_err(|error| parse_error(stage, path, error))?;
+    let expr = parser
+        .parse_expr()
+        .map_err(|error| parse_error(stage, path, error))?;
+    if parser.peek_token().token != Token::EOF {
+        return Err(CompileError::new(
+            ErrorCode::SqlParseError,
+            stage,
+            path,
+            "表达式之后存在多余内容",
+        ));
+    }
+    check_depth(&expr, path)?;
+    Ok(expr)
+}
+
+fn check_size(sql: &str, path: &str) -> Result<(), CompileError> {
+    if sql.len() > MAX_SQL_BYTES {
+        return Err(CompileError::new(
+            ErrorCode::ResourceLimit,
+            Stage::Request,
+            path,
+            format!("SQL字段超过{MAX_SQL_BYTES}字节"),
+        ));
+    }
+    Ok(())
+}
+
+fn parse_error(stage: Stage, path: &str, error: ParserError) -> CompileError {
+    if matches!(error, ParserError::RecursionLimitExceeded) {
+        return CompileError::new(
+            ErrorCode::ResourceLimit,
+            Stage::Request,
+            path,
+            format!("AST深度超过上限{MAX_AST_DEPTH}"),
+        );
+    }
+    CompileError::new(ErrorCode::SqlParseError, stage, path, error.to_string())
+}
+
+/// 解析器递归上限不覆盖左结合长链，因此解析后再核对表达式嵌套深度。
+fn check_depth<V: Visit>(node: &V, path: &str) -> Result<(), CompileError> {
+    struct Depth {
+        current: usize,
+        max: usize,
+    }
+    impl Visitor for Depth {
+        type Break = ();
+
+        fn pre_visit_expr(&mut self, _expr: &AstExpr) -> ControlFlow<()> {
+            self.current += 1;
+            self.max = self.max.max(self.current);
+            ControlFlow::Continue(())
+        }
+
+        fn post_visit_expr(&mut self, _expr: &AstExpr) -> ControlFlow<()> {
+            self.current -= 1;
+            ControlFlow::Continue(())
+        }
+    }
+    let mut depth = Depth { current: 0, max: 0 };
+    let _ = node.visit(&mut depth);
+    if depth.max > MAX_AST_DEPTH {
+        return Err(CompileError::new(
+            ErrorCode::ResourceLimit,
+            Stage::Request,
+            path,
+            format!("AST深度{}超过上限{MAX_AST_DEPTH}", depth.max),
+        ));
+    }
+    Ok(())
+}
+
+/// 遍历AST中的全部表达式；闭包返回Break时提前结束。
+pub(crate) fn for_each_expression<V, F>(node: &V, f: F) -> ControlFlow<()>
+where
+    V: datafusion::sql::sqlparser::ast::Visit,
+    F: FnMut(&AstExpr) -> ControlFlow<()>,
+{
+    visit_expressions(node, f)
+}
+
+/// 引用解析结果。
+pub(crate) enum Resolved {
+    Column(Expr, ScalarType),
+    /// 名称属于度量而非当前作用域的列。
+    Measure,
+}
+
+/// 表达式绑定作用域：可见列、可见关系限定名和错误归属。
+pub(crate) struct Scope<'a> {
+    pub columns: &'a BTreeMap<String, (Expr, ScalarType)>,
+    pub measures: &'a BTreeSet<String>,
+    /// 查询作用域可见的关系限定名；定义作用域为None。
+    pub qualifier: Option<&'a str>,
+    pub stage: Stage,
+    /// 类型不匹配使用的阶段。
+    pub type_stage: Stage,
+    pub path: &'a str,
+}
+
+impl Scope<'_> {
+    fn error(&self, code: ErrorCode, stage: Stage, message: String) -> CompileError {
+        CompileError::new(code, stage, self.path, message)
+    }
+
+    fn unsupported(&self, expr: &AstExpr) -> CompileError {
+        self.error(
+            ErrorCode::UnsupportedSyntax,
+            self.stage,
+            format!("不支持的语法: {expr}"),
+        )
+    }
+
+    pub(crate) fn invalid_measure(&self, message: &str) -> CompileError {
+        self.error(ErrorCode::InvalidMeasure, self.stage, message.to_owned())
+    }
+
+    fn type_error(&self, message: String) -> CompileError {
+        self.error(ErrorCode::TypeError, self.type_stage, message)
+    }
+
+    /// 解析列引用；限定名必须恰好是当前可见关系。
+    pub(crate) fn resolve(&self, expr: &AstExpr) -> Result<Resolved, CompileError> {
+        let name = match expr {
+            AstExpr::Identifier(ident) => fold(ident),
+            AstExpr::CompoundIdentifier(parts) => {
+                let [qualifier, ident] = parts.as_slice() else {
+                    return Err(self.unsupported(expr));
+                };
+                // 定义作用域没有可见关系，限定引用属于子集之外。
+                let Some(visible) = self.qualifier else {
+                    return Err(self.unsupported(expr));
+                };
+                if visible != fold(qualifier) {
+                    return Err(self.error(
+                        ErrorCode::UnknownRelation,
+                        self.stage,
+                        format!("关系{}不在当前作用域", fold(qualifier)),
+                    ));
+                }
+                fold(ident)
+            }
+            _ => return Err(self.unsupported(expr)),
+        };
+        if let Some((column, data_type)) = self.columns.get(&name) {
+            return Ok(Resolved::Column(column.clone(), *data_type));
+        }
+        if self.measures.contains(&name) {
+            return Ok(Resolved::Measure);
+        }
+        Err(self.error(
+            ErrorCode::UnknownField,
+            self.stage,
+            format!("字段{name}不在当前作用域"),
+        ))
+    }
+
+    /// 解析列引用并拒绝度量名称。
+    pub(crate) fn column(&self, expr: &AstExpr) -> Result<(Expr, ScalarType), CompileError> {
+        match self.resolve(expr)? {
+            Resolved::Column(column, data_type) => Ok((column, data_type)),
+            Resolved::Measure => Err(self.invalid_measure("度量只能通过MEASURE()引用")),
+        }
+    }
+}
+
+enum Literal {
+    Int(i64),
+    Str(String),
+    Bool(bool),
+}
+
+enum Operand {
+    Column(Expr, ScalarType),
+    Literal(Literal),
+}
+
+fn numeric_literal(expr: &AstExpr) -> Option<Result<i64, ()>> {
+    match expr {
+        AstExpr::Value(value) => match &value.value {
+            Value::Number(text, _) => Some(text.parse::<i64>().map_err(|_| ())),
+            _ => None,
+        },
+        AstExpr::UnaryOp {
+            op: UnaryOperator::Plus,
+            expr,
+        } => numeric_literal(expr),
+        // i64::MIN的绝对值超出i64，必须先按更宽整数解析再取负。
+        AstExpr::UnaryOp {
+            op: UnaryOperator::Minus,
+            expr,
+        } => match expr.as_ref() {
+            AstExpr::Value(value) => match &value.value {
+                Value::Number(text, _) => Some(
+                    text.parse::<i128>()
+                        .ok()
+                        .and_then(|magnitude| i64::try_from(-magnitude).ok())
+                        .ok_or(()),
+                ),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn literal(expr: &AstExpr) -> Option<Result<Literal, ()>> {
+    if let Some(number) = numeric_literal(expr) {
+        return Some(number.map(Literal::Int));
+    }
+    match expr {
+        AstExpr::Value(value) => match &value.value {
+            Value::SingleQuotedString(text) => Some(Ok(Literal::Str(text.clone()))),
+            Value::Boolean(flag) => Some(Ok(Literal::Bool(*flag))),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn operand(scope: &Scope<'_>, expr: &AstExpr) -> Result<Operand, CompileError> {
+    match expr {
+        AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) => {
+            let (column, data_type) = scope.column(expr)?;
+            Ok(Operand::Column(column, data_type))
+        }
+        _ => match literal(expr) {
+            Some(Ok(value)) => Ok(Operand::Literal(value)),
+            Some(Err(())) => Err(scope.type_error("数字字面量必须是int64范围内的整数".to_owned())),
+            None => Err(scope.unsupported(expr)),
+        },
+    }
+}
+
+fn comparison(
+    scope: &Scope<'_>,
+    left: &AstExpr,
+    operator: Operator,
+    right: &AstExpr,
+) -> Result<Expr, CompileError> {
+    let (column, data_type, value, operator) = match (operand(scope, left)?, operand(scope, right)?)
+    {
+        (Operand::Column(column, data_type), Operand::Literal(value)) => {
+            (column, data_type, value, operator)
+        }
+        (Operand::Literal(value), Operand::Column(column, data_type)) => {
+            let reversed = match operator {
+                Operator::Lt => Operator::Gt,
+                Operator::LtEq => Operator::GtEq,
+                Operator::Gt => Operator::Lt,
+                Operator::GtEq => Operator::LtEq,
+                other => other,
+            };
+            (column, data_type, value, reversed)
+        }
+        _ => {
+            return Err(scope.error(
+                ErrorCode::UnsupportedSyntax,
+                scope.stage,
+                "比较必须是一列与一个同类型字面量".to_owned(),
+            ));
+        }
+    };
+    let value = match (data_type, value) {
+        (ScalarType::Int64, Literal::Int(number)) => lit(number),
+        (ScalarType::Utf8, Literal::Str(text)) => lit(text),
+        (ScalarType::Boolean, Literal::Bool(flag)) => lit(flag),
+        (expected, _) => {
+            return Err(scope.type_error(format!("字面量类型与列类型{}不匹配", expected.tag())));
+        }
+    };
+    if data_type == ScalarType::Boolean && !matches!(operator, Operator::Eq | Operator::NotEq) {
+        return Err(scope.type_error("boolean列只支持=和<>".to_owned()));
+    }
+    Ok(binary_expr(column, operator, value))
+}
+
+/// 绑定谓词子集：列与同类型字面量比较、IS [NOT] NULL、AND/OR/NOT和括号。
+pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+    match expr {
+        AstExpr::Nested(inner) => bind_predicate(inner, scope),
+        // 裸boolean列或字面量不在谓词子集内；boolean列只通过=和<>参与比较。
+        AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) | AstExpr::Value(_) => {
+            Err(scope.unsupported(expr))
+        }
+        AstExpr::UnaryOp {
+            op: UnaryOperator::Not,
+            expr,
+        } => Ok(not(bind_predicate(expr, scope)?)),
+        AstExpr::BinaryOp { left, op, right } => match op {
+            datafusion::sql::sqlparser::ast::BinaryOperator::And => Ok(and(
+                bind_predicate(left, scope)?,
+                bind_predicate(right, scope)?,
+            )),
+            datafusion::sql::sqlparser::ast::BinaryOperator::Or => Ok(or(
+                bind_predicate(left, scope)?,
+                bind_predicate(right, scope)?,
+            )),
+            datafusion::sql::sqlparser::ast::BinaryOperator::Eq
+            | datafusion::sql::sqlparser::ast::BinaryOperator::NotEq
+            | datafusion::sql::sqlparser::ast::BinaryOperator::Lt
+            | datafusion::sql::sqlparser::ast::BinaryOperator::LtEq
+            | datafusion::sql::sqlparser::ast::BinaryOperator::Gt
+            | datafusion::sql::sqlparser::ast::BinaryOperator::GtEq => {
+                let operator = match op {
+                    datafusion::sql::sqlparser::ast::BinaryOperator::Eq => Operator::Eq,
+                    datafusion::sql::sqlparser::ast::BinaryOperator::NotEq => Operator::NotEq,
+                    datafusion::sql::sqlparser::ast::BinaryOperator::Lt => Operator::Lt,
+                    datafusion::sql::sqlparser::ast::BinaryOperator::LtEq => Operator::LtEq,
+                    datafusion::sql::sqlparser::ast::BinaryOperator::Gt => Operator::Gt,
+                    _ => Operator::GtEq,
+                };
+                comparison(scope, left, operator, right)
+            }
+            _ => Err(scope.unsupported(expr)),
+        },
+        AstExpr::IsNull(inner) => Ok(is_null(scope.column(inner)?.0)),
+        AstExpr::IsNotNull(inner) => Ok(is_not_null(scope.column(inner)?.0)),
+        _ => Err(scope.unsupported(expr)),
+    }
+}
+
+/// 构造指向源列的DataFusion列引用。
+pub(crate) fn source_column(name: &str) -> Expr {
+    Expr::Column(DfColumn::new_unqualified(name))
+}

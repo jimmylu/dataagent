@@ -1,5 +1,42 @@
 # 001 验证证据
 
+## 提交前复核（2026-12-12）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、切片映射、fmt、Clippy（-D warnings）、17个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋3个业务编译）与rustdoc全部通过；最终日志`.artifacts/check.log`。
+- 本批T2/T3改动已本地提交，未推送远端；上文各节中的"未commit/push"以本节为准。
+- 限制不变：未执行cargo audit，未运行远端CI；H102—H104、H106—H110仍为pending，状态draft。
+
+## T3独立审查与修复（2026-12-12，本地验证完成）
+
+- 独立只读审查T3实现，返回6条缺陷，逐条核对后均成立：
+  1. 三段限定名`MEASURE(sales_metrics.t.revenue)`落入`(INTERNAL_ERROR, plan)`，应为`(INVALID_MEASURE, query_bind)`；INTERNAL_ERROR的stage应为`internal`。
+  2. AST深度64可被左结合AND长链绕过；解析器`RecursionLimitExceeded`被报为SQL_PARSE_ERROR，应为`(RESOURCE_LIMIT, request)`。
+  3. 裸boolean列或字面量作谓词被接受，应为UNSUPPORTED_SYNTAX。
+  4. `amount >= -9223372036854775808`（i64::MIN）误报TYPE_ERROR。
+  5. `(MEASURE(revenue))`误报INVALID_MEASURE，应为UNSUPPORTED_SYNTAX。
+  6. 定义filter中的限定引用`sales.amount`报UNKNOWN_RELATION，应为UNSUPPORTED_SYNTAX。
+- 红灯：新增`review_regressions_keep_contract_codes`（8处断言）；`cargo test -p metric-compiler --offline --test semantic_compile review_regressions`退出101，首个断言得到`(InternalError, Plan, "/query")`而非`(InvalidMeasure, QueryBind, "/query")`，此时H101/H105仍通过。日志`.artifacts/t3-review-red.log`。
+- 修复：`sql.rs`在解析成功后按Visitor核对表达式嵌套深度，并把递归超限映射为RESOURCE_LIMIT/request；定义作用域的限定引用、裸boolean列与字面量改为UNSUPPORTED_SYNTAX；负号字面量按i128解析再转i64。`query.rs`的MEASURE参数只接受一段或两段标识符，括号包裹的MEASURE交由通用白名单拒绝，`internal()`的stage改为`internal`。`lib.rs`的`CompileError::internal`同步改为`internal`。spec.md未改动：六条均按既有语义子集和错误表修正实现。
+- 修复过程中的两次失败均未放宽断言：`matches!`在同一模式中混用绑定分支导致编译错误；括号计数把未加括号的MEASURE重复计入，使3个测试全部失败。修正后同一命令退出0，3个测试通过（日志`.artifacts/t3-review-green.log`）。
+- 首次完整门禁退出1，原因仅为`cargo fmt --all --check`对本次新增代码的格式要求；执行`cargo fmt --all`后重跑`python3 scripts/check.py`退出0：6个Python门禁测试、切片映射检查、fmt、Clippy（-D warnings）、17个Rust测试（5个骨架＋5个依赖前提＋2个合同＋2个受检SUM＋3个业务编译）及rustdoc全部通过。日志`.artifacts/t3-review-check.log`保存最终一次运行。
+- 限制：回归测试未映射到H编号，spec.toml不变；H102—H104、H106—H110仍为pending，状态draft；未执行cargo audit，未commit/push。
+
+## T3最小贯通（2026-12-12，本地验证完成）
+
+- 实现`definition.rs`（名称/类型/预算/filter/维度/度量全量校验）、`query.rs`（AST白名单、公开作用域、MEASURE形状与位置、展开）、`sql.rs`（PG解析、标识符折叠、谓词子集）、`source.rs`（scan即失败的schema-only提供器）和`lib.rs`（两层过滤→分组聚合→投影→排序→LIMIT）。新增直接依赖`async-trait`（TableProvider实现所需），Cargo.lock已更新。
+- 绿灯：`cargo test -p metric-compiler --offline --test semantic_compile`退出0，H101/H105通过（日志`.artifacts/t3-green.log`）。H101执行的是编译器生成的实际计划；计划形状为Filter→Aggregate→Projection，无MEASURE残留。
+- 实现过程中的失败均已修复，未放宽断言：`count_all`导出路径错误；`DataFusionError`到内部错误的映射；`col()`将内部大写列名折叠为小写导致找不到列（改用不折叠的列引用）；内部聚合列名含`measure`触发“计划残留MEASURE”断言（改名`METRIC_AGG_*`，测试断言保持原样）。
+- 输出合同在`output_columns`中与定义逐列核对（名称、类型、nullable），不一致返回INTERNAL_ERROR，不把计划实际值直接当作合同。
+- 完整门禁：`python3 scripts/check.py`退出0（日志`.artifacts/t3-final-check.log`）：6个Python门禁测试、2个切片映射、16个Rust测试（3个API骨架＋2个CLI骨架＋2个受检SUM＋2个合同＋5个依赖前提＋2个业务编译）、fmt、Clippy（-D warnings）、rustdoc全部通过。
+- 规格映射：H101/H105已移除pending，测试文件和测试名真实存在；H102—H104、H106—H110保持pending，切片状态仍为draft。
+
+## T2业务编译红灯（2026-12-12）
+
+- 新增`crates/metric-compiler/tests/semantic_compile.rs`：H101执行被测编译器生成的实际计划，H105逐条断言隐藏字段与MEASURE误用的code/stage/path。没有使用手写等价SQL。
+- 两次无效尝试均未计入红灯：第一次因`Column`缺少`Clone`在编译阶段失败；修复后第二次因`CompileError`未实现`std::error::Error`再次在编译阶段失败。两者都是测试脚手架错误。
+- 有效红灯：`cargo test -p metric-compiler --locked --offline --test semantic_compile`退出101，2个测试均失败，原因是入口返回`NotImplemented`（H101直接报该错误；H105得到`(NotImplemented, Internal, "")`而非预期业务错误）。日志`.artifacts/t2-red.log`。
+- 同一命令还验证了多语句、错误位置、修饰符等测试SQL都能被PostgreSQL方言解析，不会在解析阶段提前失败。
+
 ## T1依赖前提验证（2026-12-12，本地验证完成）
 
 - 修改前`python3 scripts/check.py`通过：6个门禁测试、5个Rust测试及fmt/Clippy/rustdoc。
@@ -14,7 +51,7 @@
 - 文件稳定后再次执行`python3 scripts/check.py`退出0：6个Python门禁测试、2个切片映射、fmt、Clippy、14个Rust测试（5个已有骨架＋9个新增）及rustdoc全部通过。最终完整日志`.artifacts/check.log`。没有忽略测试或放宽溢出断言。
 - 独立静态复核确认此前断言漏洞已修正，未发现SUM适配规则的明显阻塞问题；不替代以上运行结果。
 - `cargo audit --version`退出101，工具未安装；审计未执行。
-- H101—H110保持pending，当前为手写SQL依赖探针，不是业务编译器。API/CLI行为未改变。
+- 该阶段H101—H110均未实现；后续T2/T3完成H101/H105，见上文。API/CLI行为在该阶段未改变。
 
 ## 历史：定义阶段
 

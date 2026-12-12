@@ -1,6 +1,11 @@
 //! 传输合同；反序列化只校验形状，名称、类型标签和SQL由后续绑定器校验。
 use serde::{Deserialize, Serialize};
 
+/// 首切片唯一接受的语义profile。
+pub const SEMANTIC_PROFILE: &str = "metric_pg@1";
+/// 响应中声明的能力范围；不是完整Spark能力下限。
+pub const CAPABILITY_SET: &str = "semantic_compile_v1";
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompileRequest {
@@ -27,7 +32,7 @@ pub struct Source {
     pub columns: Vec<Column>,
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Column {
     pub name: String,

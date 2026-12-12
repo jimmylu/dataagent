@@ -4,7 +4,6 @@ status = "draft"
 # pending仅描述计划中的测试位置，不表示测试存在或已通过。
 [[acceptance]]
 id = "H101"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "compiles_grouped_measure_and_executes_same_plan"
 
@@ -28,7 +27,6 @@ test_name = "null_empty_distinct_and_overflow_contracts"
 
 [[acceptance]]
 id = "H105"
-pending = true
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
 test_name = "rejects_hidden_fields_and_invalid_measure_shapes"
 

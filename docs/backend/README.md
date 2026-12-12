@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust语义层工程。当前交付工程harness与API/CLI骨架，指标编译、执行和模型管理尚未实现。[001语义编译切片](specs/001-semantic-compile/spec.md)已进入依赖前提验证，新增合同DTO与受检SUM表达式；目前为draft，MEASURE绑定和业务编译测试待建立。依赖选择及语义差异见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+Rust语义层工程。当前交付工程harness与API/CLI骨架，指标编译、执行和模型管理尚未实现。[001语义编译切片](specs/001-semantic-compile/spec.md)已有编译器核心（定义/查询绑定、MEASURE展开、类型化逻辑计划），H101/H105通过；目前为draft，H102—H110及API/CLI的compile入口待实现。依赖选择及语义差异见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 ## 开始
 

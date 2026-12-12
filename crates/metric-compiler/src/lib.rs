@@ -1,15 +1,336 @@
-//! 语义编译基座；尚无公共请求编译入口。
+//! 语义编译基座：请求合同、定义/查询绑定入口和类型化逻辑计划。
 
 pub mod contract;
+mod definition;
+mod query;
+mod source;
+mod sql;
 
+pub use source::SchemaOnlySource;
+
+use std::sync::Arc;
+
+use contract::{Column, CompileRequest, CompileResponse};
 use datafusion::arrow::datatypes::DataType;
+use datafusion::catalog::TableProvider;
+use datafusion::common::Column as DfColumn;
 use datafusion::functions_aggregate::expr_fn::sum;
-use datafusion::logical_expr::{Expr, expr_fn::cast};
+use datafusion::logical_expr::{Expr, LogicalPlan, expr_fn::cast};
+use datafusion::prelude::{SessionConfig, SessionContext};
+use sql::ScalarType;
+
+/// 错误码是稳定的机器合同；message不作为精确匹配依据。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    InvalidRequest,
+    UnsupportedProfile,
+    UnsupportedType,
+    InvalidDefinition,
+    SqlParseError,
+    UnsupportedSyntax,
+    UnknownRelation,
+    UnknownField,
+    InvalidMeasure,
+    InvalidQuery,
+    TypeError,
+    ResourceLimit,
+    InternalError,
+}
+
+/// 产生错误的阶段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Request,
+    Definition,
+    QueryParse,
+    QueryBind,
+    Plan,
+    Internal,
+}
+
+impl ErrorCode {
+    /// 稳定的机器码文本；与规格错误表一致。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidRequest => "INVALID_REQUEST",
+            Self::UnsupportedProfile => "UNSUPPORTED_PROFILE",
+            Self::UnsupportedType => "UNSUPPORTED_TYPE",
+            Self::InvalidDefinition => "INVALID_DEFINITION",
+            Self::SqlParseError => "SQL_PARSE_ERROR",
+            Self::UnsupportedSyntax => "UNSUPPORTED_SYNTAX",
+            Self::UnknownRelation => "UNKNOWN_RELATION",
+            Self::UnknownField => "UNKNOWN_FIELD",
+            Self::InvalidMeasure => "INVALID_MEASURE",
+            Self::InvalidQuery => "INVALID_QUERY",
+            Self::TypeError => "TYPE_ERROR",
+            Self::ResourceLimit => "RESOURCE_LIMIT",
+            Self::InternalError => "INTERNAL_ERROR",
+        }
+    }
+}
+
+impl Stage {
+    /// 稳定的阶段文本；与规格错误表一致。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Definition => "definition",
+            Self::QueryParse => "query_parse",
+            Self::QueryBind => "query_bind",
+            Self::Plan => "plan",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompileError {
+    pub code: ErrorCode,
+    pub stage: Stage,
+    /// 指向输入字段的JSON Pointer；根错误为空字符串。
+    pub path: String,
+    pub message: String,
+}
+
+impl CompileError {
+    pub(crate) fn new(
+        code: ErrorCode,
+        stage: Stage,
+        path: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            stage,
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+
+    /// 绑定或规划阶段的非预期失败；不应回显内部细节给调用方。
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InternalError, Stage::Internal, "", message)
+    }
+
+    /// DataFusion构建计划失败：类型检查应由绑定器先行保证。
+    pub(crate) fn planner(error: datafusion::common::DataFusionError) -> Self {
+        Self::internal(error.to_string())
+    }
+}
+
+impl std::fmt::Display for CompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} at {} ({})",
+            self.code.as_str(),
+            self.stage.as_str(),
+            self.path
+        )
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+/// 已绑定、已类型检查且不含指标占位节点的逻辑计划。
+#[derive(Debug, Clone)]
+pub struct CompiledQuery {
+    plan: LogicalPlan,
+    output_schema: Vec<Column>,
+}
+
+impl CompiledQuery {
+    /// 供测试oracle或后续后端适配器使用的实际计划。
+    pub fn logical_plan(&self) -> &LogicalPlan {
+        &self.plan
+    }
+
+    /// 与SELECT顺序一致的稳定输出合同。
+    pub fn output_schema(&self) -> &[Column] {
+        &self.output_schema
+    }
+
+    /// 面向API/CLI的响应描述；计划文本仅用于调试。
+    pub fn response(&self) -> CompileResponse {
+        CompileResponse {
+            semantic_profile: contract::SEMANTIC_PROFILE.to_owned(),
+            capability_set: contract::CAPABILITY_SET.to_owned(),
+            output_schema: self.output_schema.clone(),
+            logical_plan: contract::LogicalPlanDescription {
+                format: "datafusion_logical_plan_text".to_owned(),
+                text: self.plan.display_indent().to_string(),
+            },
+            diagnostics: Vec::new(),
+        }
+    }
+}
+
+/// 生产编译入口：只规划schema，不扫描数据。
+pub fn compile(request: &CompileRequest) -> Result<CompiledQuery, CompileError> {
+    let definition = definition::bind(request)?;
+    let source = Arc::new(SchemaOnlySource::new(Arc::clone(&definition.schema)));
+    build(&definition, &request.query, source)
+}
+
+/// 使用调用方提供的源表提供器进行同一绑定与规划流程。
+///
+/// 测试可注入内存表执行计划；生产路径不得借此读取数据。
+pub fn compile_with_source(
+    request: &CompileRequest,
+    source: Arc<dyn TableProvider>,
+) -> Result<CompiledQuery, CompileError> {
+    let definition = definition::bind(request)?;
+    if source.schema() != definition.schema {
+        return Err(CompileError::new(
+            ErrorCode::InvalidRequest,
+            Stage::Request,
+            "/definition/source/columns",
+            "源表提供器的schema与请求声明不一致",
+        ));
+    }
+    build(&definition, &request.query, source)
+}
+
+/// 内部列名使用大写前缀，避免与只允许小写的源列名冲突。
+/// 用不折叠的列引用，否则col()会把名称按未加引号标识符转成小写。
+fn exact_column(name: impl Into<String>) -> Expr {
+    Expr::Column(DfColumn::new_unqualified(name))
+}
+
+fn group_name(dimension: usize) -> String {
+    format!("METRIC_DIM_{dimension}")
+}
+
+fn aggregate_name(position: usize) -> String {
+    format!("METRIC_AGG_{position}")
+}
+
+/// 两层过滤 → 分组聚合 → 输出投影 → 排序 → LIMIT。
+fn build(
+    definition: &definition::BoundDefinition,
+    text: &str,
+    source: Arc<dyn TableProvider>,
+) -> Result<CompiledQuery, CompileError> {
+    let query = query::bind(definition, text)?;
+    let context = SessionContext::new_with_config(
+        SessionConfig::new().set_str("datafusion.sql_parser.dialect", "PostgreSQL"),
+    );
+    let mut frame = context.read_table(source).map_err(CompileError::planner)?;
+    for predicate in [definition.filter.as_ref(), query.filter.as_ref()]
+        .into_iter()
+        .flatten()
+    {
+        frame = frame
+            .filter(predicate.clone())
+            .map_err(CompileError::planner)?;
+    }
+    let groups = query
+        .group
+        .iter()
+        .map(|dimension| {
+            definition.dimensions[*dimension]
+                .expr
+                .clone()
+                .alias(group_name(*dimension))
+        })
+        .collect();
+    let aggregates = query
+        .outputs
+        .iter()
+        .enumerate()
+        .filter_map(|(position, output)| match output {
+            query::Output::Measure { measure, .. } => Some(
+                definition.measures[*measure]
+                    .aggregate
+                    .expr()
+                    .alias(aggregate_name(position)),
+            ),
+            query::Output::Dimension { .. } => None,
+        })
+        .collect();
+    frame = frame
+        .aggregate(groups, aggregates)
+        .map_err(CompileError::planner)?;
+    let outputs = query
+        .outputs
+        .iter()
+        .enumerate()
+        .map(|(position, output)| {
+            let (internal, name) = match output {
+                query::Output::Dimension { dimension, name } => (group_name(*dimension), name),
+                query::Output::Measure { name, .. } => (aggregate_name(position), name),
+            };
+            exact_column(internal).alias(name)
+        })
+        .collect::<Vec<_>>();
+    frame = frame.select(outputs).map_err(CompileError::planner)?;
+    if !query.order_by.is_empty() {
+        let sorts = query
+            .order_by
+            .iter()
+            .map(|order| exact_column(order.name.clone()).sort(order.ascending, order.nulls_first))
+            .collect();
+        frame = frame.sort(sorts).map_err(CompileError::planner)?;
+    }
+    if let Some(limit) = query.limit {
+        frame = frame.limit(0, Some(limit)).map_err(CompileError::planner)?;
+    }
+    let plan = frame.logical_plan().clone();
+    let output_schema = output_columns(&plan, definition, &query)?;
+    Ok(CompiledQuery {
+        plan,
+        output_schema,
+    })
+}
+
+/// 从实际计划提取输出合同，并核对名称顺序与SELECT一致。
+fn output_columns(
+    plan: &LogicalPlan,
+    definition: &definition::BoundDefinition,
+    query: &query::BoundQuery,
+) -> Result<Vec<Column>, CompileError> {
+    let fields = plan.schema().fields();
+    if fields.len() != query.outputs.len() {
+        return Err(CompileError::internal("计划输出列数与SELECT不一致"));
+    }
+    fields
+        .iter()
+        .zip(&query.outputs)
+        .map(|(field, output)| {
+            let (expected, expected_type, expected_nullable) = match output {
+                query::Output::Dimension { dimension, name } => {
+                    let bound = &definition.dimensions[*dimension];
+                    (name, bound.data_type, bound.nullable)
+                }
+                query::Output::Measure { measure, name } => {
+                    let nullable = matches!(
+                        definition.measures[*measure].aggregate,
+                        definition::Aggregate::Sum(_)
+                    );
+                    (name, ScalarType::Int64, nullable)
+                }
+            };
+            let data_type = ScalarType::from_data_type(field.data_type()).ok_or_else(|| {
+                CompileError::internal(format!("计划输出类型不受支持: {:?}", field.data_type()))
+            })?;
+            if field.name() != expected
+                || data_type != expected_type
+                || field.is_nullable() != expected_nullable
+            {
+                return Err(CompileError::internal("计划输出与合同不一致"));
+            }
+            Ok(Column {
+                name: field.name().clone(),
+                data_type: data_type.tag().to_owned(),
+                nullable: field.is_nullable(),
+            })
+        })
+        .collect()
+}
 
 /// 为已绑定的int64列构造精确SUM，最终转换超出int64范围时返回执行错误。
 ///
 /// 使用Decimal256的宽累加器避免原生int64 SUM绕回；调用方负责验证输入列类型。
-/// 此规则只处理聚合表达式，不提供公开字段绑定或MEASURE展开。
 pub fn checked_int64_sum(column: Expr) -> Expr {
     cast(
         sum(cast(column, DataType::Decimal256(76, 0))),

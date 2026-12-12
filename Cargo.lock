@@ -1911,6 +1911,7 @@ dependencies = [
 name = "metric-compiler"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "datafusion",
  "serde",
  "serde_json",
