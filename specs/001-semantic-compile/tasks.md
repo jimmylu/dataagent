@@ -7,9 +7,12 @@
 - [x] 登记H101—H110待建测试映射，状态保持draft。
 - [x] 为draft待建映射补门禁测试与最小支持；最终验证结果写入evidence.md。
 
-## 后续实现任务（尚未执行）
+## 实现任务
 
-- [ ] T1 依赖与合同：维护Cargo.toml/Cargo.lock及metric-compiler合同类型；核对版本维护状态/MSRV。验证：固定工具链构建、schema-only规划和聚合类型/溢出探针。
+T1本地实现与验证完成：metric-compiler依赖前提测试、合同DTO和checked_int64_sum适配已落地，固定Rust 1.98.1下完整门禁通过。前提测试使用手写SQL，不能替代H101/H105自动编译测试；语义绑定尚未实现。官方在线维护状态及依赖审计受环境限制，作为下列单独待办保留。
+
+- [x] T1 依赖与合同的本地交付：维护Cargo.toml/Cargo.lock及metric-compiler合同类型；核对缓存版本元数据/MSRV。验证：固定工具链构建、schema-only规划、聚合类型/溢出、合同红绿测试及统一门禁通过。
+- [ ] T1补充核查：网络可用后核查官方当前维护状态及依赖审计；限制与已尝试命令见dependencies.md和evidence.md。
 - [ ] T2 测试先行：在semantic_compile.rs建立H101/H105失败测试，保存红灯输出。验证：失败源于缺失能力，而非测试语法/环境错误。
 - [ ] T3 最小贯通：实现definition/query/lib职责，完成分组SUM与字段隔离。验证：H101/H105通过，测试执行实际生成计划。
 - [ ] T4 核心矩阵：实现H102—H107及H110核心检查。验证：NULL/空集/distinct/溢出、双维粒度、名称与错误合同全部断言通过。

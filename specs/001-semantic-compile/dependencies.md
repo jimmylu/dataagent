@@ -1,0 +1,24 @@
+# T1 计算基座选择与验证边界
+
+## 已选择
+
+- DataFusion精确固定55.2.0，default-features=false，仅启用sql与recursive_protection，用于PG解析、类型化LogicalPlan及测试内存执行。
+- Arrow与sqlparser使用DataFusion公开重导出，Cargo.lock实际解析Arrow 59.3.2、sqlparser 0.62.0。cargo tree分别反向查询未发现同名包版本歧义。
+- 本地registry的Cargo元数据声明DataFusion MSRV为1.94.0、Apache-2.0许可；项目固定rustc 1.98.1。`cargo check -p metric-compiler --offline`已通过，用时2m32s。这证明此锁文件可在当前机器编译，不代表远端CI通过。
+- 未引入Parquet、压缩和其他默认表达式feature；现阶段不需要数据文件读取或后端协议。
+
+## 来源与限制
+
+版本元数据来自本地Cargo registry缓存及`cargo info datafusion --offline`。官方入口：[crate版本](https://crates.io/crates/datafusion/55.2.0)、[API文档](https://docs.rs/datafusion/55.2.0/datafusion/)、[源码仓库](https://github.com/apache/datafusion)。本轮crates.io请求未取得有效响应，docs.rs访问被工具拒绝，因此不声称核实了最新release或当前维护状态。选择缓存中的固定版本以获得可复现构建；上线前仍需在线核查维护与安全信息。
+
+`cargo audit --version`返回未安装命令，漏洞审计未执行。
+
+## 语义前提测试
+
+`crates/metric-compiler/tests/datafusion_prerequisites.rs`覆盖PG名称折叠、SUM/COUNT输出类型及nullable、schema-only逻辑规划、同一计划的分组结果、解析递归上限，以及原生MEASURE缺失/源字段公开行为。
+
+这些测试是手写SQL探针；EmptyTable仅用于依赖规划验证，不是规格要求的scan即报错的生产provider。请求/响应DTO已建立，反序列化只负责形状校验；未知类型/profile保留给后续绑定器分类诊断。公开字段绑定或MEASURE自动展开尚未实现，H101—H110继续pending。
+
+原生整数SUM实测绕回：MAX+1返回MIN，原始溢出断言失败。新增checked_int64_sum表达式规则，将int64输入转为Decimal256(76,0)累加，再通过普通CAST转换回int64，超限返回转换错误；保留原始int64输出与NULL语义，不使用TRY_CAST掩盖溢出。该规则是内部精确累加策略，不开放Decimal请求类型，也不更改公开SUM合同。针对正溢出的原测试经适配后通过，额外回归覆盖空输入、NULL、边界值、抵消和分组负溢出。最终结果见evidence.md。
+
+Decimal256累加仍为有限精度，不承诺无限行数/无限精度；以int64输入达到其76位上限需要超过10^57行，远超本切片可处理规模。后续执行引擎仍需查询行数和资源预算。
