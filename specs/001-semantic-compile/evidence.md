@@ -1,5 +1,35 @@
 # 001 验证证据
 
+## 提交前复核（2026-12-12，T6）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、2个切片映射、fmt、Clippy（-D warnings）、37个Rust测试（API 8、CLI 7、编译器22）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T6记录的37个测试一致。
+- 本批T6改动已本地提交，未推送远端；下文T6一节中的"本次未提交或推送"以本节为准。
+- 限制不变：离线依赖审计仍有3项unmaintained错误与3项yanked警告待处理（见dependencies.md）；未运行远端CI、在线公告更新或发布操作。
+
+## T6 集成验收（2026-12-12）
+
+- 首次`python3 scripts/check.py`中断，未计为通过。完整重跑退出0，6个Python测试、2个切片的规格映射、fmt、Clippy（-D warnings）、37个Rust测试（API 8、CLI 7、编译器22）和rustdoc全部通过。日志见`.artifacts/check.log`。独立依赖审计未通过，详见本节末尾。
+- H101—H111均已映射，001由draft转为ready，最终状态收尾留给T7。本次未提交或推送。
+
+### H109 自动化验证
+
+- 基线为T5提交`7c9501a`。`cargo test --locked --offline -p metric-cli -p metric-compiler --test compile --test semantic_compile`通过14个测试。CLI测试复用工作区已有的tower调用Router，Cargo.lock仅新增本地metric-cli对tower的依赖关系。未改生产代码。
+- `cargo test --offline -p metric-cli -p metric-compiler --test compile --test semantic_compile --no-fail-fast`通过16个测试。新增的两个测试验证T5已有行为，首次运行即通过。
+- `api_and_cli_share_compile_contract`向Router和`metric compile --request -`传入相同字节。`crates/metric-cli/tests/fixtures/grouped.json`保存完整PG查询、YAML、catalog和profile。两端均按SELECT顺序输出`orders:int64`非空、`area:utf8`可空、`total:int64`可空，另检查能力、诊断和计划格式。无效JSON、隐藏列amount、列类型decimal分别断言HTTP 400/422/422、CLI退出2与相同的code/stage/path。CLI文件、分文件模式和输出流继续由T5用例覆盖。
+- `production_compile_describes_plan_without_scanning`直接调用生产`compile`，从返回计划的TableScan取出实际的`SchemaOnlySource`。编译完成和生成响应后，两次读取扫描计数均为0。随后测试单独调用同一源的`scan`，确认明确报错且计数变为1。该反例没有执行数据查询。
+- 断言有效性验证命令为`cargo test --locked --offline -p metric-cli -p metric-compiler --test compile --test semantic_compile --no-fail-fast -- api_and_cli_share_compile_contract production_compile_describes_plan_without_scanning`。在测试中临时将CLI结果orders改为可空，并在首次计数前额外请求一次扫描，两项分别因true与false不符、1与0不符失败，退出101。移除两个临时变异后复跑同一命令，两项通过。
+
+### 本机真实HTTP与CLI
+
+- `cargo build --offline --locked -p metric-cli`通过。首次绑定端口被沙箱拒绝，随后在沙箱外用Python标准库`subprocess`启动`target/debug/metric serve --bind 127.0.0.1:0`，用`http.client`连接本机实际分配的`127.0.0.1:62857`。`GET /healthz`返回200与ok，`GET /readyz`返回200与ready，能力仅有compile。
+- 以`application/json`将上述分组夹具原文POST到`/v1/compile`，并运行`target/debug/metric compile --request crates/metric-cli/tests/fixtures/grouped.json`。HTTP 200、CLI退出0且stderr为空，两个schema均与上述三列预期一致。
+- 将查询改为`SELECT amount FROM sales_metrics`，再用单字符`{`作为另一份非法请求，分别对照真实POST和`target/debug/metric compile --request -`。前者为422与`UNKNOWN_FIELD/query_bind`，路径`/query`。后者为400与`INVALID_REQUEST/request`，根路径为空。CLI均退出2，stdout为空，stderr的错误三元组与HTTP一致。向服务发送SIGINT后正常退出0。
+
+### 依赖审计与边界
+
+- `cargo audit --version`退出101，未安装cargo-audit。改用已安装的cargo-deny 0.20.2。`cargo deny --frozen check advisories`首次无法取得只读目录中的锁，在沙箱外离线重跑退出1。默认配置与本机2026-12-08公告库`35cac1c`报告3个unmaintained错误和3个yanked警告，详见[依赖记录](dependencies.md)。未忽略告警或调整锁定版本。
+- 仅验证请求内schema与自动编译的本地计划，未测试远端后端、补偿执行或数据损失路径。未运行远端CI、在线公告更新或发布操作。
+
 ## 提交前复核（2026-12-12，T5）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、2个切片映射、fmt、Clippy（-D warnings）、35个Rust测试（API 8、CLI 6、编译器21）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T5记录的35个测试一致。

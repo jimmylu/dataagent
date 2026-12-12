@@ -1,6 +1,6 @@
 # 001 首个语义编译切片
 
-状态：draft；本次交付规格，不代表编译器已经实现。范围依据：[当前产品边界](../../docs/PROJECT.md)、[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)。
+状态：ready。全部验收场景已有测试映射，验证范围见[evidence.md](evidence.md)。范围依据：[当前产品边界](../../docs/PROJECT.md)、[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)。
 
 ## 目标与边界
 
@@ -143,4 +143,4 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 | H110 | 分组缺失、输出重名和非法GROUP BY拒绝；ORDER BY region ASC NULLS LAST LIMIT 2在oracle中输出east=30、west=7；ready仅标记compile能力。 |
 | H111 | 定义体为Spark 0.1结构的YAML：规格示例原文编译并得到H101的结果；`version: 0.1`与带引号写法等价；多段source按catalog全名解析；catalog携带未被引用且类型不支持的表时仍可编译。缺version/source、未知键、重复键、锚点/别名、多文档、非0.1版本及YAML语法错误报INVALID_DEFINITION；source为SQL报UNSUPPORTED_SYNTAX，表不在catalog报UNKNOWN_RELATION；被引用表列重名或表名匹配多张表报INVALID_CATALOG，含不支持类型报UNSUPPORTED_TYPE；均断言code/stage/path。 |
 
-所有映射初始pending；不得用占位通过测试证明以上行为。实现前先建立断言并观察预期失败，实际通过后更新状态与证据。
+H109的跨入口合同由`api_and_cli_share_compile_contract`验证，生产计划的扫描计数由`production_compile_describes_plan_without_scanning`验证。真实HTTP与CLI冒烟另记入验收证据。

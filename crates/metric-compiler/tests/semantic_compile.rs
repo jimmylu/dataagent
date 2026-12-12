@@ -1,4 +1,4 @@
-//! 语义编译核心矩阵（H101—H107、H111及H110核心）：执行被测编译器生成的实际计划，不使用手写等价SQL。
+//! 语义编译核心矩阵（H101—H107、H109—H111）：验证被测编译器生成的实际计划。
 use std::sync::Arc;
 
 use datafusion::arrow::array::{Array, ArrayRef, Int64Array, StringArray};
@@ -6,11 +6,13 @@ use datafusion::arrow::compute::cast;
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::catalog::TableProvider;
-use datafusion::datasource::MemTable;
+use datafusion::datasource::{MemTable, source_as_provider};
 use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::SessionContext;
 use metric_compiler::contract::{Column, CompileRequest};
-use metric_compiler::{CompiledQuery, ErrorCode, Stage, compile, compile_with_source};
+use metric_compiler::{
+    CompiledQuery, ErrorCode, SchemaOnlySource, Stage, compile, compile_with_source,
+};
 use serde_json::{Value as Json, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -303,6 +305,42 @@ const GROUPED: &str =
     "SELECT region, MEASURE(revenue) AS revenue FROM sales_metrics GROUP BY region";
 const GLOBAL: &str =
     "SELECT MEASURE(revenue) AS revenue, MEASURE(orders) AS orders FROM sales_metrics";
+
+#[tokio::test]
+async fn production_compile_describes_plan_without_scanning() -> TestResult {
+    let compiled = compile(&request(GROUPED)?)?;
+    let mut plan = compiled.logical_plan();
+    let scan = loop {
+        if let LogicalPlan::TableScan(scan) = plan {
+            break scan;
+        }
+        let inputs = plan.inputs();
+        assert_eq!(inputs.len(), 1, "预期计划仅有一个源表");
+        plan = inputs[0];
+    };
+    let provider = source_as_provider(&scan.source)?;
+    let source = provider
+        .downcast_ref::<SchemaOnlySource>()
+        .ok_or("生产计划未使用schema-only源表")?;
+    assert_eq!(source.scan_count(), 0);
+    let response = compiled.response();
+    assert_eq!(response.output_schema, compiled.output_schema());
+    assert_eq!(source.scan_count(), 0);
+
+    let state = SessionContext::new().state();
+    let error = source
+        .scan(&state, None, &[], None)
+        .await
+        .err()
+        .ok_or("schema-only源表允许了扫描")?;
+    assert!(
+        error
+            .to_string()
+            .contains("schema-only source must not be scanned")
+    );
+    assert_eq!(source.scan_count(), 1);
+    Ok(())
+}
 
 /// 测试模型：规格示例的视图名、源表、filter、维度和度量；测试按需修改其中字段。
 /// request_of把它渲染成YAML定义体和只含该源表的catalog。

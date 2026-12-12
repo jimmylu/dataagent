@@ -1,5 +1,18 @@
 # T1 计算基座选择与验证边界
 
+## T6 本地依赖复核（2026-12-12）
+
+`cargo audit`未安装。`cargo deny --frozen check advisories`使用cargo-deny 0.20.2默认配置和本地公告库`35cac1c`（2026-12-08），退出1。以下均为该离线快照的检查结果，未在线核查最新状态。
+
+| 锁定包 | 检查结果 |
+|---|---|
+| chrono 0.4.45 | unmaintained，RUSTSEC-2026-0543 |
+| chrono-tz 0.10.4 | unmaintained，RUSTSEC-2026-0555 |
+| humantime 2.4.0 | unmaintained，RUSTSEC-2026-0542 |
+| serde、serde_core、serde_derive 1.0.229 | 各有一项yanked警告 |
+
+前三项为传递依赖，工具未给出可直接升级的修复版本。T1补充核查保留，后续需更新公告库，核查上游替代路径与serde可用版本后复跑审计和编译验收。T6只为CLI测试复用已有tower，未更换第三方包版本。
+
 ## 已选择
 
 - DataFusion精确固定55.2.0，default-features=false，仅启用sql与recursive_protection，用于PG解析、类型化LogicalPlan及测试内存执行。

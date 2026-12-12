@@ -1,6 +1,6 @@
 # 001 实施计划
 
-切片已完成T5的本地入口接入。范围和错误合同以spec.md为准。依赖前提测试使用手写SQL，不计入H101—H110业务验收。
+切片已完成T6本地集成验收。范围和错误合同以spec.md为准。依赖前提测试使用手写SQL，不计入业务验收。
 
 ## 模块与写入归属
 
@@ -13,8 +13,8 @@
 | crates/metric-compiler/src/lib.rs | 编译入口、DataFusion计划构建、结果schema提取、schema-only provider；内部CompiledQuery持有计划，wire DTO只暴露描述。 |
 | crates/metric-api | /v1/compile传输适配、JSON rejection归一化、尺寸及并发预算、readiness。依赖compiler。 |
 | crates/metric-cli | compile文件/stdin入口，使用同一compiler，统一JSON/退出码；保留serve/help/version。 |
-| crates/metric-compiler/tests/semantic_compile.rs | H101—H107、H110核心语义矩阵与H111；内存oracle执行实际编译器产生的计划。 |
-| crates/metric-api/tests/compile.rs、crates/metric-api/src/tests.rs、crates/metric-cli/tests/compile.rs | HTTP/CLI合同、预算、阻塞任务取消、readiness；跨入口等价待T6验证。 |
+| crates/metric-compiler/tests/semantic_compile.rs | H101—H107、H110核心语义矩阵与H111，内存oracle执行实际编译器产生的计划。H109直接检查生产计划中源表的扫描计数。 |
+| crates/metric-api/tests/compile.rs、crates/metric-api/src/tests.rs、crates/metric-cli/tests/compile.rs | HTTP/CLI合同、预算、阻塞任务取消、readiness。H109以同一份请求对照Router与CLI子进程。 |
 
 首切片只新增一个有实际职责的metric-compiler crate；无需预建完整目录服务、后端adapter或独立IR crate。源码文件可按实现规模合并，但测试映射更新必须同步。
 

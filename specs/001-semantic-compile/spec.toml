@@ -1,7 +1,6 @@
 id = "001-semantic-compile"
-status = "draft"
+status = "ready"
 
-# pending仅描述计划中的测试位置，不表示测试存在或已通过。
 [[acceptance]]
 id = "H101"
 test_file = "crates/metric-compiler/tests/semantic_compile.rs"
@@ -44,9 +43,8 @@ test_name = "enforces_request_budgets"
 
 [[acceptance]]
 id = "H109"
-pending = true
 test_file = "crates/metric-cli/tests/compile.rs"
-test_name = "api_and_cli_share_compile_contract_without_scanning"
+test_name = "api_and_cli_share_compile_contract"
 
 [[acceptance]]
 id = "H110"
