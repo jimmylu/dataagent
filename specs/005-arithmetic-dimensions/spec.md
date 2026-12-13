@@ -10,7 +10,7 @@
 
 未使用的维度和不可达的分支也要绑定。错误定位 `/metric_view/definition/dimensions/{索引}/expr`，HTTP 422，CLI 退出 2 写 stderr。阶段 `definition`，错型、非整数或越界数字为 `TYPE_ERROR`，不可见列为 `UNKNOWN_FIELD`，白名单外形式为 `UNSUPPORTED_SYNTAX`，解析失败为 `SQL_PARSE_ERROR`。超过 16 KiB 或深度 64（括号、操作符和叶节点均计层）为 `RESOURCE_LIMIT/request`。
 
-保持能力标识和传输合同。来源 SQL、定义 filter、WHEN、度量和消费 SQL 的语法不扩展。不支持 Decimal、浮点、隐式转换、任意函数、后端 SQL 生成或生产执行。
+保持能力标识和传输合同。[006](../006-measure-input-expressions/spec.md) 扩展了度量的聚合参数。来源 SQL、定义 filter、WHEN 和消费 SQL 的语法不扩展。不支持 Decimal、浮点、隐式转换、任意函数、后端 SQL 生成或生产执行。
 
 ## 验收
 
@@ -33,6 +33,6 @@ FROM sales_metrics GROUP BY bucket ORDER BY bucket
 | H502 | 表名和单表 SQL 来源执行双列运算，按公开维度过滤、分组、按别名排序，能力标识不变。 |
 | H503 | 执行验证优先级、结合性、括号、符号、负数除法和余数、CASE 与 COALESCE 组合及 NULL、可空性。 |
 | H504 | int64 边界值精确。溢出、中间溢出、除零和模零能编译，执行报对应错误。 |
-| H505 | 未使用维度也拒绝类型、数字、列名和语法错误。来源、filter、度量、WHEN 和消费层保持限制。 |
+| H505 | 未使用维度也拒绝类型、数字、列名和语法错误。来源、filter、WHEN 和消费层保持限制。006 起度量参数只接受白名单内的整数运算。 |
 | H506 | 上限处可编译，长链或字节数越界时错误分类和路径稳定。 |
 | H507 | Router 与 CLI 四种输入方式的成功计划、schema 和失败 JSON 一致。 |

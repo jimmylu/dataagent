@@ -24,9 +24,9 @@ mod arithmetic;
 use arithmetic::CheckedOp;
 
 #[derive(Debug)]
-struct DimensionDialect;
+struct RowExpressionDialect;
 
-impl Dialect for DimensionDialect {
+impl Dialect for RowExpressionDialect {
     fn dialect(&self) -> TypeId {
         PostgreSqlDialect {}.dialect()
     }
@@ -64,8 +64,8 @@ impl Dialect for DimensionDialect {
     }
 }
 
-pub(crate) fn parse_dimension(sql: &str, path: &str) -> Result<AstExpr, CompileError> {
-    super::parse_expression_with_dialect(sql, Stage::Definition, path, &DimensionDialect)
+pub(crate) fn parse_field(sql: &str, path: &str) -> Result<AstExpr, CompileError> {
+    super::parse_expression_with_dialect(sql, Stage::Definition, path, &RowExpressionDialect)
 }
 
 fn typed_null(data_type: ScalarType) -> Result<Expr, CompileError> {
@@ -170,7 +170,7 @@ fn bind_result(
     Ok(Some(value))
 }
 
-pub(crate) fn bind_dimension(
+pub(crate) fn bind_row(
     expr: &AstExpr,
     scope: &Scope<'_>,
     schema: &DFSchema,
@@ -179,7 +179,7 @@ pub(crate) fn bind_dimension(
         return scope.column(expr).cloned();
     }
     let (expr, data_type) = match expr {
-        AstExpr::Nested(inner) => return bind_dimension(inner, scope, schema),
+        AstExpr::Nested(inner) => return bind_row(inner, scope, schema),
         AstExpr::BinaryOp { .. } | AstExpr::UnaryOp { .. } if numeric_literal(expr).is_none() => {
             (bind_arithmetic(expr, scope)?, ScalarType::Int64)
         }

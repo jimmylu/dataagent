@@ -20,8 +20,8 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::{CompileError, ErrorCode, Stage};
 
-mod dimension;
-pub(crate) use dimension::{bind_dimension, parse_dimension};
+mod row;
+pub(crate) use row::{bind_row, parse_field};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
@@ -154,13 +154,15 @@ fn parse_expression_with_dialect(
     let tokenizer = Parser::new(&PostgreSqlDialect {})
         .try_with_sql(sql)
         .map_err(|error| parse_error(stage, path, error))?;
-    let is_case = tokenizer.peek_keyword(Keyword::CASE);
     let tokens = tokenizer.into_tokens();
-    if is_case {
+    let has_case = tokens
+        .iter()
+        .any(|item| matches!(&item.token, Token::Word(word) if word.keyword == Keyword::CASE));
+    if has_case {
         check_nesting(&tokens, path, MAX_AST_DEPTH - 1)?;
     }
     let mut parser = Parser::new(dialect)
-        .with_recursion_limit(MAX_AST_DEPTH + usize::from(is_case))
+        .with_recursion_limit(MAX_AST_DEPTH + usize::from(has_case))
         .with_tokens_with_locations(tokens);
     let expr = parser
         .parse_expr()

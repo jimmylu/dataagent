@@ -196,7 +196,7 @@ fn restricts_integer_types_names_and_scopes() -> TestResult {
         ),
         (
             "SUM(net)",
-            "SUM(net + 1)",
+            "SUM(net ^ 2)",
             "/metric_view/definition/measures/0/expr",
         ),
     ] {

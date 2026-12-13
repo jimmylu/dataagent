@@ -70,14 +70,14 @@ metric_view.name、被引用表名的各段及其列名、维度和度量名均�
 ## 表达式与查询子集
 
 - dimension.expr 允许源列引用、[003 搜索式 CASE](../003-computed-dimensions/spec.md)、[004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)，可通过公开名称重命名。禁止聚合、MEASURE 及引用其他定义字段。
-- measure.expr仅允许`SUM(int64_column)`、`COUNT(*)`、`COUNT(column)`、`COUNT(DISTINCT column)`；列类型来自catalog中被引用的表。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- measure.expr 允许 `SUM(int64_expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
 - filter及查询WHERE只接受列与同类型字面量的`= <> < <= > >=`比较（boolean仅`= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT`和括号。数字是int64范围内整数；NULL判断用IS NULL。定义filter绑定源列，消费WHERE绑定公开维度，均发生于聚合之前。
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。选择的每个维度必须出现在GROUP BY；GROUP BY维度也必须出现在SELECT。至少选择一个MEASURE，零维度即全局聚合；首切片不提供dimension-only查询。
 - MEASURE只允许一个度量标识符参数（可带FROM别名限定）。禁止普通表达式参数、维度参数、未知参数、外层DISTINCT/FILTER/OVER和聚合嵌套；不能出现在WHERE或GROUP BY。查询不能直接调用SUM/COUNT，也不能直接投影measure名称。
 - ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
 
-直接引用列的维度继承源列类型与 nullable，计算维度按 003 的分支规则、004 的函数签名和 005 的整数运算规则推导。SUM(int64)为int64、nullable=true；COUNT系列为int64、nullable=false。空集全局SUM为NULL、COUNT为0；空集分组无行。SUM溢出不得绕回，执行oracle应返回错误；编译阶段不扫描数据，不能预报数据依赖的溢出。SUM忽略NULL，COUNT(column)/COUNT(DISTINCT column)排除NULL。
+直接引用列的维度继承源列类型与 nullable，计算维度按 003 的分支规则、004 的函数签名和 005 的整数运算规则推导。SUM(int64)为int64、nullable=true；COUNT系列为int64、nullable=false。空集全局SUM为NULL、COUNT为0；空集分组无行。SUM溢出不得绕回，执行oracle应返回错误；编译阶段不扫描数据，不能预报数据依赖的溢出。SUM、COUNT(expr) 和 COUNT(DISTINCT expr) 均忽略表达式结果中的 NULL。
 
 SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返回UNSUPPORTED_SYNTAX，不能误报PG语法不合法。无真实schema发现：请求内catalog是编译依据，成功不保证源表存在或后端可执行。
 

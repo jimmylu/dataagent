@@ -2,6 +2,8 @@
 
 更新于 2026-12-13。
 
+[001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
+
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
@@ -9,6 +11,7 @@
 - [003 计算维度](../specs/003-computed-dimensions/spec.md) 状态为 `implemented`。H301—H308 已通过[本地验收](../specs/003-computed-dimensions/evidence.md)。两类来源的 `dimensions[].expr` 支持搜索式 CASE。消费查询可按公开维度过滤、分组和排序。
 - [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE 和其他标量函数延后。
 - [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。Decimal 和浮点运算延后。
+- [006 聚合参数表达式](../specs/006-measure-input-expressions/spec.md) 状态为 `implemented`。H601—H607 已通过[本地验收](../specs/006-measure-input-expressions/evidence.md)。SUM、COUNT 和精确 COUNT DISTINCT 可对行表达式聚合。每个度量仍限单个聚合，MIN/MAX、AVG 和组合度量留待后续切片。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

@@ -298,6 +298,7 @@ fn build(
         .iter()
         .map(|dimension| {
             definition.dimensions[*dimension]
+                .value
                 .expr
                 .clone()
                 .alias(group_name(*dimension))
@@ -310,8 +311,9 @@ fn build(
         .filter_map(|(position, output)| match output {
             query::Output::Measure { measure, .. } => Some(
                 definition.measures[*measure]
-                    .aggregate
-                    .expr()
+                    .value
+                    .expr
+                    .clone()
                     .alias(aggregate_name(position)),
             ),
             query::Output::Dimension { .. } => None,
@@ -367,25 +369,20 @@ fn output_columns(
         .iter()
         .zip(&query.outputs)
         .map(|(field, output)| {
-            let (expected, expected_type, expected_nullable) = match output {
+            let (expected, bound) = match output {
                 query::Output::Dimension { dimension, name } => {
-                    let bound = &definition.dimensions[*dimension];
-                    (name, bound.data_type, bound.nullable)
+                    (name, &definition.dimensions[*dimension].value)
                 }
                 query::Output::Measure { measure, name } => {
-                    let nullable = matches!(
-                        definition.measures[*measure].aggregate,
-                        definition::Aggregate::Sum(_)
-                    );
-                    (name, ScalarType::Int64, nullable)
+                    (name, &definition.measures[*measure].value)
                 }
             };
             let data_type = ScalarType::from_data_type(field.data_type()).ok_or_else(|| {
                 CompileError::internal(format!("计划输出类型不受支持: {:?}", field.data_type()))
             })?;
             if field.name() != expected
-                || data_type != expected_type
-                || field.is_nullable() != expected_nullable
+                || data_type != bound.data_type
+                || field.is_nullable() != bound.nullable
             {
                 return Err(CompileError::internal("计划输出与合同不一致"));
             }

@@ -274,6 +274,46 @@ async fn api_and_cli_share_arithmetic_dimension_contract() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_measure_input_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let fixture = || CompileRequest::from_json(include_bytes!("fixtures/measure_input.json"));
+    let response = compile_sql_source(&app, &fixture()?, 200).await?;
+    assert_eq!(response["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(response["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(
+        response["output_schema"],
+        json!([
+            {"name":"bucket","type":"int64","nullable":false},
+            {"name":"doubled","type":"int64","nullable":true},
+            {"name":"large_orders","type":"int64","nullable":false},
+            {"name":"regions","type":"int64","nullable":false}
+        ])
+    );
+    let plan = response["logical_plan"]["text"]
+        .as_str()
+        .ok_or("缺少逻辑计划文本")?
+        .to_ascii_lowercase();
+    for marker in ["checked_mul(", "case when", "count(distinct upper("] {
+        assert!(plan.contains(marker), "{plan}");
+    }
+    for (column, code) in [("net", "TYPE_ERROR"), ("region", "UNKNOWN_FIELD")] {
+        let mut input = fixture()?;
+        input.metric_view.definition = input
+            .metric_view
+            .definition
+            .replace("UPPER(area)", &format!("UPPER({column})"));
+        let result = compile_sql_source(&app, &input, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "definition");
+        assert_eq!(
+            result["error"]["path"],
+            "/metric_view/definition/measures/2/expr"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let (api, cli) = compile_both(&app, GROUPED, 200).await?;

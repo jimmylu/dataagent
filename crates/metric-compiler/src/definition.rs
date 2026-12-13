@@ -25,38 +25,9 @@ const MAX_NAME_BYTES: usize = 63;
 const MAX_NAME_PARTS: usize = 3;
 const VIEW_NAME_PATH: &str = "/metric_view/name";
 
-/// 已绑定到源列的公开维度。
-pub(crate) struct BoundDimension {
+pub(crate) struct BoundField {
     pub name: String,
-    /// 源列上的DataFusion表达式。
-    pub expr: Expr,
-    pub data_type: ScalarType,
-    pub nullable: bool,
-}
-
-/// 首切片支持的度量聚合；列名是源列。
-pub(crate) enum Aggregate {
-    Sum(String),
-    CountAll,
-    Count(String),
-    CountDistinct(String),
-}
-
-impl Aggregate {
-    /// 构造聚合表达式；SUM使用受检转换，避免int64绕回。
-    pub(crate) fn expr(&self) -> Expr {
-        match self {
-            Self::Sum(column) => checked_int64_sum(sql::source_column(column)),
-            Self::CountAll => count_all(),
-            Self::Count(column) => count(sql::source_column(column)),
-            Self::CountDistinct(column) => count_distinct(sql::source_column(column)),
-        }
-    }
-}
-
-pub(crate) struct BoundMeasure {
-    pub name: String,
-    pub aggregate: Aggregate,
+    pub value: BoundColumn,
 }
 
 pub(crate) struct BoundDefinition {
@@ -65,8 +36,8 @@ pub(crate) struct BoundDefinition {
     pub select: Option<sql_source::BoundSelect>,
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
-    pub dimensions: Vec<BoundDimension>,
-    pub measures: Vec<BoundMeasure>,
+    pub dimensions: Vec<BoundField>,
+    pub measures: Vec<BoundField>,
 }
 
 fn error(code: ErrorCode, path: &str, message: impl Into<String>) -> CompileError {
@@ -224,9 +195,10 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
 
 fn bind_measure(
     expr: &AstExpr,
-    columns: &BTreeMap<String, BoundColumn>,
-    path: &str,
-) -> Result<Aggregate, CompileError> {
+    scope: &Scope<'_>,
+    schema: &DFSchema,
+) -> Result<BoundColumn, CompileError> {
+    let path = scope.path;
     let AstExpr::Function(function) = expr else {
         return Err(unsupported(path, expr));
     };
@@ -236,41 +208,72 @@ fn bind_measure(
     let Some(ident) = single_ident(&function.name) else {
         return Err(unsupported(path, expr));
     };
-    let is_sum = match fold(ident).as_str() {
-        "sum" => true,
-        "count" => false,
-        _ => return Err(unsupported(path, expr)),
-    };
-    let distinct = match list.duplicate_treatment {
-        None => false,
-        Some(DuplicateTreatment::Distinct) => true,
-        Some(DuplicateTreatment::All) => return Err(unsupported(path, expr)),
-    };
-    if !sql::is_plain_function(function) || !list.clauses.is_empty() || list.args.len() != 1 {
+    if !sql::is_plain_function(function) || !list.clauses.is_empty() {
         return Err(unsupported(path, expr));
     }
-    let column = match &list.args[0] {
-        FunctionArg::Unnamed(FunctionArgExpr::Wildcard) if !is_sum && !distinct => {
-            return Ok(Aggregate::CountAll);
+    let [FunctionArg::Unnamed(argument)] = list.args.as_slice() else {
+        return Err(unsupported(path, expr));
+    };
+    let (expr, nullable) = match (fold(ident).as_str(), list.duplicate_treatment, argument) {
+        ("sum", None, FunctionArgExpr::Expr(value)) => {
+            let input = sql::bind_row(value, scope, schema)?;
+            if input.data_type != ScalarType::Int64 {
+                return Err(error(
+                    ErrorCode::TypeError,
+                    path,
+                    format!("SUM只接受int64表达式，实际为{}", input.data_type.tag()),
+                ));
+            }
+            (checked_int64_sum(input.expr), true)
         }
-        FunctionArg::Unnamed(FunctionArgExpr::Expr(AstExpr::Identifier(ident))) => fold(ident),
+        ("count", None, FunctionArgExpr::Wildcard) => (count_all(), false),
+        ("count", None, FunctionArgExpr::Expr(value)) => {
+            (count(sql::bind_row(value, scope, schema)?.expr), false)
+        }
+        ("count", Some(DuplicateTreatment::Distinct), FunctionArgExpr::Expr(value)) => (
+            count_distinct(sql::bind_row(value, scope, schema)?.expr),
+            false,
+        ),
         _ => return Err(unsupported(path, expr)),
     };
-    let data_type = columns
-        .get(&column)
-        .ok_or_else(|| error(ErrorCode::UnknownField, path, format!("源列{column}不存在")))?
-        .data_type;
-    match (is_sum, distinct) {
-        (true, false) if data_type == ScalarType::Int64 => Ok(Aggregate::Sum(column)),
-        (true, false) => Err(error(
-            ErrorCode::TypeError,
-            path,
-            format!("SUM只接受int64列，{column}为{}", data_type.tag()),
-        )),
-        (false, false) => Ok(Aggregate::Count(column)),
-        (false, true) => Ok(Aggregate::CountDistinct(column)),
-        (true, true) => Err(unsupported(path, expr)),
+    Ok(BoundColumn {
+        expr,
+        data_type: ScalarType::Int64,
+        nullable,
+    })
+}
+
+fn bind_fields(
+    kind: &str,
+    fields: Vec<metric_view::NamedExpr>,
+    public: &mut BTreeSet<String>,
+    scope: &Scope<'_>,
+    schema: &DFSchema,
+    bind_value: fn(&AstExpr, &Scope<'_>, &DFSchema) -> Result<BoundColumn, CompileError>,
+) -> Result<Vec<BoundField>, CompileError> {
+    let mut bound = Vec::with_capacity(fields.len());
+    for (index, field) in fields.into_iter().enumerate() {
+        let path = format!("{}/{kind}/{index}", metric_view::PATH);
+        check_name(&field.name, &format!("{path}/name"))?;
+        if !public.insert(field.name.clone()) {
+            return Err(error(
+                ErrorCode::InvalidDefinition,
+                &format!("{path}/name"),
+                format!("公开名称{}重复", field.name),
+            ));
+        }
+        let expr_path = format!("{path}/expr");
+        let ast = sql::parse_field(&field.expr, &expr_path)?;
+        let scope = Scope {
+            path: &expr_path,
+            ..*scope
+        };
+        bound.push(BoundField {
+            name: field.name,
+            value: bind_value(&ast, &scope, schema)?,
+        });
     }
+    Ok(bound)
 }
 
 /// 按请求→定义体结构→source及其catalog表→filter、维度、度量的顺序校验并绑定。
@@ -331,51 +334,23 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     };
 
     let mut public = BTreeSet::new();
-    let mut dimensions = Vec::new();
     let schema = DFSchema::try_from(Arc::clone(schema)).map_err(CompileError::planner)?;
-    for (index, dimension) in view.dimensions.iter().enumerate() {
-        let path = format!("{}/dimensions/{index}", metric_view::PATH);
-        check_name(&dimension.name, &format!("{path}/name"))?;
-        if !public.insert(dimension.name.clone()) {
-            return Err(error(
-                ErrorCode::InvalidDefinition,
-                &format!("{path}/name"),
-                format!("公开名称{}重复", dimension.name),
-            ));
-        }
-        let expr_path = format!("{path}/expr");
-        let ast = sql::parse_dimension(&dimension.expr, &expr_path)?;
-        let scope = Scope {
-            path: &expr_path,
-            ..scope
-        };
-        let column = sql::bind_dimension(&ast, &scope, &schema)?;
-        dimensions.push(BoundDimension {
-            name: dimension.name.clone(),
-            expr: column.expr,
-            data_type: column.data_type,
-            nullable: column.nullable,
-        });
-    }
-
-    let mut measures = Vec::new();
-    for (index, measure) in view.measures.iter().enumerate() {
-        let path = format!("{}/measures/{index}", metric_view::PATH);
-        check_name(&measure.name, &format!("{path}/name"))?;
-        if !public.insert(measure.name.clone()) {
-            return Err(error(
-                ErrorCode::InvalidDefinition,
-                &format!("{path}/name"),
-                format!("公开名称{}重复", measure.name),
-            ));
-        }
-        let expr_path = format!("{path}/expr");
-        let ast = sql::parse_expression(&measure.expr, Stage::Definition, &expr_path)?;
-        measures.push(BoundMeasure {
-            name: measure.name.clone(),
-            aggregate: bind_measure(&ast, columns, &expr_path)?,
-        });
-    }
+    let dimensions = bind_fields(
+        "dimensions",
+        view.dimensions,
+        &mut public,
+        &scope,
+        &schema,
+        sql::bind_row,
+    )?;
+    let measures = bind_fields(
+        "measures",
+        view.measures,
+        &mut public,
+        &scope,
+        &schema,
+        bind_measure,
+    )?;
 
     Ok(BoundDefinition {
         name: name.clone(),

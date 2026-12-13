@@ -1,0 +1,37 @@
+id = "006-measure-input-expressions"
+status = "implemented"
+
+[[acceptance]]
+id = "H601"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "groups_expression_measures_without_production_scans"
+
+[[acceptance]]
+id = "H602"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "aggregates_filtered_rows_for_both_sources"
+
+[[acceptance]]
+id = "H603"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "counts_non_null_expression_values_after_normalization"
+
+[[acceptance]]
+id = "H604"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "distinguishes_row_and_aggregate_errors"
+
+[[acceptance]]
+id = "H605"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "checks_unused_measure_arguments_and_call_shapes"
+
+[[acceptance]]
+id = "H606"
+test_file = "crates/metric-compiler/tests/sql_source/measure_inputs.rs"
+test_name = "includes_aggregate_in_expression_budget"
+
+[[acceptance]]
+id = "H607"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_measure_input_contract"

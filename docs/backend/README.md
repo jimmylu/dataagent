@@ -85,9 +85,35 @@ dimensions:
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/arithmetic_dimension.json
 ```
 
+## 定义度量
+
+[聚合参数表达式](specs/006-measure-input-expressions/spec.md) 允许在聚合前逐行计算。[完整请求](crates/metric-cli/tests/fixtures/measure_input.json) 复用金额分组，分别计算金额的两倍之和、金额至少为 10 的订单数和按大写归一化后的地区数。
+
+```yaml
+measures:
+  - name: doubled
+    expr: SUM(net * 2)
+  - name: large_orders
+    expr: COUNT(CASE WHEN net >= 10 THEN net END)
+  - name: regions
+    expr: COUNT(DISTINCT UPPER(area))
+```
+
+```sql
+SELECT bucket, MEASURE(doubled) AS doubled, MEASURE(large_orders) AS large_orders,
+       MEASURE(regions) AS regions
+FROM sales_metrics GROUP BY bucket ORDER BY bucket
+```
+
+`SUM` 仅接受 int64，空集或全 NULL 返回 NULL。`COUNT(*)` 计算行数，`COUNT(expr)` 仅计非 NULL 值，`COUNT(DISTINCT expr)` 对非 NULL 结果精确去重。条件计数示例省略 ELSE，未命中的行返回 NULL。如果写成 `ELSE 0`，这些行也会被计入。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_input.json
+```
+
 ## 验证
 
-[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md)、[002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md)、[003 计算维度 H301—H308](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度 H401—H407](specs/004-scalar-dimensions/evidence.md) 和 [005 整数算术维度 H501—H507](specs/005-arithmetic-dimensions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md) 和 [006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

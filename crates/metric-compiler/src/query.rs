@@ -268,16 +268,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
     let columns: BTreeMap<String, BoundColumn> = definition
         .dimensions
         .iter()
-        .map(|dimension| {
-            (
-                dimension.name.clone(),
-                BoundColumn {
-                    expr: dimension.expr.clone(),
-                    data_type: dimension.data_type,
-                    nullable: dimension.nullable,
-                },
-            )
-        })
+        .map(|dimension| (dimension.name.clone(), dimension.value.clone()))
         .collect();
     let measure_names: BTreeSet<String> = definition
         .measures

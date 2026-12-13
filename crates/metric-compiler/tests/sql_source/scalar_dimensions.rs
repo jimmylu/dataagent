@@ -169,7 +169,7 @@ fn keeps_other_expression_scopes_restricted() -> TestResult {
         ),
         (
             "SUM(net)",
-            "SUM(coalesce(net, 0))",
+            "SUM(abs(net))",
             "/metric_view/definition/measures/0/expr",
         ),
         (REGION, "CASE WHEN lower(area) IS NULL THEN 1 END", PATH),
