@@ -5,22 +5,28 @@ use datafusion::arrow::array::{BooleanArray, Int64Array, StringArray};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::catalog::TableProvider;
-use datafusion::datasource::MemTable;
+use datafusion::common::{JoinType, ScalarValue};
+use datafusion::datasource::{MemTable, source_as_provider};
+use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::SessionContext;
 use metric_compiler::contract::{CompileRequest, SEMANTIC_PROFILE};
 use metric_compiler::{
     CompileError, CompiledQuery, ErrorCode, SchemaOnlySource, Stage, compile, compile_with_source,
     compile_with_sources,
 };
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+type Providers = BTreeMap<usize, Arc<dyn TableProvider>>;
 
 const SQL_SOURCE: &str = "SELECT amount AS net FROM sales WHERE posted = TRUE";
 const SQL_CAPABILITY: &str = "semantic_compile_sql_source_v1";
 const ASSET_CAPABILITY: &str = "semantic_compile_v1";
 const JOIN_SOURCE: &str = "SELECT s.amount AS net FROM sales s JOIN customers c ON s.customer_id = c.customer_id WHERE s.posted = TRUE";
 const SOURCE_PATH: &str = "/metric_view/definition/source";
+const GROUPED_QUERY: &str = "SELECT region, MEASURE(revenue) AS total, MEASURE(orders) AS orders, MEASURE(priced) AS priced FROM sales_metrics GROUP BY region ORDER BY region ASC NULLS LAST";
+const CUSTOMER_ROWS: &[(Option<i64>, &str)] =
+    &[(Some(1), "east"), (Some(2), "west"), (None, "ghost")];
 
 fn global_request(source: &str, value: &str, filter: &str) -> TestResult<CompileRequest> {
     let definition = format!(
@@ -78,17 +84,26 @@ fn sales() -> TestResult<Arc<dyn TableProvider>> {
     )?))
 }
 
+fn expected_schema(region_nullable: Option<bool>) -> Json {
+    let mut fields = Vec::new();
+    if let Some(nullable) = region_nullable {
+        fields.push(json!({"name":"region","type":"utf8","nullable":nullable}));
+    }
+    fields.extend([
+        json!({"name":"total","type":"int64","nullable":true}),
+        json!({"name":"orders","type":"int64","nullable":false}),
+        json!({"name":"priced","type":"int64","nullable":false}),
+    ]);
+    Json::Array(fields)
+}
+
 async fn global_result(request: &CompileRequest, capability: &str) -> TestResult<Vec<i64>> {
     let response = compile(request)?.response();
     assert_eq!(response.capability_set, capability);
     assert_eq!(response.semantic_profile, SEMANTIC_PROFILE);
     assert_eq!(
         serde_json::to_value(&response.output_schema)?,
-        json!([
-            {"name":"total","type":"int64","nullable":true},
-            {"name":"orders","type":"int64","nullable":false},
-            {"name":"priced","type":"int64","nullable":false}
-        ])
+        expected_schema(None)
     );
     let compiled = compile_with_source(request, sales()?)?;
     assert_eq!(compiled.output_schema(), response.output_schema);
@@ -96,12 +111,16 @@ async fn global_result(request: &CompileRequest, capability: &str) -> TestResult
     global_row(&compiled).await
 }
 
-async fn global_row(compiled: &CompiledQuery) -> TestResult<Vec<i64>> {
-    let batches = SessionContext::new()
+async fn execute(compiled: &CompiledQuery) -> TestResult<Vec<RecordBatch>> {
+    Ok(SessionContext::new()
         .execute_logical_plan(compiled.logical_plan().clone())
         .await?
         .collect()
-        .await?;
+        .await?)
+}
+
+async fn global_row(compiled: &CompiledQuery) -> TestResult<Vec<i64>> {
+    let batches = execute(compiled).await?;
     let mut nonempty = batches.iter().filter(|batch| batch.num_rows() > 0);
     let batch = nonempty.next().ok_or("全局聚合缺少输出")?;
     assert_eq!(batch.num_rows(), 1);
@@ -316,8 +335,12 @@ fn binds_source_qualifiers_and_rejects_ambiguous_columns() -> TestResult {
 }
 
 fn customers(key: &str) -> TestResult<Arc<dyn TableProvider>> {
-    let ids = Int64Array::from(vec![Some(1), Some(2), None]);
-    let regions = StringArray::from(vec!["east", "west", "ghost"]);
+    customer_table(key, CUSTOMER_ROWS)
+}
+
+fn customer_table(key: &str, rows: &[(Option<i64>, &str)]) -> TestResult<Arc<dyn TableProvider>> {
+    let ids = Int64Array::from_iter(rows.iter().map(|row| row.0));
+    let regions = StringArray::from_iter_values(rows.iter().map(|row| row.1));
     let batch = RecordBatch::try_from_iter_with_nullable([
         (key, Arc::new(ids) as _, true),
         ("region", Arc::new(regions) as _, false),
@@ -416,5 +439,230 @@ async fn validates_referenced_tables_providers_and_join_key_types() -> TestResul
     let providers = BTreeMap::from([(0, customers("id")?), (1, sales()?)]);
     let compiled = compile_with_sources(&reversed, &providers)?;
     assert_eq!(global_row(&compiled).await?, [20, 2, 1]);
+    Ok(())
+}
+
+fn grouped_request(join: &str) -> TestResult<CompileRequest> {
+    let source = format!(
+        "|
+  SELECT c.region AS area, s.amount AS net
+  FROM sales AS s {join} customers AS c ON s.customer_id = c.customer_id
+  WHERE s.posted = TRUE"
+    );
+    let mut request = join_request(&source)?;
+    request
+        .metric_view
+        .definition
+        .push_str("dimensions: [{name: region, expr: area}]\n");
+    request.query = GROUPED_QUERY.into();
+    Ok(request)
+}
+
+fn join_inputs(rows: &[(Option<i64>, &str)]) -> TestResult<Providers> {
+    Ok(BTreeMap::from([
+        (0, customer_table("customer_id", rows)?),
+        (1, sales()?),
+    ]))
+}
+
+async fn join_rows(
+    request: &CompileRequest,
+    providers: &Providers,
+    region_nullable: Option<bool>,
+) -> TestResult<Json> {
+    let response = compile(request)?.response();
+    assert_eq!(response.capability_set, SQL_CAPABILITY);
+    assert_eq!(
+        serde_json::to_value(&response.output_schema)?,
+        expected_schema(region_nullable)
+    );
+    let compiled = compile_with_sources(request, providers)?;
+    assert_eq!(compiled.output_schema(), response.output_schema);
+    let mut rows = Vec::new();
+    for batch in execute(&compiled).await? {
+        for index in 0..batch.num_rows() {
+            let mut row = Vec::new();
+            for column in batch.columns() {
+                row.push(match ScalarValue::try_from_array(column, index)? {
+                    ScalarValue::Utf8(value) => json!(value),
+                    ScalarValue::Int64(value) => json!(value),
+                    other => return Err(format!("非预期输出类型 {other:?}").into()),
+                });
+            }
+            rows.push(Json::Array(row));
+        }
+    }
+    Ok(Json::Array(rows))
+}
+
+#[tokio::test]
+async fn joins_preserve_key_semantics_and_output_nullability() -> TestResult {
+    let providers = join_inputs(CUSTOMER_ROWS)?;
+    for (join, nullable) in [
+        ("LEFT JOIN", true),
+        ("LEFT OUTER JOIN", true),
+        ("INNER JOIN", false),
+        ("JOIN", false),
+    ] {
+        let mut request = grouped_request(join)?;
+        let expected = if nullable {
+            json!([["east", 10, 1, 1], ["west", 20, 2, 1], [null, 12, 2, 2]])
+        } else {
+            json!([["east", 10, 1, 1], ["west", 20, 2, 1]])
+        };
+        assert_eq!(
+            join_rows(&request, &providers, Some(nullable)).await?,
+            expected,
+            "{join}"
+        );
+        let reversed = request.metric_view.definition.replace(
+            "s.customer_id = c.customer_id",
+            "c.customer_id = s.customer_id",
+        );
+        assert_ne!(reversed, request.metric_view.definition);
+        request.metric_view.definition = reversed;
+        assert_eq!(
+            join_rows(&request, &providers, Some(nullable)).await?,
+            expected,
+            "{join} 交换连接键"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn joins_preserve_duplicate_matches_and_empty_input_semantics() -> TestResult {
+    let left = grouped_request("LEFT JOIN")?;
+    let inner = grouped_request("INNER JOIN")?;
+    let mut duplicates = CUSTOMER_ROWS.to_vec();
+    duplicates.push((Some(1), "east"));
+    assert_eq!(
+        join_rows(&left, &join_inputs(&duplicates)?, Some(true)).await?,
+        json!([["east", 20, 2, 2], ["west", 20, 2, 1], [null, 12, 2, 2]])
+    );
+    let mut empty = join_inputs(&[])?;
+    assert_eq!(
+        join_rows(&left, &empty, Some(true)).await?,
+        json!([[null, 42, 5, 4]])
+    );
+    assert_eq!(join_rows(&inner, &empty, Some(false)).await?, json!([]));
+    let global = join_request(JOIN_SOURCE)?;
+    assert_eq!(
+        join_rows(&global, &empty, None).await?,
+        json!([[null, 0, 0]])
+    );
+    let schema = empty[&1].schema();
+    empty.insert(1, Arc::new(MemTable::try_new(schema, vec![vec![]])?));
+    assert_eq!(join_rows(&left, &empty, Some(true)).await?, json!([]));
+    assert_eq!(
+        join_rows(&global, &empty, None).await?,
+        json!([[null, 0, 0]])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn source_definition_and_consumer_scopes_are_isolated() -> TestResult {
+    let providers = join_inputs(CUSTOMER_ROWS)?;
+    let mut consumer = grouped_request("LEFT JOIN")?;
+    consumer.query = GROUPED_QUERY.replace("GROUP BY", "WHERE region IS NULL GROUP BY");
+    let mut source = grouped_request("LEFT JOIN")?;
+    source.metric_view.definition = source
+        .metric_view
+        .definition
+        .replace("s.posted = TRUE", "s.posted = TRUE AND c.region IS NULL");
+    for request in [&consumer, &source] {
+        assert_eq!(
+            join_rows(request, &providers, Some(true)).await?,
+            json!([[null, 12, 2, 2]])
+        );
+    }
+    consumer.query = GROUPED_QUERY.replace("GROUP BY", "WHERE region IS NOT NULL GROUP BY");
+    assert_eq!(
+        join_rows(&consumer, &providers, Some(true)).await?,
+        json!([["east", 10, 1, 1], ["west", 20, 2, 1]])
+    );
+    let mut hidden = grouped_request("LEFT JOIN")?;
+    hidden.metric_view.definition = hidden
+        .metric_view
+        .definition
+        .replace("net IS NULL OR net >= 0", "amount >= 0");
+    assert_failure(
+        compile(&hidden),
+        ErrorCode::UnknownField,
+        Stage::Definition,
+        "/metric_view/definition/filter",
+    );
+    for (query, code) in [
+        ("SELECT net FROM sales_metrics", ErrorCode::UnknownField),
+        ("SELECT region FROM sales", ErrorCode::UnknownRelation),
+    ] {
+        consumer.query = query.into();
+        assert_failure(compile(&consumer), code, Stage::QueryBind, "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn production_sources_never_scan_and_asset_contract_is_preserved() -> TestResult {
+    let compiled = compile(&grouped_request("LEFT JOIN")?)?;
+    let mut plans = vec![compiled.logical_plan()];
+    let mut scans = BTreeMap::new();
+    let mut joins = Vec::new();
+    while let Some(plan) = plans.pop() {
+        match plan {
+            LogicalPlan::TableScan(scan) => {
+                let provider = source_as_provider(&scan.source)?;
+                let previous = scans.insert(scan.table_name.to_string(), provider);
+                assert!(previous.is_none());
+            }
+            LogicalPlan::Join(join) => joins.push((join.join_type, join.on.len())),
+            _ => {}
+        }
+        plans.extend(plan.inputs());
+    }
+    assert_eq!(joins, [(JoinType::Left, 1)]);
+    assert_eq!(scans.len(), 2);
+    assert!(!Arc::ptr_eq(&scans["sales"], &scans["customers"]));
+    let sales = scans["sales"]
+        .downcast_ref::<SchemaOnlySource>()
+        .ok_or("sales 未使用 schema-only 源表")?;
+    let customers = scans["customers"]
+        .downcast_ref::<SchemaOnlySource>()
+        .ok_or("customers 未使用 schema-only 源表")?;
+    let counts = || [sales.scan_count(), customers.scan_count()];
+    assert_eq!(counts(), [0, 0]);
+    let response = compiled.response();
+    assert_eq!(response.output_schema, compiled.output_schema());
+    assert_eq!(response.capability_set, SQL_CAPABILITY);
+    assert_eq!(counts(), [0, 0]);
+    let state = SessionContext::new().state();
+    for (source, expected) in [(sales, [1, 0]), (customers, [1, 1])] {
+        let error = source
+            .scan(&state, None, &[], None)
+            .await
+            .err()
+            .ok_or("schema-only 源表允许了扫描")?;
+        assert!(
+            error
+                .to_string()
+                .contains("schema-only source must not be scanned")
+        );
+        assert_eq!(counts(), expected);
+    }
+    let asset = global_request(
+        "sales",
+        "amount",
+        "posted = TRUE AND (amount IS NULL OR amount >= 0)",
+    )?;
+    let sql = global_request(SQL_SOURCE, "net", "net IS NULL OR net >= 0")?;
+    assert_eq!(
+        compile(&asset)?.output_schema(),
+        compile(&sql)?.output_schema()
+    );
+    assert_eq!(
+        global_result(&asset, ASSET_CAPABILITY).await?,
+        global_result(&sql, SQL_CAPABILITY).await?
+    );
     Ok(())
 }

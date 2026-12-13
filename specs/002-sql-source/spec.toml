@@ -10,19 +10,16 @@ test_name = "single_table_source_projects_and_filters_before_aggregation"
 id = "H202"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "joins_preserve_key_semantics_and_output_nullability"
-pending = true
 
 [[acceptance]]
 id = "H203"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "joins_preserve_duplicate_matches_and_empty_input_semantics"
-pending = true
 
 [[acceptance]]
 id = "H204"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "source_definition_and_consumer_scopes_are_isolated"
-pending = true
 
 [[acceptance]]
 id = "H205"
@@ -50,7 +47,6 @@ pending = true
 id = "H209"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "production_sources_never_scan_and_asset_contract_is_preserved"
-pending = true
 
 [[acceptance]]
 id = "H210"

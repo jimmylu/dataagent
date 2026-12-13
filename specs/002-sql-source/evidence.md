@@ -1,5 +1,25 @@
 # 002 验证证据
 
+## 提交前复核（2026-12-13，T4）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、49个Rust测试（含sql_source 12个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T4记录的49个测试一致。本批未改动`crates/metric-compiler/src`。
+- 本批002 T4改动已本地提交，未推送远端。
+- 限制不变：002仍为draft，H207、H208、H210保持pending；未运行远端CI、Spark差分与后端原生执行。
+
+## T4 连接语义与生产零扫描（2026-12-13，UTC）
+
+基线 `f210840`。本机 Rust 1.98.1、DataFusion 55.2.0、Arrow 59.3.2、sqlparser 0.62.0，沿用锁定依赖、PG 方言和 001 语义 profile。新增验收见 [sql_source.rs](../../crates/metric-compiler/tests/sql_source.rs)。使用[规格示例](spec.md)的 SQL 和数据，catalog 中 customers 位于索引 0、sales 位于索引 1。测试将两张物理内存表分别注入 `compile_with_sources`，用 DataFusion 执行返回的逻辑计划，按输出顺序比较实际行值和 NULL，并对照生产 `compile` 的结果 schema。
+
+- **H202**。`LEFT JOIN` 和 `LEFT OUTER JOIN` 按序得到 `('east',10,1,1)`、`('west',20,2,1)`、`(NULL,12,2,2)`。`INNER JOIN` 和 `JOIN` 只返回前两组。四种写法分别交换 ON 两端，结果均不变。NULL 键不匹配，无 ghost 组。region 为 utf8，仅左连接可空。三个度量均为 int64，仅 total 可空。
+- **H203**。追加第二个 `(1,'east')` 后 east 为 `(20,2,2)`，其他组不变。清空右表后左连接只得 `(NULL,42,5,4)`，内连接分组无行、全局为 `(NULL,0,0)`。再清空左表后左连接分组无行，内连接全局仍为 `(NULL,0,0)`。
+- **H204**。保留来源 `s.posted = TRUE` 和定义 `net IS NULL OR net >= 0`。分别添加消费 `WHERE region IS NULL` 或来源 `AND c.region IS NULL`，均只得 `(NULL,12,2,2)`。消费 `WHERE region IS NOT NULL` 只返回 east、west，region 声明仍可空。定义 filter 访问 amount 报 `UNKNOWN_FIELD/definition`，路径 `/metric_view/definition/filter`。消费访问 net 或直接 FROM sales 分别报 `UNKNOWN_FIELD`、`UNKNOWN_RELATION`，阶段均为 `query_bind`，路径 `/query`。
+- **H209**。遍历生产计划确认一个单键左连接和两个不同的 `SchemaOnlySource`。按 sales、customers 顺序，编译后和生成响应后计数均为 `(0,0)`。逐一显式扫描均被拒绝，计数依次为 `(1,0)`、`(1,1)`。等价表名和单表 SELECT 来源的 schema 一致，均得到 `(42,5,4)`，能力分别为 `semantic_compile_v1` 和 `semantic_compile_sql_source_v1`。
+- `cargo test --locked --offline -p metric-compiler --test sql_source -- --skip joins_preserve --skip source_definition_and_consumer --skip production_sources_never` 退出 0，原有 8 项通过。新增四项后运行 `cargo test --locked --offline -p metric-compiler --test sql_source` 退出 0，12 项全部通过。见 `.artifacts/002-t4-baseline.log`、`.artifacts/002-t4-first.log`。
+- **变异验证**。T3 实现首次运行即满足新增断言。临时将左键 customer_id 改为 amount，并把扫描计数初值改为 1。运行 `cargo test --locked --offline -p metric-compiler --test sql_source -- joins_preserve source_definition_and_consumer production_sources_never` 退出 101。三个行值测试均检测到错误分组，H209 检测到初始计数 `(1,1)`。恢复后复跑同一命令退出 0，4 项全部通过。`git diff --exit-code -- crates/metric-compiler/src` 退出 0。见 `.artifacts/002-t4-mutation.log`、`.artifacts/002-t4-restored.log`。
+
+- `python3 scripts/check.py` 退出 0。6 个 Python 测试、3 个切片的规格检查、fmt、Clippy（`-D warnings`）、49 个 Rust 测试和 rustdoc 全部通过。见 `.artifacts/002-t4-check.log`。
+- 本轮未运行 H207、H208 的完整语法与预算矩阵、H210 的双表 HTTP 和 CLI 跨入口对照、远端 CI、Spark 差分及后端原生执行、目标 SQL 改写、本地补偿、数据损失验证。切片保持 `draft`。
+
 ## 提交前复核（2026-12-13，T3）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、45个Rust测试（含sql_source 8个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T3记录的45个测试一致。
