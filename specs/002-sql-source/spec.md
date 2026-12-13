@@ -1,6 +1,6 @@
 # 002 SQL 来源编译
 
-状态为 `draft`。当前支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。[双表内存执行、生产零扫描及 T5 语法与预算边界已通过验收](evidence.md)。跨入口一致性仍待验收。
+状态为 `ready`。当前支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。H201—H210 已通过[本地验收](evidence.md)，包括双表内存执行、生产零扫描、语法与预算边界和 HTTP 与 CLI 跨入口一致性。
 
 [001](../001-semantic-compile/spec.md) 已把 SQL 来源单独留出，[Rust 设计的 S03](../../docs/plans/2026-12-11-semantic-layer-rust-design.md) 还包括子查询和 CTE。本次先解决一个可独立验收的问题。订单表只有客户编号时，指标作者能否在 `source` 中关联客户表，按地区统计收入，同时让消费查询只看到公开的地区和度量？
 

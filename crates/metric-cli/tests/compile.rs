@@ -3,12 +3,15 @@ use axum::{
     body::{Body, to_bytes},
     http::Request,
 };
+use metric_compiler::contract::{CompileRequest, SEMANTIC_PROFILE};
 use serde_json::{Value, json};
+use std::fs;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use tower::ServiceExt;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const REQUEST: &str = include_str!("fixtures/request.json");
 const GROUPED: &str = include_str!("fixtures/grouped.json");
@@ -23,9 +26,14 @@ const SPLIT: [&str; 7] = [
     "--query",
 ];
 
-fn run(args: &[&str], stdin: &str) -> Result<Output, Box<dyn std::error::Error>> {
+fn run(args: &[&str], stdin: &str) -> TestResult<Output> {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    run_in(&fixtures, args, stdin)
+}
+
+fn run_in(directory: &Path, args: &[&str], stdin: &str) -> TestResult<Output> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_metric"))
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"))
+        .current_dir(directory)
         .arg("compile")
         .args(args)
         .stdin(Stdio::piped())
@@ -40,11 +48,19 @@ fn run(args: &[&str], stdin: &str) -> Result<Output, Box<dyn std::error::Error>>
     Ok(child.wait_with_output()?)
 }
 
-async fn compile_both(
-    app: &Router,
-    input: &str,
-    status: u16,
-) -> Result<(Value, Value), Box<dyn std::error::Error>> {
+fn cli_json(output: Output, status: u16) -> TestResult<Value> {
+    if status == 200 {
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(output.stderr.is_empty());
+        Ok(serde_json::from_slice(&output.stdout)?)
+    } else {
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+        Ok(serde_json::from_slice(&output.stderr)?)
+    }
+}
+
+async fn compile_both(app: &Router, input: &str, status: u16) -> TestResult<(Value, Value)> {
     let request = Request::post("/v1/compile")
         .header("content-type", "application/json")
         .body(Body::from(input.to_owned()))?;
@@ -52,17 +68,95 @@ async fn compile_both(
     assert_eq!(response.status(), status);
     let api = serde_json::from_slice(&to_bytes(response.into_body(), 256 * 1024).await?)?;
 
-    let output = run(&["--request", "-"], input)?;
-    let cli = if status == 200 {
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        assert!(output.stderr.is_empty());
-        serde_json::from_slice(&output.stdout)?
-    } else {
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
-        assert!(output.stdout.is_empty());
-        serde_json::from_slice(&output.stderr)?
-    };
+    let cli = cli_json(run(&["--request", "-"], input)?, status)?;
     Ok((api, cli))
+}
+
+struct InputDirectory(PathBuf);
+
+impl Drop for InputDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn compile_sql_source(
+    app: &Router,
+    request: &CompileRequest,
+    status: u16,
+) -> TestResult<Value> {
+    let input = serde_json::to_string(request)?;
+    let (api, cli) = compile_both(app, &input, status).await?;
+    assert_eq!(api, cli, "--request -");
+
+    let path = std::env::temp_dir().join(format!("metric-sql-source-{}", std::process::id()));
+    fs::create_dir(&path)?;
+    let directory = InputDirectory(path);
+    fs::write(directory.0.join("request.json"), input)?;
+    fs::write(
+        directory.0.join("metrics.yaml"),
+        &request.metric_view.definition,
+    )?;
+    fs::write(
+        directory.0.join("catalog.json"),
+        serde_json::to_vec(&request.catalog)?,
+    )?;
+    fs::write(directory.0.join("query.sql"), &request.query)?;
+    for (args, stdin) in [
+        (vec!["--request", "request.json"], ""),
+        ([&SPLIT[..], &["query.sql"]].concat(), ""),
+        ([&SPLIT[..], &["-"]].concat(), request.query.as_str()),
+    ] {
+        let output = run_in(&directory.0, &args, stdin)?;
+        assert_eq!(api, cli_json(output, status)?, "{args:?}");
+    }
+    Ok(api)
+}
+
+#[tokio::test]
+async fn api_and_cli_share_sql_source_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let fixture = || CompileRequest::from_json(include_bytes!("fixtures/sql_source.json"));
+    let result = compile_sql_source(&app, &fixture()?, 200).await?;
+    assert_eq!(result["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(result["diagnostics"], json!([]));
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"region","type":"utf8","nullable":true},
+            {"name":"total","type":"int64","nullable":true},
+            {"name":"orders","type":"int64","nullable":false},
+            {"name":"priced","type":"int64","nullable":false}
+        ])
+    );
+    let plan = &result["logical_plan"];
+    assert_eq!(plan["format"], "datafusion_logical_plan_text");
+    let text = plan["text"].as_str().ok_or("缺少逻辑计划文本")?;
+    for marker in ["Left Join", "sales", "customers"] {
+        assert!(text.contains(marker), "{text}");
+    }
+
+    let mut missing = fixture()?;
+    missing
+        .catalog
+        .tables
+        .retain(|table| table.name != "customers");
+    let mut duplicate = fixture()?;
+    duplicate.metric_view.definition = duplicate
+        .metric_view
+        .definition
+        .replace("s.amount AS net", "s.amount AS net, s.amount AS net");
+    for (request, code) in [
+        (missing, "UNKNOWN_RELATION"),
+        (duplicate, "INVALID_DEFINITION"),
+    ] {
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "definition");
+        assert_eq!(result["error"]["path"], "/metric_view/definition/source");
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -76,10 +170,7 @@ async fn api_and_cli_share_compile_contract() -> TestResult {
     ]);
     for result in [&api, &cli] {
         assert_eq!(result["output_schema"], expected);
-        assert_eq!(
-            result["semantic_profile"],
-            metric_compiler::contract::SEMANTIC_PROFILE
-        );
+        assert_eq!(result["semantic_profile"], SEMANTIC_PROFILE);
         assert_eq!(result["capability_set"], "semantic_compile_v1");
         assert_eq!(result["diagnostics"], json!([]));
         assert_eq!(

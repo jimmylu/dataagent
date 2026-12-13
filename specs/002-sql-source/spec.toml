@@ -1,5 +1,5 @@
 id = "002-sql-source"
-status = "draft"
+status = "ready"
 
 [[acceptance]]
 id = "H201"
@@ -50,4 +50,3 @@ test_name = "production_sources_never_scan_and_asset_contract_is_preserved"
 id = "H210"
 test_file = "crates/metric-cli/tests/compile.rs"
 test_name = "api_and_cli_share_sql_source_contract"
-pending = true

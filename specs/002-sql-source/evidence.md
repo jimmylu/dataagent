@@ -1,5 +1,24 @@
 # 002 验证证据
 
+## 提交前复核（2026-12-13，T6）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、53个Rust测试（含metric-cli 5个、sql_source 15个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T6记录的53个测试一致。本批未改动任何src目录。
+- 本批002 T6改动已本地提交，未推送远端；切片状态为`ready`，T7收尾仍未执行。
+- 限制不变：未运行远端CI、独立依赖审计、Spark差分与后端原生执行。
+
+## T6 跨入口验收（2026-12-13，UTC）
+
+基线 `48ab2df`。本机 Rust 1.98.1、DataFusion 55.2.0、Arrow 59.3.2、sqlparser 0.62.0。用 `python3.14` 解析[规格示例](spec.md)和[共享请求](../../crates/metric-cli/tests/fixtures/sql_source.json)，两份 JSON 相等。沿用 PG 方言和 001 语义 profile。本轮补充验收，未修改生产代码、公开合同或依赖。
+
+- **基线与零扫描**。`cargo test --workspace --all-features --locked` 退出 0，原有 52 项测试通过，见 `.artifacts/002-t6-baseline.log`。其中 H209 的 `production_sources_never_scan_and_asset_contract_is_preserved` 检查生产计划中的两个独立 `SchemaOnlySource`。编译后和生成响应后 sales、customers 的扫描计数均为 `(0,0)`，逐个显式扫描均失败，计数依次为 `(1,0)`、`(1,1)`。HTTP 和 CLI 使用同一编译路径，响应不暴露扫描计数。
+- **H210 自动化**。[api_and_cli_share_sql_source_contract](../../crates/metric-cli/tests/compile.rs) 对同一请求调用 Router 和四种 CLI 输入，包括 `--request -`、`--request request.json`、分文件 `--query query.sql` 和分文件 `--query -`。各模式逐项比较解析后的 JSON，独立断言输出列顺序、类型、可空性、能力、profile、诊断、计划格式及两表左连接。删去 customers 或重复投影 `s.amount AS net` 后复测所有入口。
+- **变异验证**。`cargo test --workspace --all-features --locked api_and_cli_share_sql_source_contract` 首次退出 0。仅将测试生成的分文件 YAML 从 LEFT JOIN 改为 INNER JOIN，复跑退出 101，检测到连接类型改变和 region 从可空变为非空。恢复后同一命令退出 0。见 `.artifacts/002-t6-first.log`、`.artifacts/002-t6-mutation.log` 和 `.artifacts/002-t6-restored.log`。
+- **本机 HTTP 与 CLI**。用 `python3.14` 的 `subprocess` 启动 `target/debug/metric serve --bind 127.0.0.1:0`，通过 `http.client` 访问实际地址 `127.0.0.1:50784`。`GET /healthz` 和 `GET /readyz` 均为 200，就绪能力仅有 `compile`。三次 `POST /v1/compile` 各与 `target/debug/metric compile` 的四种输入对照，12 次 JSON 均相等。服务收到 SIGINT 后退出 0。见 `.artifacts/002-t6-smoke.log`。
+- **实测结果**。成功返回 HTTP 200，CLI 退出 0，stderr 为空。能力为 `semantic_compile_sql_source_v1`，诊断为空，计划包含 sales 和 customers 的左连接。按序输出可空的 `region:utf8`、`total:int64` 和非空的 `orders:int64`、`priced:int64`。缺少 customers 返回 `UNKNOWN_RELATION`，重复投影返回 `INVALID_DEFINITION`，均为 HTTP 422，阶段为 `definition`，路径为 `/metric_view/definition/source`。CLI 均退出 2，错误 JSON 写入 stderr，stdout 为空。
+
+- **完整门禁**。`python3 scripts/check.py` 退出 0，6 个 Python 测试、3 个切片的规格检查、fmt、Clippy（`-D warnings`）、53 个 Rust 测试及 rustdoc 全部通过，见 `.artifacts/002-t6-check.log`。用 `python3.14` 的 `tomllib` 逐项对照 [spec.toml](spec.toml) 和 `.artifacts/check.log`，H201—H210 均有通过记录，无 `pending`。切片转为 `ready`，最终收尾留给 T7。
+- 本轮真实入口只验证编译。内存执行由门禁中的编译器测试覆盖。未运行远端 CI、独立依赖审计、Spark 差分、后端原生执行、目标 SQL 改写、本地补偿或数据损失验证。
+
 ## 提交前复核（2026-12-13，T5）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、52个Rust测试（含sql_source 15个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T5记录的52个测试一致。
