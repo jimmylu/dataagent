@@ -1,5 +1,23 @@
 # 002 验证证据
 
+## 提交前复核（2026-12-13，T7）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、53个Rust测试与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T7记录的53个测试一致。本批未改动任何crates目录。
+- 本批002 T7改动已本地提交，未推送远端；002状态为`implemented`。
+- 限制不变：未运行远端CI、独立依赖审计、Spark差分与后端原生执行；001记录的3项传递依赖停维风险仍独立跟踪。
+
+## T7 切片收尾（2026-12-13，UTC）
+
+基线 `90337d9`，本机 Rust 1.98.1、Python 3.14.8。T7 只更新规格、产品边界、使用示例和验证记录。`git diff --name-only 12c65c5 HEAD -- Cargo.lock Cargo.toml 'crates/*/Cargo.toml'` 无输出，002 沿用 001 收尾时的锁文件和依赖配置。
+
+- **完整门禁**。在 `ready` 和 `implemented` 状态分别运行 `python3 scripts/check.py`，两次均退出 0。6 个 Python 测试、3 个切片的规格检查、fmt、Clippy（`-D warnings`）、53 个 Rust 测试和 rustdoc 全部通过，见 `.artifacts/002-t7-check.log` 和 `.artifacts/002-t7-final.log`。其中 15 个 SQL 来源测试复核了实际计划的内存执行、重复键与 NULL 行、过滤顺序、来源预算和生产零扫描。H209 在生成响应后检查两张表的扫描计数均为 0。
+- **验收映射**。用 `python3.14` 的 `tomllib` 读取 001 和 002 的 `spec.toml`，核对连续编号、测试函数声明及门禁日志。H101—H111 和 H201—H210 共 21 个验收项均无 `pending`，每项在指定文件中有对应测试，日志中各有一条通过记录。
+- **真实入口**。用 `python3.14` 从 001 和 002 规格提取 JSON，核对 002 与 [sql_source.json](../../crates/metric-cli/tests/fixtures/sql_source.json) 一致。用 `subprocess` 启动 `target/debug/metric serve --bind 127.0.0.1:0`，在 `127.0.0.1:56550` 用 `http.client` 访问 `/healthz` 和 `/readyz`，均返回 200，就绪能力仅为 `compile`。8 组 `POST /v1/compile` 各与 `target/debug/metric compile` 的 `--request -`、`--request request.json`、分文件 `--query query.sql` 和分文件 `--query -` 对照。32 次 JSON 均相等。README 的 `curl` 示例改用实测端口后结果相同。服务收到 SIGINT 后退出 0。见 `.artifacts/002-t7-smoke.log`。
+- **成功合同**。4 组均返回 HTTP 200，CLI 退出 0 且 stderr 为空。双表示例返回左连接计划，可空列为 `region:utf8`、`total:int64`，非空列为 `orders:int64`、`priced:int64`。001 表名示例、等价单行 SELECT 和块标量 SELECT 均输出可空的 `region:utf8` 和 `revenue:int64`。表名来源能力为 `semantic_compile_v1`，三组 SQL 来源能力均为 `semantic_compile_sql_source_v1`，语义 profile 相同，诊断均为空。
+- **拒绝合同**。4 组均返回 HTTP 422，CLI 退出 2 且 stdout 为空。缺少右表、重复投影、外层括号包裹的来源查询分别报 `UNKNOWN_RELATION`、`INVALID_DEFINITION`、`UNSUPPORTED_SYNTAX`，均定位到 `definition` 和 `/metric_view/definition/source`。消费查询 JOIN 仍报 `UNSUPPORTED_SYNTAX`，定位到 `query_bind` 和 `/query`。这些结果与 [001 替代说明](../001-semantic-compile/spec.md#目标与边界) 一致。
+- **使用示例**。从 `crates/metric-cli/tests/fixtures` 分别读取 `request.json` 和 `sql_source.json`，以 `target/debug/metric compile --request <文件>` 编译，能力标识均符合 README。用同目录的 `metrics.yaml`、`catalog.json` 和 `query.sql` 执行 `compile --name sales_metrics --metric-view metrics.yaml --catalog catalog.json --query - < query.sql`，响应与 `request.json` 一致。
+- **结论与限制**。002 从 `ready` 转为 `implemented`。生产入口只验证编译，行值由内存表测试验证。本轮未运行远端 CI、独立依赖审计、Spark 差分、后端原生执行、目标 SQL 改写、本地补偿或数据损失验证。001 记录的 [3 项传递依赖停维风险](../001-semantic-compile/dependencies.md) 仍独立跟踪。
+
 ## 提交前复核（2026-12-13，T6）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、53个Rust测试（含metric-cli 5个、sql_source 15个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T6记录的53个测试一致。本批未改动任何src目录。

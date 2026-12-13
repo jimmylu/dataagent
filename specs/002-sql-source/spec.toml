@@ -1,5 +1,5 @@
 id = "002-sql-source"
-status = "ready"
+status = "implemented"
 
 [[acceptance]]
 id = "H201"

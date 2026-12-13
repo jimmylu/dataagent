@@ -23,7 +23,7 @@
 ## 数据流
 
 1. 检查body尺寸、JSON结构、profile和各字段预算。
-2. 读取定义体YAML；source先按多段标识符解析，失败再按SQL语句解析以区分“SQL来源尚未支持”和“无法解析”（与Spark的分类顺序一致）。按全名在catalog中找到恰好一张表，校验该表后构建schema与定义作用域，验证全部维度、度量和filter。解析器显式PostgreSQL方言，递归限制在解析前设置。
+2. 读取定义体 YAML，source 先按多段标识符解析，成功后按全名在 catalog 中查找并校验唯一的表。无法解析为表名时，沿用 PostgreSQL 方言和递归限制，按 [002 实施计划](../002-sql-source/plan.md) 绑定受限 SELECT。用表的列或 SELECT 的投影列构建定义作用域，验证全部维度、度量和 filter。
 3. 验证查询AST子集及公开名称。先处理MEASURE错误，再拒绝其余不支持节点，防止DF容许但产品未承诺的行为漏入。
 4. 将公开维度解析为源列，按绑定的度量构造DataFusion聚合表达式。两层filter先于聚合生效。编译器为分组和聚合生成内部别名，再按SELECT顺序投影，最后应用排序和LIMIT。
 5. 从实际LogicalPlan提取输出列，逐项核对名称、类型和可空性。计划文本只用于调试。生产路径不执行collect，测试验证计划没有MEASURE残留且扫描计数为零。

@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust语义层工程。[001语义编译切片](specs/001-semantic-compile/spec.md)提供HTTP与离线CLI入口，将Spark metric view 0.1结构的YAML定义、请求内catalog和PG查询编译为DataFusion类型化逻辑计划。`source` 接受表名和[受限的 SELECT](specs/002-sql-source/spec.md)，支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。当前不执行数据查询，不持久化模型。H101—H111已通过[本地验收](specs/001-semantic-compile/evidence.md)。依赖选择、语义差异与3项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+Rust 语义层后端提供 HTTP 和离线 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。生产路径不扫描数据、不执行查询，也不持久化模型。
 
 ## 开始
 
@@ -11,13 +11,37 @@ python3 scripts/check.py
 cargo run --locked -p metric-cli -- --help
 fixtures=crates/metric-cli/tests/fixtures
 cargo run --locked -p metric-cli -- compile --request "$fixtures/request.json"
+cargo run --locked -p metric-cli -- compile --request "$fixtures/sql_source.json"
 cargo run --locked -p metric-cli -- compile --name sales_metrics \
   --metric-view "$fixtures/metrics.yaml" --catalog "$fixtures/catalog.json" \
   --query - < "$fixtures/query.sql"
 cargo run --locked -p metric-cli -- serve --bind 127.0.0.1:8080
 ```
 
-`--request -`和`--query -`从stdin读取。HTTP使用`POST /v1/compile`，以`application/json`发送同一份`request.json`。`GET /healthz`报告进程存活。服务启动前会编译本地样例，成功后`GET /readyz`返回200并仅声明`compile`能力。
+`--request -` 和 `--query -` 从 stdin 读取。启动服务后，可在仓库根目录的另一个终端提交同一份双表请求。
+
+```bash
+curl -sS -H 'Content-Type: application/json' \
+  --data-binary @crates/metric-cli/tests/fixtures/sql_source.json \
+  http://127.0.0.1:8080/v1/compile
+```
+
+`GET /healthz` 报告进程存活。服务启动时编译本地样例，成功后 `GET /readyz` 返回 200 并仅声明 `compile` 能力。
+
+## 选择来源
+
+| YAML `source` | 请求示例 | 成功响应的 `capability_set` |
+|---|---|---|
+| [表名](specs/001-semantic-compile/spec.md) | [request.json](crates/metric-cli/tests/fixtures/request.json) | `semantic_compile_v1` |
+| [受限 SELECT](specs/002-sql-source/spec.md) | [sql_source.json](crates/metric-cli/tests/fixtures/sql_source.json) | `semantic_compile_sql_source_v1` |
+
+SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和度量只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
+
+双表示例把 `sales` 左连接到 `customers`，按地区统计收入和订单数。未匹配的订单保留，输出列 `region` 可为空。每个匹配行都会参与后续过滤和聚合，客户编号重复可能导致订单被重复计入。
+
+## 验证
+
+[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md) 和 [002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 
