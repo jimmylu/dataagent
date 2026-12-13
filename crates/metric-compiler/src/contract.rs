@@ -11,6 +11,7 @@ pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
 pub const SEMANTIC_PROFILE: &str = "metric_pg@1";
 /// 响应中声明的能力范围；不是完整Spark能力下限。
 pub const CAPABILITY_SET: &str = "semantic_compile_v1";
+pub const SQL_SOURCE_CAPABILITY_SET: &str = "semantic_compile_sql_source_v1";
 
 #[derive(Deserialize)]
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]

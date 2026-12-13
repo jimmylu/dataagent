@@ -1373,6 +1373,11 @@ async fn metric_view_yaml_and_catalog_contract() -> TestResult {
     // 规格示例原文及等价写法：未加引号的version、注释、文档标记、块标量、flow/JSON风格。
     let equivalent = [
         SPEC_YAML.to_owned(),
+        SPEC_YAML.replace("source: sales", "source: SELECT region, amount FROM sales"),
+        SPEC_YAML.replace(
+            "source: sales",
+            "source: |\n  SELECT region, amount\n  FROM sales",
+        ),
         SPEC_YAML.replace("version: \"0.1\"", "version: 0.1"),
         format!("# 销售指标\n---\n{SPEC_YAML}...\n"),
         SPEC_YAML
@@ -1416,7 +1421,12 @@ async fn metric_view_yaml_and_catalog_contract() -> TestResult {
         {"name": "Legacy Table", "columns": []},
         sales_table("main.shop.sales"),
     ]);
-    for source in ["main.shop.sales", "MAIN.Shop.\"sales\""] {
+    for source in [
+        "main.shop.sales",
+        "MAIN.Shop.\"sales\"",
+        "SELECT sales.region, amount FROM MAIN.Shop.\"sales\"",
+        "SELECT S.region, s.amount FROM main.shop.sales AS s",
+    ] {
         let definition = SPEC_YAML.replace("source: sales", &format!("source: {source}"));
         let request = yaml_request(&definition, catalog.clone(), GROUPED)?;
         let compiled = compile_with_source(&request, oracle_source()?)?;
@@ -1574,17 +1584,8 @@ async fn metric_view_yaml_and_catalog_contract() -> TestResult {
         invalid(&format!("{DEFINITION}/source"))
     );
 
-    // source分类：SQL来源尚未支持，无法解析与找不到表分别报告。
     let source_path = format!("{DEFINITION}/source");
     let sources = [
-        (
-            "SELECT region, amount FROM sales",
-            ErrorCode::UnsupportedSyntax,
-        ),
-        (
-            "|\n  SELECT region, amount\n  FROM sales",
-            ErrorCode::UnsupportedSyntax,
-        ),
         (
             "(SELECT region, amount FROM sales)",
             ErrorCode::UnsupportedSyntax,

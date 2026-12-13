@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+从 [002 T2](../002-sql-source/spec.md) 起，`source` 除表名外还接受受限的单表 SELECT。H111 中的普通 SELECT 和块标量 SELECT 改为验证与表名来源结果一致，括号查询等超范围来源仍拒绝。消费查询语法和表名来源合同不变。
+
 建立一个可经API和CLI观察的最小语义编译闭环：请求内定义 → PG AST → 公开字段绑定 → MEASURE展开 → DataFusion类型化LogicalPlan。查询粒度由消费查询决定；隐藏源字段不能从消费查询直接访问。
 
 定义体采用Spark metric_view 0.1的YAML结构（version/source/filter/dimensions/measures）。source只接受表名（asset）；物理表schema来自请求内独立的catalog文档，不读取真实表。生产环境的catalog由数据目录或元数据接口提供，本切片只定义其文档形状。定义不持久化、不依赖会话；JSON请求是传输合同，不是模型管理系统。计算基座使用DataFusion及兼容Arrow。产品不执行数据查询；测试可用内存数据执行编译出的同一个计划作为语义oracle。

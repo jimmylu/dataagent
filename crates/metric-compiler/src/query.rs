@@ -166,36 +166,8 @@ fn check_shape(
     query: &datafusion::sql::sqlparser::ast::Query,
     select: &Select,
 ) -> Result<Option<usize>, CompileError> {
-    if query.with.is_some()
-        || query.fetch.is_some()
-        || !query.locks.is_empty()
-        || query.for_clause.is_some()
-        || query.settings.is_some()
-        || query.format_clause.is_some()
-        || !query.pipe_operators.is_empty()
-    {
-        return Err(unsupported("CTE、FETCH、锁或管道操作"));
-    }
-    if select.distinct.is_some() {
-        return Err(unsupported("SELECT DISTINCT"));
-    }
-    if !select.optimizer_hints.is_empty()
-        || select.select_modifiers.is_some()
-        || select.top.is_some()
-        || select.exclude.is_some()
-        || select.into.is_some()
-        || !select.lateral_views.is_empty()
-        || select.prewhere.is_some()
-        || !select.connect_by.is_empty()
-        || !select.cluster_by.is_empty()
-        || !select.distribute_by.is_empty()
-        || !select.sort_by.is_empty()
-        || select.having.is_some()
-        || !select.named_window.is_empty()
-        || select.qualify.is_some()
-        || select.value_table_mode.is_some()
-    {
-        return Err(unsupported("HAVING、WINDOW、QUALIFY等子句"));
+    if let Some(clause) = sql::unsupported_clause(query, select) {
+        return Err(unsupported(clause));
     }
     let [from] = select.from.as_slice() else {
         return Err(unsupported("FROM必须恰好是一个关系"));
@@ -203,37 +175,8 @@ fn check_shape(
     if !from.joins.is_empty() {
         return Err(unsupported("JOIN"));
     }
-    match &from.relation {
-        TableFactor::Table {
-            name,
-            alias,
-            args,
-            with_hints,
-            version,
-            with_ordinality,
-            partitions,
-            json_path,
-            sample,
-            index_hints,
-        } => {
-            let alias_ok = alias
-                .as_ref()
-                .is_none_or(|alias| alias.columns.is_empty() && alias.at.is_none());
-            if single_ident(name).is_none()
-                || !alias_ok
-                || args.is_some()
-                || !with_hints.is_empty()
-                || version.is_some()
-                || *with_ordinality
-                || !partitions.is_empty()
-                || json_path.is_some()
-                || sample.is_some()
-                || !index_hints.is_empty()
-            {
-                return Err(unsupported("FROM关系"));
-            }
-        }
-        _ => return Err(unsupported("FROM子查询或表函数")),
+    if sql::plain_table(&from.relation).is_none_or(|(name, _)| single_ident(name).is_none()) {
+        return Err(unsupported("FROM关系"));
     }
     for item in &select.projection {
         let supported = projection_expr(item).is_some_and(|expr| {

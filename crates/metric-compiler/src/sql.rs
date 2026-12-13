@@ -9,8 +9,8 @@ use datafusion::logical_expr::{
     Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
 };
 use datafusion::sql::sqlparser::ast::{
-    Expr as AstExpr, Ident, ObjectNamePart, Statement, UnaryOperator, Value, Visit, Visitor,
-    visit_expressions,
+    Expr as AstExpr, Ident, ObjectName, ObjectNamePart, Query, Select, SelectFlavor, Statement,
+    TableFactor, UnaryOperator, Value, Visit, Visitor, visit_expressions,
 };
 use datafusion::sql::sqlparser::dialect::PostgreSqlDialect;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
@@ -131,10 +131,12 @@ pub(crate) fn parse_expression(
     Ok(expr)
 }
 
-/// 定义体source的表引用：返回按PG规则折叠后的各段名称。
-///
-/// 与Spark一致，先按多段标识符解析；失败后若能解析为SQL语句，说明是尚未支持的SQL来源。
-pub(crate) fn parse_table_reference(text: &str, path: &str) -> Result<Vec<String>, CompileError> {
+pub(crate) enum Source {
+    Table(Vec<String>),
+    Query(Box<Query>),
+}
+
+pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileError> {
     check_size(text, path)?;
     if text.trim().is_empty() {
         return Err(CompileError::new(
@@ -145,9 +147,10 @@ pub(crate) fn parse_table_reference(text: &str, path: &str) -> Result<Vec<String
         ));
     }
     if let Some(parts) = multipart_identifier(text) {
-        return Ok(parts);
+        return Ok(Source::Table(parts));
     }
-    if parse_statements(text, Stage::Definition, path)?.is_empty() {
+    let mut statements = parse_statements(text, Stage::Definition, path)?;
+    if statements.is_empty() {
         return Err(CompileError::new(
             ErrorCode::SqlParseError,
             Stage::Definition,
@@ -155,11 +158,16 @@ pub(crate) fn parse_table_reference(text: &str, path: &str) -> Result<Vec<String
             "source既不是表名也不是SQL语句",
         ));
     }
+    if statements.len() == 1
+        && let Some(Statement::Query(query)) = statements.pop()
+    {
+        return Ok(Source::Query(query));
+    }
     Err(CompileError::new(
         ErrorCode::UnsupportedSyntax,
         Stage::Definition,
         path,
-        "source为SQL的定义尚未支持，只接受表名",
+        "SQL来源只接受一条SELECT语句",
     ))
 }
 
@@ -173,6 +181,10 @@ fn multipart_identifier(text: &str) -> Option<Vec<String>> {
     if parser.peek_token().token != Token::EOF {
         return None;
     }
+    table_parts(&name)
+}
+
+pub(crate) fn table_parts(name: &ObjectName) -> Option<Vec<String>> {
     name.0
         .iter()
         .map(|part| match part {
@@ -183,6 +195,70 @@ fn multipart_identifier(text: &str) -> Option<Vec<String>> {
             _ => None,
         })
         .collect()
+}
+
+pub(crate) fn unsupported_clause(query: &Query, select: &Select) -> Option<&'static str> {
+    if query.with.is_some()
+        || query.fetch.is_some()
+        || !query.locks.is_empty()
+        || query.for_clause.is_some()
+        || query.settings.is_some()
+        || query.format_clause.is_some()
+        || !query.pipe_operators.is_empty()
+    {
+        return Some("CTE、FETCH、锁或管道操作");
+    }
+    if select.distinct.is_some() {
+        return Some("SELECT DISTINCT");
+    }
+    if select.flavor != SelectFlavor::Standard
+        || !select.optimizer_hints.is_empty()
+        || select.select_modifiers.is_some()
+        || select.top.is_some()
+        || select.exclude.is_some()
+        || select.into.is_some()
+        || !select.lateral_views.is_empty()
+        || select.prewhere.is_some()
+        || !select.connect_by.is_empty()
+        || !select.cluster_by.is_empty()
+        || !select.distribute_by.is_empty()
+        || !select.sort_by.is_empty()
+        || select.having.is_some()
+        || !select.named_window.is_empty()
+        || select.qualify.is_some()
+        || select.value_table_mode.is_some()
+    {
+        return Some("HAVING、WINDOW、QUALIFY等子句");
+    }
+    None
+}
+
+pub(crate) fn plain_table(relation: &TableFactor) -> Option<(&ObjectName, Option<&Ident>)> {
+    let TableFactor::Table {
+        name,
+        alias,
+        args: None,
+        with_hints,
+        version: None,
+        with_ordinality: false,
+        partitions,
+        json_path: None,
+        sample: None,
+        index_hints,
+    } = relation
+    else {
+        return None;
+    };
+    if !with_hints.is_empty()
+        || !partitions.is_empty()
+        || !index_hints.is_empty()
+        || alias
+            .as_ref()
+            .is_some_and(|alias| !alias.columns.is_empty() || alias.at.is_some())
+    {
+        return None;
+    }
+    Some((name, alias.as_ref().map(|alias| &alias.name)))
 }
 
 fn check_size(sql: &str, path: &str) -> Result<(), CompileError> {

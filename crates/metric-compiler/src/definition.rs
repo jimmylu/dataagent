@@ -15,9 +15,10 @@ use datafusion::sql::sqlparser::ast::{
 use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
 use crate::metric_view;
 use crate::sql::{self, ScalarType, Scope, fold, single_ident};
-use crate::{CompileError, ErrorCode, Stage, checked_int64_sum};
+use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, sql_source};
 
-const MAX_COLUMNS: usize = 128;
+pub(crate) const MAX_COLUMNS: usize = 128;
+pub(crate) const SOURCE_PATH: &str = "/metric_view/definition/source";
 const MAX_NAME_BYTES: usize = 63;
 /// catalog表全名的最大段数：catalog.schema.table。
 const MAX_NAME_PARTS: usize = 3;
@@ -63,6 +64,7 @@ pub(crate) struct BoundDefinition {
     pub table: usize,
     /// catalog声明的源schema；不读取真实表。
     pub schema: SchemaRef,
+    pub select: Option<sql_source::BoundSelect>,
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
     pub dimensions: Vec<BoundDimension>,
@@ -89,7 +91,7 @@ fn is_valid_name(name: &str) -> bool {
         && name.len() <= MAX_NAME_BYTES
 }
 
-fn check_name(name: &str, path: &str) -> Result<(), CompileError> {
+pub(crate) fn check_name(name: &str, path: &str) -> Result<(), CompileError> {
     if is_valid_name(name) {
         Ok(())
     } else {
@@ -106,16 +108,14 @@ fn catalog_error(path: &str, message: impl Into<String>) -> CompileError {
 }
 
 /// source引用的catalog表：索引、可见列和schema。
-struct BoundSource {
-    table: usize,
-    columns: BTreeMap<String, (Expr, ScalarType)>,
-    schema: SchemaRef,
+pub(crate) struct BoundTable {
+    pub table: usize,
+    pub columns: BTreeMap<String, (Expr, ScalarType)>,
+    pub schema: SchemaRef,
 }
 
 /// 解析source表名，在catalog中按全名逐段匹配恰好一张表并校验其元数据。
-fn bind_source(source: &str, catalog: &Catalog) -> Result<BoundSource, CompileError> {
-    let source_path = format!("{}/source", metric_view::PATH);
-    let parts = sql::parse_table_reference(source, &source_path)?;
+pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTable, CompileError> {
     let mut matches = catalog
         .tables
         .iter()
@@ -124,7 +124,7 @@ fn bind_source(source: &str, catalog: &Catalog) -> Result<BoundSource, CompileEr
     let Some((index, table)) = matches.next() else {
         return Err(error(
             ErrorCode::UnknownRelation,
-            &source_path,
+            SOURCE_PATH,
             format!("catalog中没有表{}", parts.join(".")),
         ));
     };
@@ -188,7 +188,7 @@ fn bind_source(source: &str, catalog: &Catalog) -> Result<BoundSource, CompileEr
             column.nullable,
         ));
     }
-    Ok(BoundSource {
+    Ok(BoundTable {
         table: index,
         columns,
         schema: Arc::new(Schema::new(fields)),
@@ -282,11 +282,17 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     let name = &request.metric_view.name;
     check_name(name, VIEW_NAME_PATH)?;
     let view = metric_view::parse(&request.metric_view.definition)?;
-    let BoundSource {
-        table,
-        columns,
-        schema,
-    } = bind_source(&view.source, &request.catalog)?;
+    let (input, select) = match sql::parse_source(&view.source, SOURCE_PATH)? {
+        sql::Source::Table(parts) => (bind_table(&parts, &request.catalog)?, None),
+        sql::Source::Query(query) => {
+            let (input, select) = sql_source::bind(&query, &request.catalog)?;
+            (input, Some(select))
+        }
+    };
+    let (columns, schema) = match &select {
+        Some(select) => (&select.columns, &select.schema),
+        None => (&input.columns, &input.schema),
+    };
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。
     if request
         .catalog
@@ -306,7 +312,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             let path = format!("{}/filter", metric_view::PATH);
             let ast = sql::parse_expression(text, Stage::Definition, &path)?;
             let scope = Scope {
-                columns: &columns,
+                columns,
                 measures: &BTreeSet::new(),
                 qualifier: None,
                 stage: Stage::Definition,
@@ -369,14 +375,15 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
         let ast = sql::parse_expression(&measure.expr, Stage::Definition, &expr_path)?;
         measures.push(BoundMeasure {
             name: measure.name.clone(),
-            aggregate: bind_measure(&ast, &columns, &expr_path)?,
+            aggregate: bind_measure(&ast, columns, &expr_path)?,
         });
     }
 
     Ok(BoundDefinition {
         name: name.clone(),
-        table,
-        schema,
+        table: input.table,
+        schema: input.schema,
+        select,
         filter,
         dimensions,
         measures,

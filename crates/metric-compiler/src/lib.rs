@@ -6,6 +6,7 @@ mod metric_view;
 mod query;
 mod source;
 mod sql;
+mod sql_source;
 
 pub use source::SchemaOnlySource;
 
@@ -146,6 +147,7 @@ impl std::error::Error for CompileError {}
 pub struct CompiledQuery {
     plan: LogicalPlan,
     output_schema: Vec<Column>,
+    capability_set: &'static str,
 }
 
 impl CompiledQuery {
@@ -163,7 +165,7 @@ impl CompiledQuery {
     pub fn response(&self) -> CompileResponse {
         CompileResponse {
             semantic_profile: contract::SEMANTIC_PROFILE.to_owned(),
-            capability_set: contract::CAPABILITY_SET.to_owned(),
+            capability_set: self.capability_set.to_owned(),
             output_schema: self.output_schema.clone(),
             logical_plan: contract::LogicalPlanDescription {
                 format: "datafusion_logical_plan_text".to_owned(),
@@ -225,6 +227,12 @@ fn build(
         SessionConfig::new().set_str("datafusion.sql_parser.dialect", "PostgreSQL"),
     );
     let mut frame = context.read_table(source).map_err(CompileError::planner)?;
+    let capability_set = if let Some(select) = &definition.select {
+        frame = select.apply(frame)?;
+        contract::SQL_SOURCE_CAPABILITY_SET
+    } else {
+        contract::CAPABILITY_SET
+    };
     for predicate in [definition.filter.as_ref(), query.filter.as_ref()]
         .into_iter()
         .flatten()
@@ -289,6 +297,7 @@ fn build(
     Ok(CompiledQuery {
         plan,
         output_schema,
+        capability_set,
     })
 }
 
