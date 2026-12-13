@@ -1,0 +1,244 @@
+use datafusion::common::{DFSchema, JoinType, ScalarValue};
+use datafusion::logical_expr::{Expr, LogicalPlan};
+
+use super::{
+    BackendTarget, CapabilityReport, CompiledQuery, Detail, Operation, Phase, Reason, requirements,
+};
+use crate::contract::Column;
+
+mod expression;
+use expression::{Scope, unalias};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DorisCandidate {
+    pub sql: String,
+    pub params: Vec<ScalarValue>,
+    pub output_schema: Vec<Column>,
+    pub report: CapabilityReport,
+}
+
+#[derive(Debug)]
+pub struct DorisError {
+    pub reason: Reason,
+    pub report: Box<CapabilityReport>,
+}
+
+impl std::fmt::Display for DorisError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Doris SQL 生成失败 {:?}", self.reason)
+    }
+}
+
+impl std::error::Error for DorisError {}
+
+impl CompiledQuery {
+    pub fn emit_doris(&self, target: &BackendTarget) -> Result<DorisCandidate, DorisError> {
+        let report = self.assess_backend(target);
+        let blocked = [
+            Reason::DataLoss,
+            Reason::UnknownEngine,
+            Reason::UnknownBuild,
+            Reason::MissingSetting,
+            Reason::SettingMismatch,
+            Reason::LossyOperation,
+            Reason::UnknownOperator,
+            Reason::UnknownLineage,
+        ]
+        .into_iter()
+        .find(|reason| report.reasons.contains(reason));
+        let result = match blocked {
+            Some(reason) => Err(reason),
+            None => render(self),
+        };
+        match result {
+            Ok((sql, params)) => Ok(DorisCandidate {
+                sql,
+                params,
+                output_schema: self.output_schema.clone(),
+                report,
+            }),
+            Err(reason) => Err(DorisError {
+                reason,
+                report: Box::new(report),
+            }),
+        }
+    }
+}
+
+fn quote(name: &str) -> String {
+    format!("`{}`", name.replace('`', "``"))
+}
+
+struct Source {
+    from: String,
+    columns: Vec<String>,
+    predicates: Vec<String>,
+    params: Vec<ScalarValue>,
+}
+
+fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Source, Reason> {
+    match plan {
+        LogicalPlan::TableScan(scan) if scan.filters.is_empty() && scan.fetch.is_none() => {
+            let table = tables.get(position).ok_or(Reason::UnknownLineage)?;
+            let name = table.split('.').map(quote).collect::<Vec<_>>().join(".");
+            let columns = plan
+                .schema()
+                .fields()
+                .iter()
+                .map(|field| format!("t{position}.{}", quote(field.name())))
+                .collect();
+            Ok(Source {
+                from: format!("{name} AS t{position}"),
+                columns,
+                predicates: Vec::new(),
+                params: Vec::new(),
+            })
+        }
+        LogicalPlan::SubqueryAlias(alias) => source(&alias.input, tables, position),
+        LogicalPlan::Join(join) => {
+            let kind = match join.join_type {
+                JoinType::Inner => "INNER",
+                JoinType::Left => "LEFT",
+                _ => return Err(Reason::UnknownOperator),
+            };
+            let [(left_key, right_key)] = join.on.as_slice() else {
+                return Err(Reason::UnknownOperator);
+            };
+            let mut left = source(&join.left, tables, 0)?;
+            let right = source(&join.right, tables, 1)?;
+            if !left.predicates.is_empty() || !right.predicates.is_empty() || join.filter.is_some()
+            {
+                return Err(Reason::UnknownOperator);
+            }
+            let first = column(join.left.schema(), &left.columns, left_key)?;
+            let second = column(join.right.schema(), &right.columns, right_key)?;
+            left.from = format!(
+                "{} {kind} JOIN {} ON {first} = {second}",
+                left.from, right.from
+            );
+            left.columns.extend(right.columns);
+            Ok(left)
+        }
+        LogicalPlan::Projection(project) => {
+            let mut input = source(&project.input, tables, position)?;
+            input.columns = project
+                .expr
+                .iter()
+                .map(|expr| column(project.input.schema(), &input.columns, unalias(expr)))
+                .collect::<Result<_, _>>()?;
+            Ok(input)
+        }
+        LogicalPlan::Filter(filter) => {
+            let mut input = source(&filter.input, tables, position)?;
+            let scope = Scope {
+                schema: filter.input.schema(),
+                columns: &input.columns,
+                phase: Phase::Row,
+            };
+            let predicate = scope.render(&filter.predicate, &mut input.params)?;
+            input.predicates.push(predicate);
+            Ok(input)
+        }
+        _ => Err(Reason::UnknownOperator),
+    }
+}
+
+fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, Reason> {
+    expr.try_as_col()
+        .and_then(|key| schema.index_of_column(key).ok())
+        .and_then(|index| columns.get(index))
+        .cloned()
+        .ok_or(Reason::UnknownLineage)
+}
+
+fn render(query: &CompiledQuery) -> Result<(String, Vec<ScalarValue>), Reason> {
+    let mut plan = &query.plan;
+    let mut suffix = String::new();
+    if let LogicalPlan::Limit(limit) = plan {
+        let Some(Expr::Literal(ScalarValue::Int64(Some(rows)), _)) = limit.fetch.as_deref() else {
+            return Err(Reason::UnknownOperator);
+        };
+        suffix = format!(" LIMIT {rows}");
+        plan = &limit.input;
+    }
+    if let LogicalPlan::Sort(sort) = plan {
+        let mut order = Vec::new();
+        for key in &sort.expr {
+            let name = quote(&key.expr.try_as_col().ok_or(Reason::UnknownLineage)?.name);
+            let nulls = if key.nulls_first { "DESC" } else { "ASC" };
+            let direction = if key.asc { "ASC" } else { "DESC" };
+            order.push(format!("{name} IS NULL {nulls}, {name} {direction}"));
+        }
+        suffix = format!(" ORDER BY {}{suffix}", order.join(", "));
+        plan = &sort.input;
+    }
+    let LogicalPlan::Projection(project) = plan else {
+        return Err(Reason::UnknownOperator);
+    };
+    let LogicalPlan::Aggregate(aggregate) = project.input.as_ref() else {
+        return Err(Reason::UnknownOperator);
+    };
+    let input = source(&aggregate.input, &query.table_names, 0)?;
+    let row = Scope {
+        schema: aggregate.input.schema(),
+        columns: &input.columns,
+        phase: Phase::Row,
+    };
+    let mut params = Vec::new();
+    let mut fields = Vec::new();
+    let mut groups = Vec::new();
+    for (index, expr) in aggregate.group_expr.iter().enumerate() {
+        let name = format!("g{index}");
+        fields.push(format!("{} AS {name}", row.render(expr, &mut params)?));
+        groups.push(name);
+    }
+    let mut columns = groups.clone();
+    let mut aggregates = groups.clone();
+    for (index, expr) in aggregate.aggr_expr.iter().enumerate() {
+        let mut detail = Detail::new(Phase::Aggregate, Operation::Unknown);
+        let args = requirements::classify(unalias(expr), Phase::Aggregate, &mut detail);
+        let value = format!("v{index}");
+        if let [arg] = args.as_slice() {
+            fields.push(format!("{} AS {value}", row.render(arg, &mut params)?));
+        }
+        let result = query
+            .aggregate_results
+            .get(index)
+            .ok_or(Reason::UnknownLineage)?;
+        let function = expression::aggregate(&detail, &value, result.as_ref())?;
+        let name = format!("a{index}");
+        aggregates.push(format!("{function} AS {name}"));
+        columns.push(name);
+    }
+    if fields.is_empty() {
+        fields.push("1 AS unit_row".into());
+    }
+    let mut rows = format!("SELECT {} FROM {}", fields.join(", "), input.from);
+    if !input.predicates.is_empty() {
+        rows.push_str(&format!(" WHERE {}", input.predicates.join(" AND ")));
+    }
+    params.extend(input.params);
+    let mut grouped = format!("SELECT {} FROM ({rows}) AS src", aggregates.join(", "));
+    if !groups.is_empty() {
+        grouped.push_str(&format!(" GROUP BY {}", groups.join(", ")));
+    }
+    let post = Scope {
+        schema: project.input.schema(),
+        columns: &columns,
+        phase: Phase::PostAggregate,
+    };
+    let mut ordered = Vec::new();
+    let mut outputs = Vec::new();
+    for (expr, field) in project.expr.iter().zip(&query.output_schema) {
+        let value = post.render(expr, &mut ordered)?;
+        outputs.push(format!("{value} AS {}", quote(&field.name)));
+    }
+    ordered.extend(params);
+    Ok((
+        format!(
+            "SELECT {} FROM ({grouped}) AS agg{suffix}",
+            outputs.join(", ")
+        ),
+        ordered,
+    ))
+}

@@ -227,6 +227,18 @@ let report = compiled.assess_backend(&target);
 
 评估不连接数据库，不改变 HTTP 或 CLI 的编译响应。数据保真与本地读取前提见 [012 合同](specs/012-backend-capabilities/spec.md)，测试范围见[验收记录](specs/012-backend-capabilities/evidence.md)。
 
+### 生成 Doris SQL
+
+沿用同一份 `compiled` 和 `target`，Rust 调用方可取得用于差分验证的候选。
+
+```rust
+let candidate = compiled.emit_doris(&target)?;
+assert_eq!(candidate.output_schema, compiled.output_schema());
+assert_eq!(candidate.report, report);
+```
+
+`candidate.sql` 是单条 SELECT，`candidate.params` 按占位符顺序提供类型化值。使用绑定协议传值，避免直接替换字符串。构建或时区不匹配、已知数据损失、精确去重只能降级为近似等情形返回 `DorisError`。生成成功仍须检查报告中的未验证条件，尤其是除零、溢出、宽累加和定点舍入。见 [013 合同](specs/013-doris-sql-emitter/spec.md)与[本地测试](specs/013-doris-sql-emitter/evidence.md)。
+
 ## 验证
 
 [001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。

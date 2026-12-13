@@ -67,7 +67,11 @@ fn composite(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
     }
 }
 
-fn classify<'expr>(expr: &'expr Expr, phase: Phase, detail: &mut Detail) -> Vec<&'expr Expr> {
+pub(in crate::backend) fn classify<'expr>(
+    expr: &'expr Expr,
+    phase: Phase,
+    detail: &mut Detail,
+) -> Vec<&'expr Expr> {
     let mut children = Vec::new();
     let visited = expr.apply_children(|child| {
         children.push(child);

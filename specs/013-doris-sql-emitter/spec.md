@@ -1,0 +1,17 @@
+# 013 生成 Doris SQL
+
+状态为 `implemented`。见[计划](plan.md)、[决策](decision.md)和[验收记录](evidence.md)。
+
+`CompiledQuery::emit_doris(&BackendTarget) -> Result<DorisCandidate, DorisError>` 只读生成供差分使用的单条 SELECT。成功包含 `sql`、按问号出现顺序的 `params: Vec<ScalarValue>`、预期 `output_schema` 和原始 `report`。失败包含 `reason` 和同一报告，不返回部分 SQL。结果类型位于 `metric_compiler::backend`。不执行、不回退、不提升证据，不改 HTTP、CLI 或编译错误。
+
+限定 [012 快照](../012-backend-capabilities/decision.md)。已丢失数据、未知引擎或构建、设置不符、仅近似算法无法满足精确要求、未知算子或血缘都拒绝生成。缺少存储保真证明允许生成差分候选，报告保留缺口。所有候选都未获生产执行授权。
+
+## 可观察验收
+
+- H1301 两类来源的 12 个请求稳定生成，输出顺序、类型、可空性和 012 报告一致，原计划和响应不变，生产扫描次数为零。
+- H1302 使用真实 catalog 表名，逐段引用，按实例绑定 JOIN 同名键，保留三层过滤、INNER 和 LEFT JOIN。值进入类型化参数，含引号、问号的字符串不能改变 SQL。
+- H1303 行级受检整数除法使用 `DIV`，其余受检运算按树加括号并定型。保留截断、零错误及溢出诊断。CASE、字符串函数、空值和精确去重不降级。
+- H1304 只按实际粒度聚合，共享 SUM 一次。聚合后比例用定点除法和 `NULLIF`，保留零分母返回 NULL 的条件。全局聚合、纯维度和 COUNT(*) 各自保持粒度。
+- H1305 ROUND、SUM、AVG、极值保留定点类型和舍入条件，不能经浮点或输出内部类型名。
+- H1306 每个排序键显式生成独立空值键和值方向，覆盖两种默认和两种显式优先级，LIMIT 最后应用。
+- H1307 两种策略均拒绝远端已阻断的路径，报告可追溯。缺少证据不计为执行通过。

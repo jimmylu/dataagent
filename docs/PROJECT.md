@@ -18,10 +18,11 @@
 - [010 AVG 平均值](../specs/010-average-measures/spec.md) 状态为 `implemented`。H1001—H1007 已通过[本地验收](../specs/010-average-measures/evidence.md)。AVG 按非空行数求均值，合并分区后舍入。int64 返回 `decimal(23,4)`，Decimal 保留整数位并最多增加 4 位小数。全 NULL 或全局空集返回 NULL。
 - [011 多聚合组合度量](../specs/011-composite-measures/spec.md) 状态为 `implemented`。H1101—H1107 已通过[本地验收](../specs/011-composite-measures/evidence.md)。度量按查询粒度聚合后计算利润、价差和加权单价，相同聚合只计算一次。支持 int64 加减乘和相同小数位的 Decimal 加减。组合除法仅接受 int64 分母，结果沿用 AVG 的定点精度规则，分母为零时返回 NULL。
 - [012 后端能力判断](../specs/012-backend-capabilities/spec.md) 状态为 `implemented`。H1201—H1208 已通过[本地验收](../specs/012-backend-capabilities/evidence.md)。Rust 调用方可用 `CompiledQuery::assess_backend` 只读检查计划依赖、Doris 改写候选、证据缺口、策略限制和已知数据损失。历史探针只提供提示，目前没有已验证的远端执行路径。HTTP 与 CLI 继续只提供编译能力。
+- [013 生成 Doris SQL](../specs/013-doris-sql-emitter/spec.md) 提供 `CompiledQuery::emit_doris`，返回参数化 SELECT、类型化参数、预期 schema 与未提升证据等级的报告。仅供差分验证，见[验收记录](../specs/013-doris-sql-emitter/evidence.md)。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。
 - Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。
-- 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。生产路径不扫描数据。后端 SQL 生成、查询执行与本地补偿后续另立切片。
+- 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。生产路径不扫描数据。生产查询执行与本地补偿后续另立切片。
 
 旧设计中的DDL/UI优先级和Presto即刻验证要求以本页为准。[验证报告](plans/2026-12-11-semantic-layer-validation.md)保存历史结果。

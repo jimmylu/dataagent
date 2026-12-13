@@ -6,6 +6,7 @@ use datafusion::logical_expr::{Expr, ExprSchemable, LogicalPlan};
 use super::{CompiledQuery, Detail, Operation, Phase, Reason, SourceColumn, ValueType};
 
 mod expression;
+pub(super) use expression::classify;
 
 type Outputs = BTreeSet<usize>;
 type Sources = BTreeSet<SourceColumn>;

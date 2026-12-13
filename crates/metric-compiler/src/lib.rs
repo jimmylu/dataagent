@@ -154,6 +154,7 @@ pub struct CompiledQuery {
     output_schema: Vec<Column>,
     capability_set: &'static str,
     tables: Vec<usize>,
+    table_names: Vec<String>,
     aggregate_results: Vec<Option<DataType>>,
 }
 
@@ -384,6 +385,10 @@ fn build(
         tables.push(join.right.index);
     }
     Ok(CompiledQuery {
+        table_names: tables
+            .iter()
+            .map(|index| request.catalog.tables[*index].name.clone())
+            .collect(),
         plan,
         output_schema,
         capability_set,

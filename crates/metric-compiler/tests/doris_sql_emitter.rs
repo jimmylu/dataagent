@@ -1,0 +1,255 @@
+use datafusion::common::ScalarValue;
+use datafusion::datasource::source_as_provider;
+use datafusion::logical_expr::LogicalPlan;
+use metric_compiler::backend::*;
+use metric_compiler::contract::CompileRequest;
+use metric_compiler::{SchemaOnlySource, compile};
+
+type TestResult<Value = ()> = Result<Value, Box<dyn std::error::Error>>;
+
+fn request(name: &str) -> TestResult<CompileRequest> {
+    let path = format!(
+        "{}/../metric-cli/tests/fixtures/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    Ok(CompileRequest::from_json(&std::fs::read(path)?)?)
+}
+
+fn target() -> BackendTarget {
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some("doris-4.1.3-rc02-7126cf65d96".into());
+    target.time_zone = Some("+00:00".into());
+    target
+}
+
+#[test]
+fn emits_without_execution() -> TestResult {
+    for name in [
+        "request",
+        "grouped",
+        "sql_source",
+        "computed_dimension",
+        "scalar_dimension",
+        "arithmetic_dimension",
+        "measure_input",
+        "typed_aggregates",
+        "dimension_only",
+        "decimal_semantics",
+        "average_measures",
+        "composite_measures",
+    ] {
+        let compiled = compile(&request(name)?)?;
+        let plan = compiled.logical_plan().clone();
+        let response = serde_json::to_value(compiled.response())?;
+        let candidate = compiled.emit_doris(&target())?;
+        assert_eq!(candidate, compiled.emit_doris(&target())?);
+        assert_eq!(candidate.report, compiled.assess_backend(&target()));
+        assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+        assert_eq!(candidate.output_schema, compiled.output_schema());
+        assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+        assert!(candidate.sql.starts_with("SELECT "));
+        for forbidden in [";", "?table?", "METRIC_", "checked_", "Decimal256", "Float"] {
+            assert!(!candidate.sql.contains(forbidden), "{name}: {forbidden}");
+        }
+        assert_eq!(compiled.logical_plan(), &plan);
+        assert_eq!(serde_json::to_value(compiled.response())?, response);
+        let mut nodes = vec![&plan];
+        while let Some(node) = nodes.pop() {
+            if let LogicalPlan::TableScan(scan) = node {
+                let provider = source_as_provider(&scan.source)?;
+                let source = provider.downcast_ref::<SchemaOnlySource>().ok_or("scan")?;
+                assert_eq!(source.scan_count(), 0);
+            }
+            nodes.extend(node.inputs());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn binds_sources_and_parameters() -> TestResult {
+    let mut simple = request("request")?;
+    simple.catalog.tables[0].name = "main.shop.sales".into();
+    simple.metric_view.definition = simple
+        .metric_view
+        .definition
+        .replace("sales", "main.shop.sales");
+    let candidate = compile(&simple)?.emit_doris(&target())?;
+    assert!(candidate.sql.contains("FROM `main`.`shop`.`sales`"));
+    simple.query = simple.query.replace("AS total", "AS \"we`ird?\"");
+    let escaped = compile(&simple)?.emit_doris(&target())?;
+    assert!(escaped.sql.contains("AS `we``ird?`"));
+    assert!(escaped.params.is_empty());
+    for join in ["LEFT JOIN", "INNER JOIN"] {
+        let mut input = request("dimension_only")?;
+        input.metric_view.definition = input.metric_view.definition.replace("LEFT JOIN", join);
+        input.query = input
+            .query
+            .replace("GROUP BY", "WHERE region = 'x''?;--' GROUP BY");
+        let candidate = compile(&input)?.emit_doris(&target())?;
+        assert!(candidate.sql.contains(&format!("{join} `customers`")));
+        assert!(
+            candidate
+                .sql
+                .contains("t0.`customer_id` = t1.`customer_id`")
+        );
+        assert!(candidate.sql.contains("UPPER(t1.`region`)"));
+        assert!(!candidate.sql.contains("x'"));
+        assert_eq!(
+            candidate.params,
+            [
+                ScalarValue::Int64(Some(10)),
+                ScalarValue::Int64(Some(-1)),
+                ScalarValue::Boolean(Some(true)),
+                ScalarValue::Int64(Some(0)),
+                ScalarValue::Utf8(Some("x'?;--".into())),
+            ]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn lowers_checked_rows() -> TestResult {
+    let candidate = compile(&request("measure_input")?)?.emit_doris(&target())?;
+    for part in [
+        " DIV ",
+        " * ",
+        "CASE WHEN",
+        "COUNT(DISTINCT ",
+        "UPPER(",
+        "COALESCE(",
+    ] {
+        assert!(candidate.sql.contains(part), "{part}");
+    }
+    assert!(!candidate.sql.contains("NULLIF"));
+    let division = candidate
+        .report
+        .details
+        .iter()
+        .find(|item| item.operation == Operation::IntegerDivision)
+        .ok_or("division")?;
+    for condition in [
+        Condition::ZeroError,
+        Condition::OverflowError,
+        Condition::Truncate,
+    ] {
+        assert!(division.conditions.contains(&condition));
+    }
+    Ok(())
+}
+
+#[test]
+fn shares_aggregates_by_grain() -> TestResult {
+    let mut input = request("composite_measures")?;
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    assert_eq!(candidate.sql.matches("SUM(").count(), 3);
+    assert_eq!(candidate.sql.matches(" * ").count(), 1);
+    assert!(candidate.sql.contains(" / NULLIF("));
+    assert!(candidate.sql.contains("AS DECIMAL(23,4)"));
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|detail| detail.conditions.contains(&Condition::ZeroNull))
+    );
+    input.query = "SELECT MEASURE(weighted_price) AS price FROM sales_metrics".into();
+    let global = compile(&input)?.emit_doris(&target())?;
+    assert!(!global.sql.contains("GROUP BY"));
+    assert_eq!(global.sql.matches("SUM(").count(), 2);
+    let dimensions = compile(&request("dimension_only")?)?.emit_doris(&target())?;
+    assert!(dimensions.sql.contains("GROUP BY"));
+    assert!(!dimensions.sql.contains("SUM("));
+    let mut counts = request("grouped")?;
+    counts.query = "SELECT MEASURE(orders) AS orders FROM sales_metrics".into();
+    assert!(
+        compile(&counts)?
+            .emit_doris(&target())?
+            .sql
+            .contains("COUNT(*)")
+    );
+    Ok(())
+}
+
+#[test]
+fn keeps_decimal_types() -> TestResult {
+    let mut input = request("decimal_semantics")?;
+    input.query = input
+        .query
+        .replace("GROUP BY", "WHERE cents >= 1.20 GROUP BY");
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    assert_eq!(
+        candidate.params,
+        [ScalarValue::Decimal128(Some(120), 22, 2)]
+    );
+    for part in [
+        "ROUND(",
+        "DECIMAL(22,2)",
+        "DECIMAL(32,3)",
+        "SUM(",
+        "MIN(",
+        "MAX(",
+    ] {
+        assert!(candidate.sql.contains(part), "{part}");
+    }
+    let average = compile(&request("average_measures")?)?.emit_doris(&target())?;
+    assert_eq!(average.sql.matches("AVG(").count(), 2);
+    assert!(average.sql.contains("DECIMAL(26,7)"));
+    assert!(average.sql.contains("DECIMAL(23,4)"));
+    Ok(())
+}
+
+#[test]
+fn orders_nulls_before_limit() -> TestResult {
+    let mut input = request("dimension_only")?;
+    input.query.push_str(" DESC LIMIT 3");
+    let sql = compile(&input)?.emit_doris(&target())?.sql;
+    assert!(sql.ends_with(
+        "ORDER BY `market` IS NULL ASC, `market` ASC, `bucket` IS NULL DESC, `bucket` DESC LIMIT 3"
+    ));
+    input.query = input.query.replace(
+        "market, bucket DESC",
+        "market NULLS FIRST, bucket DESC NULLS LAST",
+    );
+    let sql = compile(&input)?.emit_doris(&target())?.sql;
+    assert!(sql.ends_with(
+        "ORDER BY `market` IS NULL DESC, `market` ASC, `bucket` IS NULL ASC, `bucket` DESC LIMIT 3"
+    ));
+    Ok(())
+}
+
+#[test]
+fn rejects_blocked_targets() -> TestResult {
+    let compiled = compile(&request("typed_aggregates")?)?;
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        for reason in [
+            Reason::UnknownEngine,
+            Reason::UnknownBuild,
+            Reason::MissingSetting,
+            Reason::SettingMismatch,
+            Reason::LossyOperation,
+            Reason::DataLoss,
+        ] {
+            let mut snapshot = target();
+            snapshot.policy = policy;
+            match reason {
+                Reason::UnknownEngine => snapshot.engine = Engine::Druid,
+                Reason::UnknownBuild => snapshot.build = None,
+                Reason::MissingSetting => snapshot.time_zone = None,
+                Reason::SettingMismatch => snapshot.time_zone = Some("+08:00".into()),
+                Reason::LossyOperation => snapshot.approximate_distinct_only = true,
+                _ => {
+                    snapshot.grain.insert(0, false);
+                }
+            }
+            let error = compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("unexpected SQL")?;
+            assert_eq!(error.reason, reason);
+            assert_eq!(*error.report, compiled.assess_backend(&snapshot));
+        }
+    }
+    Ok(())
+}

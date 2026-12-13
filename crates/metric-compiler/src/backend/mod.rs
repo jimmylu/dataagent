@@ -6,6 +6,8 @@ use datafusion::logical_expr::Operator;
 use crate::{CompiledQuery, contract::SEMANTIC_PROFILE};
 
 mod doris;
+mod emitter;
+pub use emitter::{DorisCandidate, DorisError};
 mod requirements;
 #[cfg(test)]
 mod tests;
