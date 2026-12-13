@@ -24,6 +24,8 @@ mod computed_dimensions;
 mod measure_inputs;
 #[path = "sql_source/scalar_dimensions.rs"]
 mod scalar_dimensions;
+#[path = "sql_source/typed_aggregates.rs"]
+mod typed_aggregates;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Providers = BTreeMap<usize, Arc<dyn TableProvider>>;

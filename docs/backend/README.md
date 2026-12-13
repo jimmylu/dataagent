@@ -111,9 +111,32 @@ FROM sales_metrics GROUP BY bucket ORDER BY bucket
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_input.json
 ```
 
+### 查看金额范围
+
+[整数极值请求](crates/metric-cli/tests/fixtures/typed_aggregates.json) 在同一金额分组中计算最低金额、最高金额、合计和三种计数。定义最小值和最大值时可以直接传入来源列，也可以传入逐行计算的 int64 表达式。
+
+```yaml
+measures:
+  - name: lowest
+    expr: MIN(net)
+  - name: highest
+    expr: MAX(net)
+```
+
+```sql
+SELECT bucket, MEASURE(lowest) AS low, MEASURE(highest) AS high
+FROM sales_metrics GROUP BY bucket ORDER BY bucket
+```
+
+`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。取得极值前若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_aggregates.json
+```
+
 ## 验证
 
-[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md) 和 [006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md) 和 [007 类型化聚合](specs/007-typed-aggregates/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

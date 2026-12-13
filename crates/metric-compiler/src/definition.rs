@@ -7,7 +7,7 @@ use std::sync::Arc;
 use datafusion::arrow::datatypes::{Field, Schema, SchemaRef};
 use datafusion::common::DFSchema;
 use datafusion::functions_aggregate::count::count_all;
-use datafusion::functions_aggregate::expr_fn::{count, count_distinct};
+use datafusion::functions_aggregate::expr_fn::{count, count_distinct, max, min};
 use datafusion::logical_expr::Expr;
 use datafusion::sql::sqlparser::ast::{
     DuplicateTreatment, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
@@ -193,6 +193,11 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
     Ok(())
 }
 
+enum AggregateSignature {
+    Int64(fn(Expr) -> Expr),
+    Count(fn(Expr) -> Expr),
+}
+
 fn bind_measure(
     expr: &AstExpr,
     scope: &Scope<'_>,
@@ -214,26 +219,39 @@ fn bind_measure(
     let [FunctionArg::Unnamed(argument)] = list.args.as_slice() else {
         return Err(unsupported(path, expr));
     };
-    let (expr, nullable) = match (fold(ident).as_str(), list.duplicate_treatment, argument) {
-        ("sum", None, FunctionArgExpr::Expr(value)) => {
+    let name = fold(ident);
+    let (expr, nullable) = match argument {
+        FunctionArgExpr::Wildcard if name == "count" && list.duplicate_treatment.is_none() => {
+            (count_all(), false)
+        }
+        FunctionArgExpr::Expr(value) => {
+            let signature = match (name.as_str(), list.duplicate_treatment) {
+                ("sum", None) => AggregateSignature::Int64(checked_int64_sum),
+                ("min", None) => AggregateSignature::Int64(min),
+                ("max", None) => AggregateSignature::Int64(max),
+                ("count", None) => AggregateSignature::Count(count),
+                ("count", Some(DuplicateTreatment::Distinct)) => {
+                    AggregateSignature::Count(count_distinct)
+                }
+                _ => return Err(unsupported(path, expr)),
+            };
             let input = sql::bind_row(value, scope, schema)?;
-            if input.data_type != ScalarType::Int64 {
-                return Err(error(
-                    ErrorCode::TypeError,
-                    path,
-                    format!("SUM只接受int64表达式，实际为{}", input.data_type.tag()),
-                ));
+            match signature {
+                AggregateSignature::Int64(_) if input.data_type != ScalarType::Int64 => {
+                    return Err(error(
+                        ErrorCode::TypeError,
+                        path,
+                        format!(
+                            "{}只接受int64表达式，实际为{}",
+                            name.to_ascii_uppercase(),
+                            input.data_type.tag()
+                        ),
+                    ));
+                }
+                AggregateSignature::Int64(build) => (build(input.expr), true),
+                AggregateSignature::Count(build) => (build(input.expr), false),
             }
-            (checked_int64_sum(input.expr), true)
         }
-        ("count", None, FunctionArgExpr::Wildcard) => (count_all(), false),
-        ("count", None, FunctionArgExpr::Expr(value)) => {
-            (count(sql::bind_row(value, scope, schema)?.expr), false)
-        }
-        ("count", Some(DuplicateTreatment::Distinct), FunctionArgExpr::Expr(value)) => (
-            count_distinct(sql::bind_row(value, scope, schema)?.expr),
-            false,
-        ),
         _ => return Err(unsupported(path, expr)),
     };
     Ok(BoundColumn {
