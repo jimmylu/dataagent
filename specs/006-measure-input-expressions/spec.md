@@ -4,7 +4,7 @@
 
 ## 合同
 
-两类来源的 YAML `measures[].expr` 接受一个外层聚合。`COUNT(*)` 保持原义。`SUM(expr)`、`COUNT(expr)`、`COUNT(DISTINCT expr)` 和 [007 新增的 MIN/MAX](../007-typed-aggregates/spec.md) 的单个参数复用维度行表达式。先执行来源、定义过滤与消费 WHERE，再在查询粒度上聚合。
+两类来源的 YAML `measures[].expr` 接受一个外层聚合。`COUNT(*)` 保持原义。`SUM(expr)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`、[007 MIN/MAX](../007-typed-aggregates/spec.md) 和 [010 AVG](../010-average-measures/spec.md) 的单个参数复用维度行表达式。先执行来源、定义过滤与消费 WHERE，再在查询粒度上聚合。
 
 - 参数允许非限定来源输出列、[搜索式 CASE](../003-computed-dimensions/spec.md)、[标量函数](../004-scalar-dimensions/spec.md) 和[受检整数算术](../005-arithmetic-dimensions/spec.md)。沿用原有括号、字面量、函数签名、分支定型和 WHEN 限制。CASE 只能在参数顶层，单独字面量和裸 NULL 不作参数。
 - SUM 接受 int64 和 [009 Decimal](../009-decimal-semantics/spec.md)，忽略 NULL，空集或全 NULL 返回 NULL。每行整数算术逐步检查 int64，SUM 以宽整数精确累加后检查最终输出范围。行级溢出、除零和最终越界在求值时报错。生产编译不扫描数据或执行表达式。

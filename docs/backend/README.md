@@ -166,9 +166,28 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_agg
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_semantics.json
 ```
 
+### 计算平均金额
+
+[平均值请求](crates/metric-cli/tests/fixtures/average_measures.json) 按地区计算平均金额、平均件数和有金额的记录数。度量定义使用 `AVG(net)`、`AVG(items)` 和 `COUNT(net)`。消费查询可以去掉地区分组，直接计算所有记录的平均值。
+
+```sql
+SELECT MEASURE(mean_amount) AS average_amount,
+       MEASURE(mean_items) AS average_items,
+       MEASURE(priced) AS priced
+FROM sales_metrics
+```
+
+例如一个地区有一笔 10.000，另一个地区有三笔 0.000 和一笔 NULL。全局平均金额按四笔非空记录计算，得到 `2.5000000`。全 NULL 或全局空集返回 NULL。
+
+`AVG` 对 int64 返回 `decimal(23,4)`，对 Decimal 在保留整数位的前提下最多增加 4 位小数。结果按最近值舍入，中点远离零。精度上限及错误约定见 [010 平均值合同](specs/010-average-measures/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/average_measures.json
+```
+
 ## 验证
 
-[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md) 和 [009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md) 和 [010 AVG 平均值](specs/010-average-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

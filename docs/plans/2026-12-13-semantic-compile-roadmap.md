@@ -43,7 +43,7 @@
 | P0 · [007 typed-aggregates](../../specs/007-typed-aggregates/spec.md) | MIN/MAX，小至中 | 先支持 int64 表达式，统一聚合签名、空集和可空性，字符串排序另行验证 |
 | P0 · [008 dimension-only-query](../../specs/008-dimension-only-query/spec.md) | 纯维度查询，小 | 显式 GROUP BY 支持单维和多维枚举、过滤、排序、空集。可独立提前，不依赖 Decimal |
 | P0 · [009 decimal-semantics](../../specs/009-decimal-semantics/spec.md) | Decimal，大 | 先记录[类型表示决策](../../specs/009-decimal-semantics/decision.md)，再验证 catalog、Arrow 映射、SUM、精度、舍入、溢出和输出兼容性 |
-| P0 · 010 average-measures | AVG，中 | 按输入类型定义返回类型、精度、NULL 及空集，验证不等大小分组的合并方式 |
+| P0 · [010 average-measures](../../specs/010-average-measures/spec.md) | AVG，中 | 按输入类型定义返回类型、精度、NULL 及空集，验证不等大小分组的合并方式 |
 | P0 · 011 composite-measures | 多聚合组合，大 | 证明利润差值和加权价格按实际粒度计算，覆盖分母为零、重复聚合、嵌套和非法裸列 |
 
 006—008 作为可独立交付的阶段。009 前确定 Decimal 的公开合同，011 前后补编译性能基准并复核后端转换边界。Spark 已有聚合参数算术和纯维度查询参考用例，复杂加权比例仍需运行对照，见[源码研究](../../metric_view_research.md)。

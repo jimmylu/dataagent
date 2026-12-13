@@ -12,9 +12,10 @@
 - [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE 和其他标量函数延后。
 - [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。Decimal 算术和浮点运算延后。
 - [006 聚合参数表达式](../specs/006-measure-input-expressions/spec.md) 状态为 `implemented`。H601—H607 已通过[本地验收](../specs/006-measure-input-expressions/evidence.md)。SUM、COUNT 和精确 COUNT DISTINCT 可对行表达式聚合。
-- [007 类型化聚合](../specs/007-typed-aggregates/spec.md) 状态为 `implemented`。H701—H707 已通过[本地验收](../specs/007-typed-aggregates/evidence.md)。MIN 和 MAX 接受 int64 行表达式，忽略 NULL，全 NULL 或全局空集时返回 NULL。每个度量仍限单个聚合，字符串极值、AVG 和组合度量延后。
+- [007 类型化聚合](../specs/007-typed-aggregates/spec.md) 状态为 `implemented`。H701—H707 已通过[本地验收](../specs/007-typed-aggregates/evidence.md)。MIN 和 MAX 接受 int64 行表达式，忽略 NULL，全 NULL 或全局空集时返回 NULL。每个度量仍限单个聚合，字符串极值和组合度量延后。
 - [008 纯维度查询](../specs/008-dimension-only-query/spec.md) 状态为 `implemented`。H801—H806 已通过[本地验收](../specs/008-dimension-only-query/evidence.md)。消费查询可显式按一个或多个公开维度分组并省略 MEASURE。定义仍须包含至少一个度量。明细查询、SELECT DISTINCT 和序号分组延后。
 - [009 固定精度 Decimal](../specs/009-decimal-semantics/spec.md) 状态为 `implemented`。H901—H907 已通过[本地验收](../specs/009-decimal-semantics/evidence.md)。两类来源支持最高 38 位的 `decimal(p,s)`，可精确过滤、分组、排序、求和、取极值和计数。`ROUND` 在中点向远离零的方向舍入。过滤值必须能精确表示。`SUM` 扩展精度，执行时检查最终范围。
+- [010 AVG 平均值](../specs/010-average-measures/spec.md) 状态为 `implemented`。H1001—H1007 已通过[本地验收](../specs/010-average-measures/evidence.md)。AVG 按非空行数求均值，合并分区后舍入。int64 返回 `decimal(23,4)`，Decimal 保留整数位并最多增加 4 位小数。全 NULL 或全局空集返回 NULL。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

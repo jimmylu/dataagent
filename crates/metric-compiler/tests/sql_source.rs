@@ -18,6 +18,8 @@ use serde_json::{Value as Json, json};
 
 #[path = "sql_source/arithmetic_dimensions.rs"]
 mod arithmetic_dimensions;
+#[path = "sql_source/average_measures.rs"]
+mod average_measures;
 #[path = "sql_source/computed_dimensions.rs"]
 mod computed_dimensions;
 #[path = "sql_source/decimal_semantics.rs"]

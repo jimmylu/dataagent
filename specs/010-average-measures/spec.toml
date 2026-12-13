@@ -1,0 +1,37 @@
+id = "010-average-measures"
+status = "implemented"
+
+[[acceptance]]
+id = "H1001"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "averages_filtered_expressions_for_both_sources"
+
+[[acceptance]]
+id = "H1002"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "merges_unequal_partitions_by_count"
+
+[[acceptance]]
+id = "H1003"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "rounds_integer_averages_exactly"
+
+[[acceptance]]
+id = "H1004"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "preserves_decimal_range_and_scale"
+
+[[acceptance]]
+id = "H1005"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "checks_join_scans_and_row_errors"
+
+[[acceptance]]
+id = "H1006"
+test_file = "crates/metric-compiler/tests/sql_source/average_measures.rs"
+test_name = "rejects_invalid_average_calls"
+
+[[acceptance]]
+id = "H1007"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_average_measures"

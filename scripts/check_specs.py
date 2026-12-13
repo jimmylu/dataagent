@@ -37,7 +37,7 @@ def main():
                 errors.append(f'{path}: 测试文件不存在')
             elif item['test_name'] not in target.read_text():
                 errors.append(f'{path}: 找不到测试名{item["test_name"]}')
-        declared = set(re.findall(r'\bH\d{3}\b', (path.parent / 'spec.md').read_text()))
+        declared = set(re.findall(r'\bH\d{3,}\b', (path.parent / 'spec.md').read_text()))
         if not ids or ids != declared:
             errors.append(f'{path}: 验收映射缺失或多余 {ids ^ declared}')
     for error in errors:

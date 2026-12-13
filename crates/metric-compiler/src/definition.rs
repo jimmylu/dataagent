@@ -4,11 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use datafusion::arrow::datatypes::{Field, Schema, SchemaRef};
+use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::common::DFSchema;
 use datafusion::functions_aggregate::count::count_all;
-use datafusion::functions_aggregate::expr_fn::{count, count_distinct, max, min};
-use datafusion::logical_expr::Expr;
+use datafusion::functions_aggregate::expr_fn::{avg, count, count_distinct, max, min};
+use datafusion::logical_expr::{Expr, expr_fn::cast};
 use datafusion::sql::sqlparser::ast::{
     DuplicateTreatment, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
 };
@@ -195,14 +195,27 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
 
 enum AggregateSignature {
     Sum,
+    Average,
     Extremum(fn(Expr) -> Expr),
     Count(fn(Expr) -> Expr),
+}
+
+fn average(input: Expr, precision: u8, scale: i8) -> (Expr, ScalarType, bool) {
+    let extra = (38 - precision).min(4);
+    let result = ScalarType::Decimal(precision + extra, scale + extra as i8);
+    let guard_scale = scale + 1;
+    let wide = cast(input, DataType::Decimal256(76, guard_scale));
+    (cast(avg(wide), result.data_type()), result, true)
 }
 
 impl AggregateSignature {
     fn bind(self, name: &str, input: BoundColumn, path: &str) -> Result<BoundColumn, CompileError> {
         let (expr, data_type, nullable) = match (self, input.data_type) {
             (Self::Count(build), _) => (build(input.expr), ScalarType::Int64, false),
+            (Self::Average, ScalarType::Int64) => average(input.expr, 19, 0),
+            (Self::Average, ScalarType::Decimal(precision, scale)) => {
+                average(input.expr, precision, scale)
+            }
             (Self::Sum, ScalarType::Int64) => {
                 (checked_int64_sum(input.expr), ScalarType::Int64, true)
             }
@@ -274,6 +287,7 @@ fn bind_measure(
     };
     let signature = match (name.as_str(), list.duplicate_treatment) {
         ("sum", None) => AggregateSignature::Sum,
+        ("avg", None) => AggregateSignature::Average,
         ("min", None) => AggregateSignature::Extremum(min),
         ("max", None) => AggregateSignature::Extremum(max),
         ("count", None) => AggregateSignature::Count(count),

@@ -4,7 +4,7 @@ use datafusion::arrow::array::Decimal128Array;
 const TOTAL: &str = "SELECT MEASURE(total) AS total FROM sales_metrics";
 const MEASURE_PATH: &str = "/metric_view/definition/measures/0/expr";
 
-fn payments(tag: &str, source: &str, column: &str) -> TestResult<CompileRequest> {
+pub(super) fn payments(tag: &str, source: &str, column: &str) -> TestResult<CompileRequest> {
     let definition = format!(
         "version: 0.1
 source: {source}
@@ -35,7 +35,7 @@ measures:
     }))?)
 }
 
-fn amounts(
+pub(super) fn amounts(
     precision: u8,
     scale: i8,
     values: &[Option<i128>],
@@ -50,7 +50,7 @@ fn amounts(
     )?))
 }
 
-async fn coefficients(plan: &CompiledQuery) -> TestResult<Vec<Vec<Option<i128>>>> {
+pub(super) async fn coefficients(plan: &CompiledQuery) -> TestResult<Vec<Vec<Option<i128>>>> {
     let mut rows = Vec::new();
     for batch in execute(plan).await? {
         assert_eq!(

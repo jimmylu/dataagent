@@ -1063,7 +1063,7 @@ async fn validates_all_definitions_and_types() -> TestResult {
         ),
         (
             "未列出的聚合",
-            |d| d["measures"][0]["expr"] = json!("AVG(amount)"),
+            |d| d["measures"][0]["expr"] = json!("MEDIAN(amount)"),
             ErrorCode::UnsupportedSyntax,
             "/metric_view/definition/measures/0/expr",
         ),
