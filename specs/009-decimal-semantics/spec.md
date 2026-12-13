@@ -15,7 +15,7 @@
 | `MIN(expr)`、`MAX(expr)` | 可空 `decimal(p,s)`，按数值比较。 |
 | `COUNT(expr)`、`COUNT(DISTINCT expr)` | 非空 int64，忽略 NULL，按需精确去重。 |
 
-SUM、MIN、MAX 忽略 NULL，全 NULL 或全局空集返回 NULL。分组空集无行。ROUND 输入或位数越界报 `TYPE_ERROR`，错误形状报 `UNSUPPORTED_SYNTAX`。未选字段仍校验。保持 int64 原有语义、生产零扫描、API 和 CLI 传输及能力标识。[010 AVG](../010-average-measures/spec.md) 扩展平均值度量。暂不接受 Decimal 算术、浮点、隐式混型、通用 CAST 和自由定型的小数字面量。
+SUM、MIN、MAX 忽略 NULL，全 NULL 或全局空集返回 NULL。分组空集无行。ROUND 输入或位数越界报 `TYPE_ERROR`，错误形状报 `UNSUPPORTED_SYNTAX`。未选字段仍校验。保持 int64 原有语义、生产零扫描、API 和 CLI 传输及能力标识。[010 AVG](../010-average-measures/spec.md) 扩展平均值度量。[011](../011-composite-measures/spec.md) 支持聚合后的同小数位 Decimal 加减和以 int64 作分母的除法。暂不接受行级 Decimal 算术、浮点、隐式混型、通用 CAST 和自由定型的小数字面量。
 
 ## 验收
 

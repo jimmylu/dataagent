@@ -10,13 +10,14 @@ mod sql_source;
 
 pub use source::SchemaOnlySource;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use contract::{Column, CompileRequest, CompileResponse};
 use datafusion::arrow::datatypes::DataType;
 use datafusion::catalog::TableProvider;
 use datafusion::common::Column as DfColumn;
+use datafusion::common::tree_node::{Transformed, TreeNode};
 use datafusion::datasource::provider_as_source;
 use datafusion::functions_aggregate::expr_fn::sum;
 use datafusion::logical_expr::{Expr, LogicalPlan, LogicalPlanBuilder, expr_fn::cast};
@@ -218,6 +219,31 @@ fn aggregate_name(position: usize) -> String {
     format!("METRIC_AGG_{position}")
 }
 
+#[derive(Default)]
+struct Aggregates {
+    positions: HashMap<Expr, usize>,
+    expressions: Vec<Expr>,
+}
+
+impl Aggregates {
+    fn project(&mut self, expr: Expr) -> Result<Expr, CompileError> {
+        let result = expr
+            .transform_down(|node| {
+                if !matches!(node, Expr::AggregateFunction(_)) {
+                    return Ok(Transformed::no(node));
+                }
+                let position = self.positions.entry(node.clone()).or_insert_with(|| {
+                    let index = self.expressions.len();
+                    self.expressions.push(node.alias(aggregate_name(index)));
+                    index
+                });
+                Ok(Transformed::yes(exact_column(aggregate_name(*position))))
+            })
+            .map_err(CompileError::planner)?;
+        Ok(result.data)
+    }
+}
+
 fn source_frame(
     request: &CompileRequest,
     definition: &definition::BoundDefinition,
@@ -304,37 +330,24 @@ fn build(
                 .alias(group_name(*dimension))
         })
         .collect();
-    let aggregates = query
-        .outputs
-        .iter()
-        .enumerate()
-        .filter_map(|(position, output)| match output {
-            query::Output::Measure { measure, .. } => Some(
-                definition.measures[*measure]
-                    .value
-                    .expr
-                    .clone()
-                    .alias(aggregate_name(position)),
-            ),
-            query::Output::Dimension { .. } => None,
-        })
-        .collect();
+    let mut aggregates = Aggregates::default();
+    let mut outputs = Vec::with_capacity(query.outputs.len());
+    for output in &query.outputs {
+        let (expr, name) = match output {
+            query::Output::Dimension { dimension, name } => {
+                (exact_column(group_name(*dimension)), name)
+            }
+            query::Output::Measure { measure, name } => {
+                let expr = definition.measures[*measure].value.expr.clone();
+                (aggregates.project(expr)?, name)
+            }
+        };
+        outputs.push(expr.alias(name));
+    }
     frame = frame
-        .aggregate(groups, aggregates)
+        .aggregate(groups, aggregates.expressions)
+        .and_then(|frame| frame.select(outputs))
         .map_err(CompileError::planner)?;
-    let outputs = query
-        .outputs
-        .iter()
-        .enumerate()
-        .map(|(position, output)| {
-            let (internal, name) = match output {
-                query::Output::Dimension { dimension, name } => (group_name(*dimension), name),
-                query::Output::Measure { name, .. } => (aggregate_name(position), name),
-            };
-            exact_column(internal).alias(name)
-        })
-        .collect::<Vec<_>>();
-    frame = frame.select(outputs).map_err(CompileError::planner)?;
     if !query.order_by.is_empty() {
         let sorts = query
             .order_by

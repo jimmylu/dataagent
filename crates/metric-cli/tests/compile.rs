@@ -459,6 +459,39 @@ async fn api_and_cli_share_average_measures() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_composite_measures() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/composite_measures.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"category","type":"int64","nullable":false},
+            {"name":"profit","type":"int64","nullable":true},
+            {"name":"price","type":"decimal(23,4)","nullable":true}
+        ])
+    );
+    let original = input.metric_view.definition.clone();
+    for (operand, code) in [
+        ("quantity", "UNSUPPORTED_SYNTAX"),
+        ("AVG(quantity)", "TYPE_ERROR"),
+        ("SUM(hidden)", "UNKNOWN_FIELD"),
+    ] {
+        input.metric_view.definition = original.replace("SUM(quantity)", operand);
+        let result = compile_sql_source(&app, &input, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "definition");
+        assert_eq!(
+            result["error"]["path"],
+            "/metric_view/definition/measures/1/expr"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let (api, cli) = compile_both(&app, GROUPED, 200).await?;

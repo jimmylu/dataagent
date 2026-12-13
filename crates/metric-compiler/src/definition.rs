@@ -18,6 +18,8 @@ use crate::metric_view;
 use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, checked_sum, sql_source};
 
+mod composite;
+
 pub(crate) const MAX_COLUMNS: usize = 128;
 pub(crate) const SOURCE_PATH: &str = "/metric_view/definition/source";
 const MAX_NAME_BYTES: usize = 63;
@@ -200,9 +202,13 @@ enum AggregateSignature {
     Count(fn(Expr) -> Expr),
 }
 
-fn average(input: Expr, precision: u8, scale: i8) -> (Expr, ScalarType, bool) {
+fn quotient_type(precision: u8, scale: i8) -> ScalarType {
     let extra = (38 - precision).min(4);
-    let result = ScalarType::Decimal(precision + extra, scale + extra as i8);
+    ScalarType::Decimal(precision + extra, scale + extra as i8)
+}
+
+fn average(input: Expr, precision: u8, scale: i8) -> (Expr, ScalarType, bool) {
+    let result = quotient_type(precision, scale);
     let guard_scale = scale + 1;
     let wide = cast(input, DataType::Decimal256(76, guard_scale));
     (cast(avg(wide), result.data_type()), result, true)
@@ -256,8 +262,18 @@ fn bind_measure(
     schema: &DFSchema,
 ) -> Result<BoundColumn, CompileError> {
     let path = scope.path;
-    let AstExpr::Function(function) = expr else {
-        return Err(unsupported(path, expr));
+    let function = match expr {
+        AstExpr::Nested(inner) => return bind_measure(inner, scope, schema),
+        AstExpr::BinaryOp { left, op, right } => {
+            return composite::combine(
+                bind_measure(left, scope, schema)?,
+                op,
+                bind_measure(right, scope, schema)?,
+                path,
+            );
+        }
+        AstExpr::Function(function) => function,
+        _ => return Err(unsupported(path, expr)),
     };
     let FunctionArguments::List(list) = &function.args else {
         return Err(unsupported(path, expr));

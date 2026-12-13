@@ -22,7 +22,7 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 use crate::{CompileError, ErrorCode, Stage};
 
 mod row;
-pub(crate) use row::{bind_row, parse_field};
+pub(crate) use row::{CheckedOp, bind_row, parse_field};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;

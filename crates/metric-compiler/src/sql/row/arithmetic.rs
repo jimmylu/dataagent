@@ -8,7 +8,7 @@ use datafusion::logical_expr::{
 use datafusion::physical_expr_common::datum::apply;
 
 #[derive(Debug, PartialEq, Eq, Hash)]
-pub(super) enum CheckedOp {
+pub(crate) enum CheckedOp {
     Add,
     Sub,
     Mul,
@@ -17,7 +17,7 @@ pub(super) enum CheckedOp {
 }
 
 impl CheckedOp {
-    pub(super) fn call(self, left: Expr, right: Expr) -> Expr {
+    pub(crate) fn call(self, left: Expr, right: Expr) -> Expr {
         ScalarUDF::from(CheckedArithmetic {
             operation: self,
             signature: Signature::exact(vec![DataType::Int64; 2], Volatility::Immutable),

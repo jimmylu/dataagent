@@ -21,7 +21,7 @@ use super::{
 use crate::{CompileError, Stage};
 
 mod arithmetic;
-use arithmetic::CheckedOp;
+pub(crate) use arithmetic::CheckedOp;
 
 #[derive(Debug)]
 struct RowExpressionDialect;

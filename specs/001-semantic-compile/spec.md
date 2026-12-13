@@ -70,7 +70,7 @@ metric_view.name、被引用表名的各段及其列名、维度和度量名均�
 ## 表达式与查询子集
 
 - dimension.expr 允许源列引用、[003 搜索式 CASE](../003-computed-dimensions/spec.md)、[004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)，可通过公开名称重命名。禁止聚合、MEASURE 及引用其他定义字段。
-- measure.expr 允许 `SUM(expr)`、`MIN(expr)`、`MAX(expr)`、`AVG(expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- measure.expr 允许 `SUM(expr)`、`MIN(expr)`、`MAX(expr)`、`AVG(expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`，以及 [011 聚合结果组合](../011-composite-measures/spec.md)。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
 - filter 及查询 WHERE 只接受列与同类型字面量的 `= <> < <= > >=` 比较（boolean 仅 `= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT` 和括号。数字按列类型精确解析为 int64 或 Decimal。定义 filter 绑定源列，消费 WHERE 绑定公开维度，均发生于聚合之前。
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY 仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。SELECT 至少输出一列，所选维度和分组维度的集合必须一致。[008 纯维度查询](../008-dimension-only-query/spec.md) 允许显式分组时省略 MEASURE。仅选择度量时仍为全局聚合。

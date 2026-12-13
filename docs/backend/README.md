@@ -185,9 +185,32 @@ FROM sales_metrics
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/average_measures.json
 ```
 
+### 计算利润和加权单价
+
+[组合度量请求](crates/metric-cli/tests/fixtures/composite_measures.json) 在同一组内汇总销售额、成本和数量，再计算利润与单价。
+
+```yaml
+measures:
+  - name: profit
+    expr: SUM(price * quantity) - SUM(cost)
+  - name: weighted_price
+    expr: SUM(price * quantity) / SUM(quantity)
+```
+
+```sql
+SELECT category, MEASURE(profit) AS profit, MEASURE(weighted_price) AS price
+FROM sales_metrics GROUP BY category ORDER BY price DESC
+```
+
+第一组销售额 50、数量 3，第二组销售额 35、数量 7。去掉 `category` 和 `GROUP BY` 后，全局加权单价为 `85 / 10 = 8.5000`。数量合计为零时，单价为 NULL。若价格为空的行也应从分母排除，可把分母改为 `SUM(CASE WHEN price IS NOT NULL THEN quantity END)`。各聚合独立处理 NULL，详见 [011 组合合同](specs/011-composite-measures/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/composite_measures.json
+```
+
 ## 验证
 
-[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md) 和 [010 AVG 平均值](specs/010-average-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

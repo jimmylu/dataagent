@@ -1,0 +1,74 @@
+use datafusion::arrow::datatypes::DataType;
+use datafusion::functions::core::nullif;
+use datafusion::logical_expr::{Expr, expr_fn::cast, lit};
+use datafusion::sql::sqlparser::ast::BinaryOperator;
+
+use super::{error, quotient_type};
+use crate::sql::{BoundColumn, CheckedOp, ScalarType};
+use crate::{CompileError, ErrorCode};
+
+fn ratio(numerator: Expr, denominator: Expr, precision: u8, scale: i8) -> BoundColumn {
+    let data_type = quotient_type(precision, scale);
+    let numerator = cast(numerator, DataType::Decimal256(76, scale + 1));
+    let nonzero = nullif().call(vec![denominator, lit(0_i64)]);
+    let denominator = cast(nonzero, DataType::Decimal256(19, 0));
+    BoundColumn {
+        expr: cast(numerator / denominator, data_type.data_type()),
+        data_type,
+        nullable: true,
+    }
+}
+
+pub(super) fn combine(
+    left: BoundColumn,
+    op: &BinaryOperator,
+    right: BoundColumn,
+    path: &str,
+) -> Result<BoundColumn, CompileError> {
+    use BinaryOperator::{Divide, Minus, Multiply, Plus};
+    use ScalarType::{Decimal, Int64};
+
+    let (expr, data_type) = match (left.data_type, op, right.data_type) {
+        (Int64, Plus, Int64) => (CheckedOp::Add.call(left.expr, right.expr), Int64),
+        (Int64, Minus, Int64) => (CheckedOp::Sub.call(left.expr, right.expr), Int64),
+        (Int64, Multiply, Int64) => (CheckedOp::Mul.call(left.expr, right.expr), Int64),
+        (Int64, Divide, Int64) => return Ok(ratio(left.expr, right.expr, 19, 0)),
+        (Decimal(precision, scale), Divide, Int64) => {
+            return Ok(ratio(left.expr, right.expr, precision, scale));
+        }
+        (Decimal(first, scale), Plus | Minus, Decimal(second, other)) if scale == other => {
+            let result = Decimal((first.max(second) + 1).min(38), scale);
+            let left = cast(left.expr, DataType::Decimal256(first, scale));
+            let right = cast(right.expr, DataType::Decimal256(second, scale));
+            let wide = if *op == Plus {
+                left + right
+            } else {
+                left - right
+            };
+            (cast(wide, result.data_type()), result)
+        }
+        (_, Plus | Minus | Multiply | Divide, _) => {
+            return Err(error(
+                ErrorCode::TypeError,
+                path,
+                format!(
+                    "不支持的聚合结果类型组合 {} {op} {}",
+                    left.data_type.tag(),
+                    right.data_type.tag()
+                ),
+            ));
+        }
+        _ => {
+            return Err(error(
+                ErrorCode::UnsupportedSyntax,
+                path,
+                format!("不支持的聚合组合运算符 {op}"),
+            ));
+        }
+    };
+    Ok(BoundColumn {
+        expr,
+        data_type,
+        nullable: left.nullable || right.nullable,
+    })
+}

@@ -13,7 +13,7 @@
 
 先执行来源、定义和消费过滤，再逐行计算参数。每组忽略 NULL，合并分区时分别累加精确和与非空计数，最后相除并按输出小数位舍入到最近值，中点远离零。全 NULL 或全局空集返回 NULL，分组空集无行。输入即使非空，输出仍可空。参数中的溢出、除零在执行时报告。未选择的度量仍须绑定，不执行其计算。
 
-沿用 [007 错误合同](../007-typed-aggregates/spec.md)。错型为 `TYPE_ERROR`，隐藏列为 `UNKNOWN_FIELD`，无效调用形状为 `UNSUPPORTED_SYNTAX`，阶段 `definition`，路径 `/metric_view/definition/measures/{索引}/expr`。HTTP 422，CLI 退出 2。拒绝 DISTINCT、ALL、星号、裸字面量、多个参数、聚合修饰、窗口、嵌套、组合度量和消费层直接调用。保留表达式字节、深度限制。暂不扩展除法、浮点、后端执行或物化汇总表。
+沿用 [007 错误合同](../007-typed-aggregates/spec.md)。错型为 `TYPE_ERROR`，隐藏列为 `UNKNOWN_FIELD`，无效调用形状为 `UNSUPPORTED_SYNTAX`，阶段 `definition`，路径 `/metric_view/definition/measures/{索引}/expr`。HTTP 422，CLI 退出 2。拒绝 DISTINCT、ALL、星号、裸字面量、多个参数、聚合修饰、窗口、嵌套和消费层直接调用。保留表达式字节、深度限制。[011](../011-composite-measures/spec.md) 支持聚合后组合，浮点、后端执行和物化汇总表延后。
 
 ## 验收
 

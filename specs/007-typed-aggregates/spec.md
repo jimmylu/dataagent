@@ -4,7 +4,7 @@
 
 ## 合同
 
-两类来源的 `measures[].expr` 新增 `MIN(expr)`、`MAX(expr)`。每个度量仍是单个聚合，参数遵循 [006 行表达式](../006-measure-input-expressions/spec.md) 的作用域和类型规则。只绑定来源输出列。支持括号、整数算术、COALESCE 和参数顶层的搜索式 CASE。未使用的度量同样校验。名称按 PG 规则折叠。
+两类来源的 `measures[].expr` 新增 `MIN(expr)`、`MAX(expr)`。聚合结果可按 [011](../011-composite-measures/spec.md) 组合，参数遵循 [006 行表达式](../006-measure-input-expressions/spec.md) 的作用域和类型规则。只绑定来源输出列。支持括号、整数算术、COALESCE 和参数顶层的搜索式 CASE。未使用的度量同样校验。名称按 PG 规则折叠。
 
 | 聚合 | 输入 | 输出 | 全 NULL 或全局空集 |
 |---|---|---|---|
@@ -16,7 +16,7 @@
 
 在来源、定义和消费过滤之后，按查询粒度求每行表达式的最小值或最大值，忽略 NULL。分组空集无行。极值保留有符号整数精度，参数中的溢出和除零在执行时报告。编译不扫描数据或求值。
 
-MIN/MAX 和 AVG 不接受 DISTINCT、ALL、通配符、裸字面量、命名参数、多参数、聚合内排序、FILTER、窗口、嵌套聚合或定义互引。字符串排序、布尔极值和组合度量延后。传输、能力标识及 MEASURE 引用规则保持不变。
+MIN/MAX 和 AVG 不接受 DISTINCT、ALL、通配符、裸字面量、命名参数、多参数、聚合内排序、FILTER、窗口、嵌套聚合或定义互引。字符串排序和布尔极值延后。传输、能力标识及 MEASURE 引用规则保持不变。
 
 定义错误为 HTTP 422、CLI 退出 2 写 stderr，路径 `/metric_view/definition/measures/{索引}/expr`。默认阶段 `definition`，类型不符或数字越界为 `TYPE_ERROR`，不可见列为 `UNKNOWN_FIELD`，调用形式不支持为 `UNSUPPORTED_SYNTAX`，解析失败为 `SQL_PARSE_ERROR`。完整表达式超过 16 KiB 或 AST 深度 64 为 `RESOURCE_LIMIT/request`。
 

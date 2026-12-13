@@ -176,7 +176,7 @@ fn restricts_extrema_signatures_and_scope() -> TestResult {
                 "MIN(SUM(net))",
                 "SUM(MAX(net))",
                 "MAX(MEASURE(revenue))",
-                "MAX(net) - MIN(net)",
+                "MAX(net) - MIN(net) + net",
                 "pg_catalog.min(net)",
                 "\"MAX\"(net)",
             ],
