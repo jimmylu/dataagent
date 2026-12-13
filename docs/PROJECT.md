@@ -17,6 +17,7 @@
 - [009 固定精度 Decimal](../specs/009-decimal-semantics/spec.md) 状态为 `implemented`。H901—H907 已通过[本地验收](../specs/009-decimal-semantics/evidence.md)。两类来源支持最高 38 位的 `decimal(p,s)`，可精确过滤、分组、排序、求和、取极值和计数。`ROUND` 在中点向远离零的方向舍入。过滤值必须能精确表示。`SUM` 扩展精度，执行时检查最终范围。
 - [010 AVG 平均值](../specs/010-average-measures/spec.md) 状态为 `implemented`。H1001—H1007 已通过[本地验收](../specs/010-average-measures/evidence.md)。AVG 按非空行数求均值，合并分区后舍入。int64 返回 `decimal(23,4)`，Decimal 保留整数位并最多增加 4 位小数。全 NULL 或全局空集返回 NULL。
 - [011 多聚合组合度量](../specs/011-composite-measures/spec.md) 状态为 `implemented`。H1101—H1107 已通过[本地验收](../specs/011-composite-measures/evidence.md)。度量按查询粒度聚合后计算利润、价差和加权单价，相同聚合只计算一次。支持 int64 加减乘和相同小数位的 Decimal 加减。组合除法仅接受 int64 分母，结果沿用 AVG 的定点精度规则，分母为零时返回 NULL。
+- [012 后端能力判断](../specs/012-backend-capabilities/spec.md) 状态为 `implemented`。H1201—H1208 已通过[本地验收](../specs/012-backend-capabilities/evidence.md)。Rust 调用方可用 `CompiledQuery::assess_backend` 只读检查计划依赖、Doris 改写候选、证据缺口、策略限制和已知数据损失。历史探针只提供提示，目前没有已验证的远端执行路径。HTTP 与 CLI 继续只提供编译能力。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

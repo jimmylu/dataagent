@@ -1,5 +1,6 @@
 //! 语义编译基座：请求合同、定义体与catalog绑定、查询绑定入口和类型化逻辑计划。
 
+pub mod backend;
 pub mod contract;
 mod definition;
 mod metric_view;
@@ -152,6 +153,8 @@ pub struct CompiledQuery {
     plan: LogicalPlan,
     output_schema: Vec<Column>,
     capability_set: &'static str,
+    tables: Vec<usize>,
+    aggregate_results: Vec<Option<DataType>>,
 }
 
 impl CompiledQuery {
@@ -223,21 +226,32 @@ fn aggregate_name(position: usize) -> String {
 struct Aggregates {
     positions: HashMap<Expr, usize>,
     expressions: Vec<Expr>,
+    results: Vec<Option<DataType>>,
 }
 
 impl Aggregates {
+    fn register(&mut self, node: Expr, result: Option<DataType>) -> Expr {
+        let position = self.positions.entry(node.clone()).or_insert_with(|| {
+            let index = self.expressions.len();
+            self.expressions.push(node.alias(aggregate_name(index)));
+            self.results.push(result);
+            index
+        });
+        exact_column(aggregate_name(*position))
+    }
+
     fn project(&mut self, expr: Expr) -> Result<Expr, CompileError> {
         let result = expr
             .transform_down(|node| {
-                if !matches!(node, Expr::AggregateFunction(_)) {
-                    return Ok(Transformed::no(node));
-                }
-                let position = self.positions.entry(node.clone()).or_insert_with(|| {
-                    let index = self.expressions.len();
-                    self.expressions.push(node.alias(aggregate_name(index)));
-                    index
-                });
-                Ok(Transformed::yes(exact_column(aggregate_name(*position))))
+                Ok(match node {
+                    Expr::Cast(mut cast) if matches!(*cast.expr, Expr::AggregateFunction(_)) => {
+                        *cast.expr =
+                            self.register(*cast.expr, Some(cast.field.data_type().clone()));
+                        Transformed::yes(Expr::Cast(cast))
+                    }
+                    Expr::AggregateFunction(_) => Transformed::yes(self.register(node, None)),
+                    _ => Transformed::no(node),
+                })
             })
             .map_err(CompileError::planner)?;
         Ok(result.data)
@@ -361,10 +375,20 @@ fn build(
     }
     let plan = frame.logical_plan().clone();
     let output_schema = output_columns(&plan, &definition, &query)?;
+    let mut tables = vec![definition.input.index];
+    if let Some(join) = definition
+        .select
+        .as_ref()
+        .and_then(|select| select.join.as_ref())
+    {
+        tables.push(join.right.index);
+    }
     Ok(CompiledQuery {
         plan,
         output_schema,
         capability_set,
+        tables,
+        aggregate_results: aggregates.results,
     })
 }
 

@@ -208,6 +208,25 @@ FROM sales_metrics GROUP BY category ORDER BY price DESC
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/composite_measures.json
 ```
 
+### 评估后端能力
+
+Rust 调用方可在同一份编译结果上评估不同目标。下面使用历史 Doris 探针的构建号和时区。`request` 为已有的 `CompileRequest`。
+
+```rust
+use metric_compiler::backend::{BackendTarget, Engine, Policy};
+use metric_compiler::compile;
+
+let compiled = compile(&request)?;
+let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+target.build = Some("doris-4.1.3-rc02-7126cf65d96".into());
+target.time_zone = Some("+00:00".into());
+let report = compiled.assess_backend(&target);
+```
+
+`report.conclusion` 给出整条查询的判断，`report.details` 列出操作、来源、类型、条件和证据。示例未填数据前提，结论为 `Unverified`。`ProbeOnly` 表示手写探针曾观察到相关行为。即使有改写提示，也需要自动生成 SQL 和执行差分才能确认等价。
+
+评估不连接数据库，不改变 HTTP 或 CLI 的编译响应。数据保真与本地读取前提见 [012 合同](specs/012-backend-capabilities/spec.md)，测试范围见[验收记录](specs/012-backend-capabilities/evidence.md)。
+
 ## 验证
 
 [001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。

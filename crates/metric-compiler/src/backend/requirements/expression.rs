@@ -1,0 +1,204 @@
+use datafusion::arrow::datatypes::DataType;
+use datafusion::common::ScalarValue;
+use datafusion::common::tree_node::{TreeNode, TreeNodeRecursion};
+use datafusion::logical_expr::{Expr, Operator};
+
+use super::{Detail, Input, Operation, Outputs, Phase, Reason, Walker};
+use crate::backend::Condition;
+
+impl Operation {
+    pub(in crate::backend) fn conditions(self) -> &'static [Condition] {
+        use Condition::*;
+        match self {
+            Self::Scan(_) | Self::InnerJoin | Self::LeftJoin | Self::Group | Self::Global => {
+                &[PreserveGrain]
+            }
+            Self::IntegerDivision => &[PreserveNulls, Truncate, ZeroError, OverflowError],
+            Self::Remainder => &[PreserveNulls, ZeroError],
+            Self::Add | Self::Subtract | Self::Multiply => &[PreserveNulls, OverflowError],
+            Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
+            Self::Round => &[PreserveNulls, HalfAwayFromZero],
+            Self::Sum => &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError],
+            Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
+            Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
+            Self::Count => &[IgnoreNulls, EmptyZero],
+            Self::CountAll => &[EmptyZero, PreserveGrain],
+            Self::CountDistinct => &[IgnoreNulls, EmptyZero, ExactDistinct],
+            Self::Sort { .. } => &[NullOrdering],
+            _ => &[],
+        }
+    }
+}
+
+fn wide_input(expr: &Expr) -> Option<(&Expr, DataType)> {
+    if let Expr::Cast(cast) = expr
+        && let data_type @ DataType::Decimal256(..) = cast.field.data_type()
+    {
+        return Some((&cast.expr, data_type.clone()));
+    }
+    None
+}
+
+fn composite(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
+    let Expr::BinaryExpr(binary) = expr else {
+        return None;
+    };
+    let (left, wide) = wide_input(&binary.left)?;
+    let (right, _) = wide_input(&binary.right)?;
+    match binary.op {
+        Operator::Divide => {
+            let Expr::ScalarFunction(nonzero) = right else {
+                return None;
+            };
+            let [denominator, Expr::Literal(ScalarValue::Int64(Some(0)), _)] =
+                nonzero.args.as_slice()
+            else {
+                return None;
+            };
+            (nonzero.name() == "nullif").then_some((
+                Operation::Ratio,
+                vec![left, denominator],
+                wide,
+            ))
+        }
+        Operator::Plus => Some((Operation::Add, vec![left, right], wide)),
+        Operator::Minus => Some((Operation::Subtract, vec![left, right], wide)),
+        _ => None,
+    }
+}
+
+fn classify<'expr>(expr: &'expr Expr, phase: Phase, detail: &mut Detail) -> Vec<&'expr Expr> {
+    let mut children = Vec::new();
+    let visited = expr.apply_children(|child| {
+        children.push(child);
+        Ok(TreeNodeRecursion::Continue)
+    });
+    if visited.is_err() {
+        detail.reasons.insert(Reason::UnknownLineage);
+        return children;
+    }
+    detail.operation = match expr {
+        Expr::AggregateFunction(function) => {
+            let params = &function.params;
+            if params.filter.is_some()
+                || !params.order_by.is_empty()
+                || params.null_treatment.is_some()
+            {
+                return children;
+            }
+            if let [input] = params.args.as_slice()
+                && let Some((original, wide)) = wide_input(input)
+            {
+                children = vec![original];
+                detail.intermediate = Some(wide);
+            }
+            match (
+                function.func.name(),
+                params.distinct,
+                params.args.as_slice(),
+            ) {
+                ("sum", false, [_]) => Operation::Sum,
+                ("avg", false, [_]) => Operation::Average,
+                ("min", false, [_]) => Operation::Min,
+                ("max", false, [_]) => Operation::Max,
+                ("count", true, [_]) => Operation::CountDistinct,
+                ("count", false, [Expr::Literal(ScalarValue::Int64(Some(1)), _)]) => {
+                    children.clear();
+                    Operation::CountAll
+                }
+                ("count", false, [_]) => Operation::Count,
+                _ => Operation::Unknown,
+            }
+        }
+        Expr::ScalarFunction(function) => match function.name() {
+            "checked_add" => Operation::Add,
+            "checked_sub" => Operation::Subtract,
+            "checked_mul" => Operation::Multiply,
+            "checked_div" => Operation::IntegerDivision,
+            "checked_rem" => Operation::Remainder,
+            "upper" => Operation::Upper,
+            "lower" => Operation::Lower,
+            "coalesce" => Operation::Coalesce,
+            _ => Operation::Unknown,
+        },
+        Expr::Cast(cast)
+            if phase == Phase::Row
+                && matches!(cast.field.data_type(), DataType::Decimal128(..)) =>
+        {
+            Operation::Round
+        }
+        Expr::Cast(cast) if phase == Phase::PostAggregate => {
+            if let Some((op, args, wide)) = composite(&cast.expr) {
+                children = args;
+                detail.intermediate = Some(wide);
+                op
+            } else {
+                Operation::Unknown
+            }
+        }
+        Expr::BinaryExpr(binary) => match binary.op {
+            Operator::Eq
+            | Operator::NotEq
+            | Operator::Lt
+            | Operator::LtEq
+            | Operator::Gt
+            | Operator::GtEq
+            | Operator::And
+            | Operator::Or => Operation::Predicate(binary.op),
+            _ => Operation::Unknown,
+        },
+        Expr::IsNull(_) => Operation::IsNull,
+        Expr::IsNotNull(_) => Operation::IsNotNull,
+        Expr::Not(_) => Operation::Not,
+        Expr::Case(_) => Operation::Case,
+        _ => Operation::Unknown,
+    };
+    children
+}
+
+impl Walker<'_> {
+    pub(super) fn expression(
+        &mut self,
+        mut expr: &Expr,
+        input: &Input<'_>,
+        outputs: &Outputs,
+        phase: Phase,
+        path: &mut Vec<usize>,
+        final_type: Option<&DataType>,
+    ) {
+        while let Expr::Alias(alias) = expr {
+            expr = &alias.expr;
+        }
+        if matches!(expr, Expr::Column(_) | Expr::Literal(..)) {
+            return;
+        }
+        if phase == Phase::PostAggregate
+            && let Expr::Cast(cast) = expr
+            && cast.expr.try_as_col().is_some()
+        {
+            return;
+        }
+        let mut detail = Detail::new(phase, Operation::Unknown);
+        let children = classify(expr, phase, &mut detail);
+        let child_phase = if phase == Phase::Aggregate {
+            Phase::Row
+        } else {
+            phase
+        };
+        for (index, child) in children.into_iter().enumerate() {
+            path.push(index);
+            self.expression(child, input, outputs, child_phase, path, None);
+            path.pop();
+            if let Some(value) = input.value(child, &mut detail) {
+                detail.inputs.push(value);
+            }
+        }
+        detail.expression_path.clone_from(path);
+        input.resolve(expr, &mut detail);
+        detail.result = input.value(expr, &mut detail);
+        if let (Some(value), Some(data_type)) = (&mut detail.result, final_type) {
+            value.data_type = data_type.clone();
+        }
+        self.emit(detail, outputs);
+    }
+}

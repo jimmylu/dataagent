@@ -1,0 +1,323 @@
+use std::collections::BTreeSet;
+
+use datafusion::common::{DFSchema, JoinType, ScalarValue};
+use datafusion::logical_expr::{Expr, ExprSchemable, LogicalPlan};
+
+use super::{CompiledQuery, Detail, Operation, Phase, Reason, SourceColumn, ValueType};
+
+mod expression;
+
+type Outputs = BTreeSet<usize>;
+type Sources = BTreeSet<SourceColumn>;
+
+pub(super) fn collect(query: &CompiledQuery) -> Vec<Detail> {
+    let outputs: Vec<_> = (0..query.output_schema.len())
+        .map(|index| Outputs::from([index]))
+        .collect();
+    let mut walker = Walker {
+        query,
+        details: Vec::new(),
+        path: Vec::new(),
+        scans: query.tables.iter(),
+    };
+    walker.walk(&query.plan, outputs);
+    walker.details
+}
+
+struct Walker<'query> {
+    query: &'query CompiledQuery,
+    details: Vec<Detail>,
+    path: Vec<usize>,
+    scans: std::slice::Iter<'query, usize>,
+}
+
+struct Input<'plan> {
+    schema: &'plan DFSchema,
+    columns: Vec<Sources>,
+}
+
+impl Input<'_> {
+    fn resolve(&self, expr: &Expr, detail: &mut Detail) {
+        let mut sources = Sources::new();
+        for column in expr.column_refs() {
+            match self
+                .schema
+                .index_of_column(column)
+                .ok()
+                .and_then(|index| self.columns.get(index))
+            {
+                Some(origin) => sources.extend(origin),
+                None => {
+                    detail.reasons.insert(Reason::UnknownLineage);
+                }
+            }
+        }
+        detail.sources = sources.into_iter().collect();
+    }
+
+    fn value(&self, expr: &Expr, detail: &mut Detail) -> Option<ValueType> {
+        match expr.to_field(self.schema) {
+            Ok((_, field)) => Some(ValueType {
+                data_type: field.data_type().clone(),
+                nullable: field.is_nullable(),
+            }),
+            Err(_) => {
+                detail.reasons.insert(Reason::UnknownLineage);
+                None
+            }
+        }
+    }
+}
+
+fn demand(schema: &DFSchema, expr: &Expr, outputs: &Outputs, required: &mut [Outputs]) {
+    for column in expr.column_refs() {
+        if let Ok(index) = schema.index_of_column(column) {
+            required[index].extend(outputs);
+        }
+    }
+}
+
+impl Walker<'_> {
+    fn emit(&mut self, mut detail: Detail, outputs: &Outputs) {
+        detail.node_path.clone_from(&self.path);
+        detail.conditions.extend(detail.operation.conditions());
+        detail.outputs = outputs
+            .iter()
+            .map(|index| self.query.output_schema[*index].name.clone())
+            .collect();
+        self.details.push(detail);
+    }
+
+    fn child(
+        &mut self,
+        position: usize,
+        plan: &LogicalPlan,
+        outputs: Vec<Outputs>,
+    ) -> Vec<Sources> {
+        self.path.push(position);
+        let columns = self.walk(plan, outputs);
+        self.path.pop();
+        columns
+    }
+
+    fn walk(&mut self, plan: &LogicalPlan, mut outputs: Vec<Outputs>) -> Vec<Sources> {
+        let all: Outputs = (0..self.query.output_schema.len()).collect();
+        match plan {
+            LogicalPlan::TableScan(scan) => {
+                let Some(&table) = self.scans.next() else {
+                    self.emit(Detail::new(Phase::Source, Operation::Unknown), &all);
+                    return Vec::new();
+                };
+                let mut detail = Detail::new(Phase::Source, Operation::Scan(table));
+                let mut columns = Vec::new();
+                for (index, uses) in outputs.iter().enumerate() {
+                    let column = scan
+                        .projection
+                        .as_ref()
+                        .map_or(index, |projection| projection[index]);
+                    columns.push(Sources::from([(table, column)]));
+                    if !uses.is_empty() {
+                        detail.sources.push((table, column));
+                        let field = plan.schema().field(index);
+                        detail.inputs.push(ValueType {
+                            data_type: field.data_type().clone(),
+                            nullable: field.is_nullable(),
+                        });
+                    }
+                }
+                self.emit(detail, &all);
+                columns
+            }
+            LogicalPlan::SubqueryAlias(alias) => self.child(0, &alias.input, outputs),
+            LogicalPlan::Join(join) => {
+                let mut detail = Detail::new(
+                    Phase::Source,
+                    match join.join_type {
+                        JoinType::Left => Operation::LeftJoin,
+                        JoinType::Inner => Operation::InnerJoin,
+                        _ => Operation::Unknown,
+                    },
+                );
+                let mut right = outputs.split_off(join.left.schema().fields().len());
+                for (left_key, right_key) in &join.on {
+                    demand(join.left.schema(), left_key, &all, &mut outputs);
+                    demand(join.right.schema(), right_key, &all, &mut right);
+                }
+                let left = Input {
+                    schema: join.left.schema(),
+                    columns: self.child(0, &join.left, outputs),
+                };
+                let right = Input {
+                    schema: join.right.schema(),
+                    columns: self.child(1, &join.right, right),
+                };
+                let mut keys = Sources::new();
+                for (left_key, right_key) in &join.on {
+                    for (input, key) in [(&left, left_key), (&right, right_key)] {
+                        input.resolve(key, &mut detail);
+                        keys.extend(detail.sources.drain(..));
+                        if let Some(value) = input.value(key, &mut detail) {
+                            detail.inputs.push(value);
+                        }
+                    }
+                }
+                detail.sources = keys.into_iter().collect();
+                if join.filter.is_some() || join.on.len() != 1 {
+                    detail.operation = Operation::Unknown;
+                }
+                self.emit(detail, &all);
+                left.columns.into_iter().chain(right.columns).collect()
+            }
+            LogicalPlan::Filter(filter) => {
+                demand(filter.input.schema(), &filter.predicate, &all, &mut outputs);
+                let input = Input {
+                    schema: filter.input.schema(),
+                    columns: self.child(0, &filter.input, outputs),
+                };
+                self.expression(
+                    &filter.predicate,
+                    &input,
+                    &all,
+                    Phase::Row,
+                    &mut vec![0],
+                    None,
+                );
+                let mut detail = Detail::new(Phase::Row, Operation::Filter);
+                input.resolve(&filter.predicate, &mut detail);
+                detail.result = input.value(&filter.predicate, &mut detail);
+                detail.inputs.extend(detail.result.clone());
+                self.emit(detail, &all);
+                input.columns
+            }
+            LogicalPlan::Projection(project) => {
+                let phase = if matches!(project.input.as_ref(), LogicalPlan::Aggregate(_)) {
+                    Phase::PostAggregate
+                } else {
+                    Phase::Source
+                };
+                self.project(
+                    &project.input,
+                    project.expr.iter().collect(),
+                    outputs,
+                    phase,
+                    0,
+                )
+            }
+            LogicalPlan::Aggregate(aggregate) => {
+                let expressions = aggregate
+                    .group_expr
+                    .iter()
+                    .chain(&aggregate.aggr_expr)
+                    .collect();
+                self.project(
+                    &aggregate.input,
+                    expressions,
+                    outputs,
+                    Phase::Aggregate,
+                    aggregate.group_expr.len(),
+                )
+            }
+            LogicalPlan::Sort(sort) => {
+                let input = Input {
+                    schema: sort.input.schema(),
+                    columns: self.child(0, &sort.input, outputs.clone()),
+                };
+                for (position, key) in sort.expr.iter().enumerate() {
+                    let mut detail = Detail::new(
+                        Phase::Sort,
+                        Operation::Sort {
+                            ascending: key.asc,
+                            nulls_first: key.nulls_first,
+                        },
+                    );
+                    detail.expression_path.push(position);
+                    input.resolve(&key.expr, &mut detail);
+                    let used = key
+                        .expr
+                        .try_as_col()
+                        .and_then(|column| input.schema.index_of_column(column).ok());
+                    if let Some(value) = input.value(&key.expr, &mut detail) {
+                        detail.inputs.push(value);
+                    }
+                    self.emit(detail, used.map_or(&all, |index| &outputs[index]));
+                }
+                input.columns
+            }
+            LogicalPlan::Limit(limit) => {
+                let columns = self.child(0, &limit.input, outputs);
+                let operation = match limit.fetch.as_deref() {
+                    Some(Expr::Literal(ScalarValue::Int64(Some(rows)), _)) if *rows >= 0 => {
+                        Operation::Limit(*rows as usize)
+                    }
+                    _ => Operation::Unknown,
+                };
+                self.emit(Detail::new(Phase::Limit, operation), &all);
+                columns
+            }
+            _ => {
+                self.emit(Detail::new(Phase::Source, Operation::Unknown), &all);
+                Vec::new()
+            }
+        }
+    }
+
+    fn project(
+        &mut self,
+        plan: &LogicalPlan,
+        expressions: Vec<&Expr>,
+        outputs: Vec<Outputs>,
+        phase: Phase,
+        groups: usize,
+    ) -> Vec<Sources> {
+        let mut required = vec![Outputs::new(); plan.schema().fields().len()];
+        for (expr, uses) in expressions.iter().zip(&outputs) {
+            demand(plan.schema(), expr, uses, &mut required);
+        }
+        let input = Input {
+            schema: plan.schema(),
+            columns: self.child(0, plan, required),
+        };
+        if phase == Phase::Aggregate && groups == 0 {
+            self.emit(
+                Detail::new(phase, Operation::Global),
+                &outputs.iter().flatten().copied().collect(),
+            );
+        }
+        let mut columns = Vec::new();
+        for (position, (expr, uses)) in expressions.into_iter().zip(outputs).enumerate() {
+            if uses.is_empty() {
+                columns.push(Sources::new());
+                continue;
+            }
+            let group = position < groups;
+            let step = if group { Phase::Row } else { phase };
+            let mut path = vec![position];
+            let final_type = if step == Phase::Aggregate {
+                self.query
+                    .aggregate_results
+                    .get(position - groups)
+                    .and_then(Option::as_ref)
+            } else {
+                None
+            };
+            self.expression(expr, &input, &uses, step, &mut path, final_type);
+            let mut detail = Detail::new(
+                phase,
+                if group {
+                    Operation::Group
+                } else {
+                    Operation::Project
+                },
+            );
+            detail.expression_path = path;
+            input.resolve(expr, &mut detail);
+            columns.push(detail.sources.iter().copied().collect());
+            if phase != Phase::Aggregate || group {
+                detail.result = input.value(expr, &mut detail);
+                detail.inputs.extend(detail.result.clone());
+                self.emit(detail, &uses);
+            }
+        }
+        columns
+    }
+}
