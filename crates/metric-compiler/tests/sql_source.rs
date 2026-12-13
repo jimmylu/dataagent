@@ -16,6 +16,8 @@ use metric_compiler::{
 };
 use serde_json::{Value as Json, json};
 
+#[path = "sql_source/arithmetic_dimensions.rs"]
+mod arithmetic_dimensions;
 #[path = "sql_source/computed_dimensions.rs"]
 mod computed_dimensions;
 #[path = "sql_source/scalar_dimensions.rs"]

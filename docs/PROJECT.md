@@ -7,7 +7,8 @@
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
 - API 与 CLI 接收 Spark metric view 0.1 结构的 YAML 定义，物理表 schema 来自请求内 catalog。`source` 接受表名或受限 SELECT，支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义层只看来源输出列，消费查询只看公开维度和度量，仍不支持 JOIN。
 - [003 计算维度](../specs/003-computed-dimensions/spec.md) 状态为 `implemented`。H301—H308 已通过[本地验收](../specs/003-computed-dimensions/evidence.md)。两类来源的 `dimensions[].expr` 支持搜索式 CASE。消费查询可按公开维度过滤、分组和排序。
-- [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE、算术表达式和其他标量函数延后。
+- [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE 和其他标量函数延后。
+- [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。Decimal 和浮点运算延后。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

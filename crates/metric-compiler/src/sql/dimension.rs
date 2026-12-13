@@ -7,17 +7,21 @@ use datafusion::functions::{
 };
 use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, lit};
 use datafusion::sql::sqlparser::ast::{
-    CaseWhen, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments, Value,
+    BinaryOperator, CaseWhen, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
+    UnaryOperator, Value,
 };
 use datafusion::sql::sqlparser::dialect::{Dialect, PostgreSqlDialect, Precedence};
 use datafusion::sql::sqlparser::keywords::Keyword;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
 
 use super::{
-    BoundColumn, Operand, ScalarType, Scope, bind_predicate, fold, is_plain_function, operand,
-    single_ident,
+    BoundColumn, Operand, ScalarType, Scope, bind_predicate, fold, is_plain_function,
+    numeric_literal, operand, single_ident,
 };
 use crate::{CompileError, Stage};
+
+mod arithmetic;
+use arithmetic::CheckedOp;
 
 #[derive(Debug)]
 struct DimensionDialect;
@@ -107,6 +111,35 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
     Ok((builtin.call(args), data_type))
 }
 
+fn bind_integer(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+    let mut expected = Some(ScalarType::Int64);
+    Ok(bind_result(expr, scope, &mut expected)?.unwrap_or_else(|| lit(ScalarValue::Int64(None))))
+}
+
+fn bind_arithmetic(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+    match expr {
+        AstExpr::BinaryOp { left, op, right } => {
+            let operation = match op {
+                BinaryOperator::Plus => CheckedOp::Add,
+                BinaryOperator::Minus => CheckedOp::Sub,
+                BinaryOperator::Multiply => CheckedOp::Mul,
+                BinaryOperator::Divide => CheckedOp::Div,
+                BinaryOperator::Modulo => CheckedOp::Rem,
+                _ => return Err(scope.unsupported(expr)),
+            };
+            Ok(operation.call(bind_integer(left, scope)?, bind_integer(right, scope)?))
+        }
+        AstExpr::UnaryOp { op, expr: value } => match op {
+            UnaryOperator::Plus => bind_integer(value, scope),
+            UnaryOperator::Minus => {
+                Ok(CheckedOp::Sub.call(lit(0_i64), bind_integer(value, scope)?))
+            }
+            _ => Err(scope.unsupported(expr)),
+        },
+        _ => Err(scope.unsupported(expr)),
+    }
+}
+
 fn bind_result(
     expr: &AstExpr,
     scope: &Scope<'_>,
@@ -116,6 +149,10 @@ fn bind_result(
         return Ok(None);
     }
     let (value, data_type) = match expr {
+        AstExpr::Nested(inner) => return bind_result(inner, scope, result_type),
+        AstExpr::BinaryOp { .. } | AstExpr::UnaryOp { .. } if numeric_literal(expr).is_none() => {
+            (bind_arithmetic(expr, scope)?, ScalarType::Int64)
+        }
         AstExpr::Function(_) => bind_function(expr, scope)?,
         _ => match operand(scope, expr)? {
             Operand::Column(column, data_type) => (column, data_type),
@@ -142,6 +179,10 @@ pub(crate) fn bind_dimension(
         return scope.column(expr).cloned();
     }
     let (expr, data_type) = match expr {
+        AstExpr::Nested(inner) => return bind_dimension(inner, scope, schema),
+        AstExpr::BinaryOp { .. } | AstExpr::UnaryOp { .. } if numeric_literal(expr).is_none() => {
+            (bind_arithmetic(expr, scope)?, ScalarType::Int64)
+        }
         AstExpr::Function(_) => bind_function(expr, scope)?,
         AstExpr::Case {
             operand: None,

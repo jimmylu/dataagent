@@ -237,6 +237,43 @@ async fn api_and_cli_share_scalar_dimension_contract() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_arithmetic_dimension_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let fixture =
+        || CompileRequest::from_json(include_bytes!("fixtures/arithmetic_dimension.json"));
+    let response = compile_sql_source(&app, &fixture()?, 200).await?;
+    assert_eq!(response["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(response["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(
+        response["output_schema"],
+        json!([
+            {"name":"bucket","type":"int64","nullable":false},
+            {"name":"revenue","type":"int64","nullable":true},
+            {"name":"orders","type":"int64","nullable":false}
+        ])
+    );
+    let plan = response["logical_plan"]["text"]
+        .as_str()
+        .ok_or("缺少逻辑计划文本")?;
+    assert!(plan.contains("checked_div("), "{plan}");
+    for (column, code) in [("area", "TYPE_ERROR"), ("amount", "UNKNOWN_FIELD")] {
+        let mut input = fixture()?;
+        input.metric_view.definition = input
+            .metric_view
+            .definition
+            .replace("net /", &format!("{column} /"));
+        let result = compile_sql_source(&app, &input, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "definition");
+        assert_eq!(
+            result["error"]["path"],
+            "/metric_view/definition/dimensions/0/expr"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let (api, cli) = compile_both(&app, GROUPED, 200).await?;

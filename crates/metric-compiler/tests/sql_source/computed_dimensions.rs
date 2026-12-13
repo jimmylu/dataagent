@@ -156,7 +156,7 @@ fn enforces_dimension_scope_and_syntax() -> TestResult {
         "CASE WHEN TRUE THEN 1 END",
         "CASE WHEN net = net THEN 1 END",
         "CASE WHEN net > 0 THEN s.amount END",
-        "CASE WHEN net > 0 THEN net + 1 END",
+        "CASE WHEN net > 0 THEN net ^ 2 END",
         "CASE WHEN net > 0 THEN CAST(net AS TEXT) END",
         "CASE WHEN net > 0 THEN reverse(area) END",
         "CASE WHEN net > 0 THEN SUM(net) END",
