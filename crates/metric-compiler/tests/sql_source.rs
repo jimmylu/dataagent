@@ -9,7 +9,7 @@ use datafusion::common::{JoinType, ScalarValue};
 use datafusion::datasource::{MemTable, source_as_provider};
 use datafusion::logical_expr::LogicalPlan;
 use datafusion::prelude::SessionContext;
-use metric_compiler::contract::{CompileRequest, SEMANTIC_PROFILE};
+use metric_compiler::contract::{Column, CompileRequest, SEMANTIC_PROFILE};
 use metric_compiler::{
     CompileError, CompiledQuery, ErrorCode, SchemaOnlySource, Stage, compile, compile_with_source,
     compile_with_sources,
@@ -213,32 +213,238 @@ fn source_names_are_bound_before_definition_fields() -> TestResult {
     Ok(())
 }
 
+fn source_error(source: &str, code: ErrorCode) -> TestResult {
+    let request = global_request(&serde_json::to_string(source)?, "amount", "amount >= 0")?;
+    let error = compile(&request)
+        .err()
+        .ok_or_else(|| format!("未拒绝来源 {source}"))?;
+    assert_eq!(
+        (error.code, error.stage, error.path.as_str()),
+        (code, Stage::Definition, SOURCE_PATH),
+        "{source}"
+    );
+    Ok(())
+}
+
 #[test]
-fn single_table_source_rejects_unsupported_clauses() -> TestResult {
+fn rejects_invalid_and_unsupported_source_syntax() -> TestResult {
+    source_error("   ", ErrorCode::InvalidDefinition)?;
     for source in [
+        "SELECT amount FROM sales WHERE",
+        "SELECT amount FROM sales JOIN customers ON",
+        "SELECT amount FROM sales; SELECT (",
+        "SELECT amount FROM sales END garbage",
+    ] {
+        source_error(source, ErrorCode::SqlParseError)?;
+    }
+    for source in [
+        "(SELECT amount FROM sales)",
         "SELECT * FROM sales",
+        "SELECT sales.* FROM sales",
         "SELECT amount + 1 AS amount FROM sales",
+        "SELECT amount, SUM(amount) AS unused FROM sales",
+        "SELECT MEASURE(amount) AS amount FROM sales",
         "SELECT DISTINCT amount FROM sales",
+        "SELECT amount",
+        "SELECT amount FROM sales, customers",
+        "SELECT s.amount FROM sales s JOIN sales t ON s.amount = t.amount",
+        "SELECT amount FROM sales JOIN customers USING (customer_id)",
+        "SELECT amount FROM sales NATURAL JOIN customers",
+        "SELECT amount FROM sales CROSS JOIN customers",
+        "SELECT amount FROM sales FULL JOIN customers ON sales.customer_id = customers.customer_id",
+        "SELECT amount FROM sales s JOIN customers c ON s.customer_id = c.customer_id JOIN customers d ON d.customer_id = c.customer_id",
+        "SELECT amount FROM sales s JOIN customers c ON s.customer_id = c.customer_id AND s.posted = TRUE",
+        "SELECT amount FROM sales s JOIN customers c ON s.customer_id = 1",
+        "SELECT amount FROM sales s JOIN (SELECT customer_id FROM customers) c ON s.customer_id = c.customer_id",
+        "SELECT amount FROM sales s JOIN customers() c ON s.customer_id = c.customer_id",
+        "SELECT amount FROM sales WHERE amount IN (SELECT amount FROM sales)",
+        "SELECT amount, (SELECT amount FROM sales) AS unused FROM sales",
+        "WITH recent AS (SELECT amount FROM sales) SELECT amount FROM recent",
+        "SELECT amount FROM sales UNION ALL SELECT amount FROM sales",
+        "SELECT amount FROM sales INTERSECT SELECT amount FROM sales",
+        "SELECT amount FROM sales EXCEPT SELECT amount FROM sales",
+        "SELECT amount, ROW_NUMBER() OVER () AS unused FROM sales",
+        "SELECT amount FROM sales WINDOW win AS ()",
         "SELECT amount FROM sales GROUP BY amount",
+        "SELECT amount FROM sales HAVING COUNT(*) > 0",
         "SELECT amount FROM sales ORDER BY amount",
         "SELECT amount FROM sales LIMIT 1",
+        "SELECT amount FROM sales OFFSET 1",
+        "SELECT amount FROM sales FETCH FIRST 1 ROW ONLY",
+        "SELECT amount FROM sales FOR UPDATE",
+        "SELECT amount INTO archive FROM sales",
+        "CREATE TABLE archive (amount BIGINT)",
+        "DELETE FROM sales",
+        "UPDATE sales SET amount = 0",
+        "INSERT INTO sales (amount) VALUES (1)",
         "SELECT amount FROM sales; SELECT amount FROM sales",
         "SELECT amount FROM sales()",
         "SELECT amount FROM 'sales'",
         "SELECT amount FROM sales AS s(amount)",
+        "SELECT amount FROM sales TABLESAMPLE SYSTEM (10)",
         "SELECT amount FROM (SELECT amount FROM sales) s",
     ] {
-        let request = global_request(source, "amount", "amount >= 0")?;
-        let error = compile(&request).err().ok_or("超出范围的来源未被拒绝")?;
-        assert_eq!(
-            (error.code, error.stage, error.path.as_str()),
-            (
-                ErrorCode::UnsupportedSyntax,
-                Stage::Definition,
-                "/metric_view/definition/source"
-            ),
-            "{source}"
+        source_error(source, ErrorCode::UnsupportedSyntax)?;
+    }
+    source_error("SELECT amount, missing FROM sales", ErrorCode::UnknownField)?;
+    let mut request = join_request(SQL_SOURCE)?;
+    request.query = "SELECT MEASURE(revenue) AS total FROM sales_metrics END garbage".into();
+    assert_failure(
+        compile(&request),
+        ErrorCode::SqlParseError,
+        Stage::QueryParse,
+        "/query",
+    );
+    request.query = "SELECT MEASURE(revenue) AS total FROM sales_metrics JOIN sales ON true".into();
+    assert_failure(
+        compile(&request),
+        ErrorCode::UnsupportedSyntax,
+        Stage::QueryBind,
+        "/query",
+    );
+    Ok(())
+}
+
+#[test]
+fn source_rejects_syntax_lost_during_parsing() -> TestResult {
+    for source in [
+        "SELECT amount FROM sales LIMIT ALL",
+        "SELECT amount FROM sales LiMiT /* ignored */ aLl;",
+        ";SELECT amount FROM sales",
+        "SELECT amount FROM sales;;",
+        "SELECT s.'amount' FROM sales s",
+        "SELECT s.amount FROM sales s WHERE s.'posted' = TRUE",
+        "SELECT s.amount FROM sales s JOIN customers c ON s.customer_id = c.'customer_id'",
+    ] {
+        source_error(source, ErrorCode::UnsupportedSyntax)?;
+    }
+    for source in [
+        "SELECT amount FROM sales /* ; LIMIT ALL */; -- ;",
+        "SELECT amount, posted AS \"limit\" FROM sales;",
+        "SELECT s.amount FROM sales s JOIN customers c ON s.customer_id = c.customer_id WHERE c.region = 'LIMIT ALL;'",
+    ] {
+        compile(&global_request(source, "amount", "amount >= 0")?)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn validates_source_shape_before_catalog_and_field_binding() -> TestResult {
+    for source in [
+        "SELECT amount FROM missing WHERE amount IN (1, 2)",
+        "SELECT amount FROM missing WHERE posted",
+        "SELECT amount FROM missing WHERE amount = customer_id",
+        "SELECT amount FROM missing WHERE amount + 1 > 0",
+        "SELECT amount FROM missing WHERE sales.extra.amount IS NULL",
+        "SELECT amount FROM sales WHERE missing = 1 AND EXISTS (SELECT 1)",
+        "SELECT amount FROM missing s JOIN customers c ON s.customer_id = s.amount",
+    ] {
+        source_error(source, ErrorCode::UnsupportedSyntax)?;
+    }
+    source_error(
+        "SELECT amount FROM missing WHERE NOT (posted = TRUE OR amount IS NULL)",
+        ErrorCode::UnknownRelation,
+    )?;
+    Ok(())
+}
+
+fn fill_columns(request: &mut CompileRequest, table: usize, count: usize) {
+    let columns = &mut request.catalog.tables[table].columns;
+    columns.extend((columns.len()..count).map(|index| Column {
+        name: format!("extra_{index}"),
+        data_type: "int64".into(),
+        nullable: true,
+    }));
+}
+
+#[test]
+fn enforces_source_and_projection_budgets() -> TestResult {
+    let limit = |request: &CompileRequest, path: &str| {
+        assert_failure(
+            compile(request),
+            ErrorCode::ResourceLimit,
+            Stage::Request,
+            path,
         );
+    };
+    let prefix = format!("{SQL_SOURCE} /*汉字");
+    let padding = "x".repeat(16 * 1024 - prefix.len() - 2);
+    let exact = format!("{prefix}{padding}*/");
+    assert_eq!(exact.len(), 16 * 1024);
+    compile(&join_request(&exact)?)?;
+    limit(&join_request(&format!("{exact};"))?, SOURCE_PATH);
+
+    let nested = |count| {
+        format!(
+            "SELECT amount AS net FROM sales WHERE {}amount >= 0{}",
+            "(".repeat(count),
+            ")".repeat(count)
+        )
+    };
+    let chain = |count| format!("{SQL_SOURCE}{}", " AND amount >= 0".repeat(count));
+    let negated = |count, value: &str| {
+        format!(
+            "SELECT amount AS net FROM sales WHERE {}amount = {value}",
+            "NOT ".repeat(count)
+        )
+    };
+    let mixed = |prefix: &str, count| {
+        format!(
+            "SELECT amount AS net FROM sales WHERE {}amount = 1{}",
+            prefix.repeat(count),
+            ")".repeat(count)
+        )
+    };
+    for source in [
+        nested(62),
+        chain(62),
+        negated(62, "1"),
+        negated(61, "-1"),
+        mixed("NOT (", 31),
+        mixed("amount IS NOT NULL AND (", 31),
+    ] {
+        compile(&join_request(&source)?)?.response();
+    }
+    for source in [
+        nested(63),
+        chain(63),
+        negated(63, "1"),
+        negated(62, "-1"),
+        negated(63, "-1"),
+        mixed("NOT (", 32),
+        mixed("NOT amount = 1 AND (", 32),
+        nested(4096),
+        chain(900),
+        negated(4000, "1"),
+    ] {
+        assert!(source.len() < 16 * 1024);
+        limit(&join_request(&source)?, SOURCE_PATH);
+    }
+
+    let projection = |count| {
+        let extra = (1..count)
+            .map(|index| format!(", amount AS value_{index}"))
+            .collect::<String>();
+        format!("SELECT amount AS net{extra} FROM sales")
+    };
+    compile(&join_request(&projection(128))?)?;
+    limit(&join_request(&projection(129))?, SOURCE_PATH);
+    limit(
+        &join_request(&projection(129).replace("sales", "missing"))?,
+        SOURCE_PATH,
+    );
+    let mut single = join_request(SQL_SOURCE)?;
+    fill_columns(&mut single, 1, 128);
+    compile(&single)?;
+    fill_columns(&mut single, 1, 129);
+    limit(&single, "/catalog/tables/1/columns");
+    for index in [0, 1] {
+        let mut request = grouped_request("LEFT JOIN")?;
+        fill_columns(&mut request, 0, 128);
+        fill_columns(&mut request, 1, 128);
+        compile(&request)?;
+        fill_columns(&mut request, index, 129);
+        limit(&request, &format!("/catalog/tables/{index}/columns"));
     }
     Ok(())
 }

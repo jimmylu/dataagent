@@ -35,13 +35,11 @@ test_name = "validates_referenced_tables_providers_and_join_key_types"
 id = "H207"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "rejects_invalid_and_unsupported_source_syntax"
-pending = true
 
 [[acceptance]]
 id = "H208"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "enforces_source_and_projection_budgets"
-pending = true
 
 [[acceptance]]
 id = "H209"

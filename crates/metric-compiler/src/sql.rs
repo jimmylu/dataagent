@@ -9,12 +9,13 @@ use datafusion::logical_expr::{
     Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
 };
 use datafusion::sql::sqlparser::ast::{
-    Expr as AstExpr, Ident, ObjectName, ObjectNamePart, Query, Select, SelectFlavor, Statement,
-    TableFactor, UnaryOperator, Value, Visit, Visitor, visit_expressions,
+    BinaryOperator, Expr as AstExpr, Ident, ObjectName, ObjectNamePart, Query, Select,
+    SelectFlavor, Statement, TableFactor, UnaryOperator, Value, Visit, Visitor, visit_expressions,
 };
 use datafusion::sql::sqlparser::dialect::PostgreSqlDialect;
+use datafusion::sql::sqlparser::keywords::Keyword;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
-use datafusion::sql::sqlparser::tokenizer::Token;
+use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::{CompileError, ErrorCode, Stage};
 
@@ -96,9 +97,25 @@ pub(crate) fn parse_statements(
         .with_recursion_limit(STATEMENT_RECURSION_LIMIT)
         .try_with_sql(sql)
         .map_err(|error| parse_error(stage, path, error))?;
+    checked_statements(&mut parser, stage, path)
+}
+
+fn checked_statements(
+    parser: &mut Parser<'_>,
+    stage: Stage,
+    path: &str,
+) -> Result<Vec<Statement>, CompileError> {
     let statements = parser
         .parse_statements()
         .map_err(|error| parse_error(stage, path, error))?;
+    if parser.peek_token_ref().token != Token::EOF {
+        return Err(CompileError::new(
+            ErrorCode::SqlParseError,
+            stage,
+            path,
+            "SQL语句之后存在多余内容",
+        ));
+    }
     for statement in &statements {
         check_depth(statement, path)?;
     }
@@ -146,10 +163,22 @@ pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileErro
             "source不能为空",
         ));
     }
-    if let Some(parts) = multipart_identifier(text) {
+    let mut parser = Parser::new(&PostgreSqlDialect {})
+        .with_recursion_limit(STATEMENT_RECURSION_LIMIT)
+        .try_with_sql(text)
+        .map_err(|error| parse_error(Stage::Definition, path, error))?;
+    if let Ok(name) = parser.parse_object_name(false)
+        && parser.peek_token_ref().token == Token::EOF
+        && let Some(parts) = table_parts(&name)
+    {
         return Ok(Source::Table(parts));
     }
-    let mut statements = parse_statements(text, Stage::Definition, path)?;
+    let tokens = parser.into_tokens();
+    check_source_nesting(&tokens, path)?;
+    let mut parser = Parser::new(&PostgreSqlDialect {})
+        .with_recursion_limit(STATEMENT_RECURSION_LIMIT + 1)
+        .with_tokens_with_locations(tokens);
+    let mut statements = checked_statements(&mut parser, Stage::Definition, path)?;
     if statements.is_empty() {
         return Err(CompileError::new(
             ErrorCode::SqlParseError,
@@ -161,6 +190,7 @@ pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileErro
     if statements.len() == 1
         && let Some(Statement::Query(query)) = statements.pop()
     {
+        check_source_tokens(parser, path)?;
         return Ok(Source::Query(query));
     }
     Err(CompileError::new(
@@ -171,17 +201,64 @@ pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileErro
     ))
 }
 
-/// 整段文本恰好是以点分隔的标识符时返回各段，否则返回None。
-fn multipart_identifier(text: &str) -> Option<Vec<String>> {
-    let mut parser = Parser::new(&PostgreSqlDialect {})
-        .with_recursion_limit(MAX_AST_DEPTH)
-        .try_with_sql(text)
-        .ok()?;
-    let name = parser.parse_object_name(false).ok()?;
-    if parser.peek_token().token != Token::EOF {
-        return None;
+fn check_source_nesting(tokens: &[TokenWithSpan], path: &str) -> Result<(), CompileError> {
+    let mut groups = Vec::new();
+    let mut depth = 0;
+    for item in tokens {
+        match &item.token {
+            Token::Whitespace(_)
+            | Token::Period
+            | Token::Eq
+            | Token::Neq
+            | Token::Lt
+            | Token::LtEq
+            | Token::Gt
+            | Token::GtEq => continue,
+            Token::LParen => {
+                depth += 1;
+                groups.push(depth);
+            }
+            Token::RParen => {
+                groups.pop();
+                depth = groups.last().copied().unwrap_or(0);
+            }
+            Token::Plus | Token::Minus => depth += 1,
+            Token::Word(word) if word.keyword == Keyword::NOT => depth += 1,
+            Token::Word(word) if matches!(word.keyword, Keyword::AND | Keyword::OR) => {
+                depth = groups.last().copied().unwrap_or(0) + 1;
+            }
+            Token::Word(word) if !matches!(word.keyword, Keyword::WHERE | Keyword::ON) => continue,
+            _ => depth = groups.last().copied().unwrap_or(0),
+        }
+        if depth >= MAX_AST_DEPTH {
+            return Err(depth_error(path));
+        }
     }
-    table_parts(&name)
+    Ok(())
+}
+
+fn check_source_tokens(parser: Parser<'_>, path: &str) -> Result<(), CompileError> {
+    let mut after_limit = false;
+    let mut ended = false;
+    for token in parser.into_tokens() {
+        if matches!(token.token, Token::Whitespace(_)) {
+            continue;
+        }
+        if ended
+            || after_limit
+                && matches!(&token.token, Token::Word(word) if word.keyword == Keyword::ALL)
+        {
+            return Err(CompileError::new(
+                ErrorCode::UnsupportedSyntax,
+                Stage::Definition,
+                path,
+                "SQL来源不支持LIMIT ALL或额外的语句分隔符",
+            ));
+        }
+        ended = token.token == Token::SemiColon;
+        after_limit = matches!(token.token, Token::Word(word) if word.keyword == Keyword::LIMIT);
+    }
+    Ok(())
 }
 
 pub(crate) fn table_parts(name: &ObjectName) -> Option<Vec<String>> {
@@ -273,14 +350,18 @@ fn check_size(sql: &str, path: &str) -> Result<(), CompileError> {
     Ok(())
 }
 
+fn depth_error(path: &str) -> CompileError {
+    CompileError::new(
+        ErrorCode::ResourceLimit,
+        Stage::Request,
+        path,
+        format!("AST深度超过上限{MAX_AST_DEPTH}"),
+    )
+}
+
 fn parse_error(stage: Stage, path: &str, error: ParserError) -> CompileError {
     if matches!(error, ParserError::RecursionLimitExceeded) {
-        return CompileError::new(
-            ErrorCode::ResourceLimit,
-            Stage::Request,
-            path,
-            format!("AST深度超过上限{MAX_AST_DEPTH}"),
-        );
+        return depth_error(path);
     }
     CompileError::new(ErrorCode::SqlParseError, stage, path, error.to_string())
 }
@@ -307,12 +388,7 @@ fn check_depth<V: Visit>(node: &V, path: &str) -> Result<(), CompileError> {
         }
     }
     if node.visit(&mut Depth { current: 0 }).is_break() {
-        return Err(CompileError::new(
-            ErrorCode::ResourceLimit,
-            Stage::Request,
-            path,
-            format!("AST深度超过上限{MAX_AST_DEPTH}"),
-        ));
+        return Err(depth_error(path));
     }
     Ok(())
 }
@@ -490,6 +566,53 @@ fn literal(expr: &AstExpr) -> Option<Result<Literal, ()>> {
     }
 }
 
+pub(crate) fn source_reference(expr: &AstExpr) -> Option<(Option<&Ident>, &Ident)> {
+    let valid = |ident: &Ident| matches!(ident.quote_style, None | Some('"'));
+    match expr {
+        AstExpr::Identifier(column) if valid(column) => Some((None, column)),
+        AstExpr::CompoundIdentifier(parts) => match parts.as_slice() {
+            [qualifier, column] if valid(qualifier) && valid(column) => {
+                Some((Some(qualifier), column))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn comparison_operator(op: &BinaryOperator) -> Option<Operator> {
+    match op {
+        BinaryOperator::Eq => Some(Operator::Eq),
+        BinaryOperator::NotEq => Some(Operator::NotEq),
+        BinaryOperator::Lt => Some(Operator::Lt),
+        BinaryOperator::LtEq => Some(Operator::LtEq),
+        BinaryOperator::Gt => Some(Operator::Gt),
+        BinaryOperator::GtEq => Some(Operator::GtEq),
+        _ => None,
+    }
+}
+
+pub(crate) fn supported_source_predicate(expr: &AstExpr) -> bool {
+    match expr {
+        AstExpr::Nested(inner)
+        | AstExpr::UnaryOp {
+            op: UnaryOperator::Not,
+            expr: inner,
+        } => supported_source_predicate(inner),
+        AstExpr::BinaryOp {
+            left,
+            op: BinaryOperator::And | BinaryOperator::Or,
+            right,
+        } => supported_source_predicate(left) && supported_source_predicate(right),
+        AstExpr::BinaryOp { left, op, right } if comparison_operator(op).is_some() => {
+            source_reference(left).is_some() && literal(right).is_some()
+                || literal(left).is_some() && source_reference(right).is_some()
+        }
+        AstExpr::IsNull(inner) | AstExpr::IsNotNull(inner) => source_reference(inner).is_some(),
+        _ => false,
+    }
+}
+
 fn operand(scope: &Scope<'_>, expr: &AstExpr) -> Result<Operand, CompileError> {
     match expr {
         AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) => {
@@ -560,31 +683,20 @@ pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, 
             expr,
         } => Ok(not(bind_predicate(expr, scope)?)),
         AstExpr::BinaryOp { left, op, right } => match op {
-            datafusion::sql::sqlparser::ast::BinaryOperator::And => Ok(and(
+            BinaryOperator::And => Ok(and(
                 bind_predicate(left, scope)?,
                 bind_predicate(right, scope)?,
             )),
-            datafusion::sql::sqlparser::ast::BinaryOperator::Or => Ok(or(
+            BinaryOperator::Or => Ok(or(
                 bind_predicate(left, scope)?,
                 bind_predicate(right, scope)?,
             )),
-            datafusion::sql::sqlparser::ast::BinaryOperator::Eq
-            | datafusion::sql::sqlparser::ast::BinaryOperator::NotEq
-            | datafusion::sql::sqlparser::ast::BinaryOperator::Lt
-            | datafusion::sql::sqlparser::ast::BinaryOperator::LtEq
-            | datafusion::sql::sqlparser::ast::BinaryOperator::Gt
-            | datafusion::sql::sqlparser::ast::BinaryOperator::GtEq => {
-                let operator = match op {
-                    datafusion::sql::sqlparser::ast::BinaryOperator::Eq => Operator::Eq,
-                    datafusion::sql::sqlparser::ast::BinaryOperator::NotEq => Operator::NotEq,
-                    datafusion::sql::sqlparser::ast::BinaryOperator::Lt => Operator::Lt,
-                    datafusion::sql::sqlparser::ast::BinaryOperator::LtEq => Operator::LtEq,
-                    datafusion::sql::sqlparser::ast::BinaryOperator::Gt => Operator::Gt,
-                    _ => Operator::GtEq,
-                };
-                comparison(scope, left, operator, right)
-            }
-            _ => Err(scope.unsupported(expr)),
+            _ => comparison(
+                scope,
+                left,
+                comparison_operator(op).ok_or_else(|| scope.unsupported(expr))?,
+                right,
+            ),
         },
         AstExpr::IsNull(inner) => Ok(is_null(scope.column(inner)?.expr.clone())),
         AstExpr::IsNotNull(inner) => Ok(is_not_null(scope.column(inner)?.expr.clone())),

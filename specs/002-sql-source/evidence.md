@@ -1,5 +1,25 @@
 # 002 验证证据
 
+## 提交前复核（2026-12-13，T5）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、52个Rust测试（含sql_source 15个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T5记录的52个测试一致。
+- 本批002 T5改动已本地提交，未推送远端。
+- 限制不变：002仍为draft，仅H210（跨入口）待验收；未运行远端CI、Spark差分与后端原生执行。
+
+## T5 语法与预算（2026-12-13，UTC）
+
+基线 `f6d3912`。本机 Rust 1.98.1、DataFusion 55.2.0、Arrow 59.3.2、sqlparser 0.62.0，沿用锁定依赖和 PG 方言。验收用例见 [sql_source.rs](../../crates/metric-compiler/tests/sql_source.rs)。
+
+- **失败先行**。`cargo test --locked --offline -p metric-compiler --test sql_source -- --skip rejects_invalid_and_unsupported_source_syntax --skip enforces_source_and_projection_budgets` 退出 101，11 项通过，2 项过滤，2 项新增回归失败。`cargo test --locked --offline -p metric-compiler --test sql_source` 退出 101，12 项通过，3 项失败。原实现接受了 `END garbage` 与 `LIMIT ALL`，对缺表且 WHERE 使用 `IN` 的来源先报 `UNKNOWN_RELATION`。见 `.artifacts/002-t5-baseline.log`、`.artifacts/002-t5-red.log`。
+- **H207**。完整输入解析失败报 `SQL_PARSE_ERROR`，消费查询的未消费尾部定位到 `query_parse` 和 `/query`。来源白名单拒绝报 `UNSUPPORTED_SYNTAX`，覆盖不支持的投影、JOIN、ON、子查询、CTE、集合操作、排序分页、DDL、DML 和多语句等。额外分号、带注释的 `LIMIT ALL` 和单引号复合列引用均被拒绝。注释、字符串和双引号标识符中的文本不触发误判。来源 WHERE 形状和同侧 ON 在查表前检查，未使用的未知投影仍报 `UNKNOWN_FIELD`。来源错误均核对 `definition` 和 `/metric_view/definition/source`。
+- **深度回归**。首轮修复后两个编译器测试文件共 27 项通过，见 `.artifacts/002-t5-first.log`。用 `python3.14` 驱动旧版 `target/debug/metric compile --request -` 另测深层谓词，发现 63 个 `NOT` 加比较被误报为解析失败，63 组 `NOT (` 嵌套在 2 秒内未返回。补充测试后 `cargo test --locked --offline -p metric-compiler --test sql_source enforces_source_and_projection_budgets` 退出 101，复现 `SQL_PARSE_ERROR`，见 `.artifacts/002-t5-depth-red.log`。在解析前按词法单元检查嵌套，保留解析器递归限制并给边界多留一层，由 AST 校验实际深度。
+- **H208**。16 KiB 来源含 UTF-8 汉字，增加 1 字节即拒绝。括号、左结合 AND、NOT 和混合嵌套均验证压线与超限，深度按叶节点为 1 计算。4096 层括号、900 个 AND 和 4000 个 NOT 均返回 `RESOURCE_LIMIT/request`。128 项投影成功，129 项在查表前拒绝。单表 128 列、双表各 128 列且只投影两列均成功。任一表增至 129 列时错误定位到实际 `/catalog/tables/{索引}/columns`，其余预算错误定位到来源。
+- `cargo test --locked --offline -p metric-compiler --test sql_source --test semantic_compile --no-fail-fast` 复跑退出 0，15 项 SQL 来源测试与 12 项语义编译测试全部通过，见 `.artifacts/002-t5-compiler.log`。
+- **带符号字面量**。首轮 `python3 scripts/check.py` 退出 0，21 个 CLI 样例通过，见 `.artifacts/002-t5-check.log`、`.artifacts/002-t5-cli.log`。追加 `NOT` 链与 `amount = -1` 的对照后，63 个 `NOT` 时 CLI 误报 `SQL_PARSE_ERROR`。`cargo test --locked --offline --workspace --all-features --test sql_source enforces_source_and_projection_budgets` 退出 101，修复前缀深度在列引用和比较符处丢失的问题后，同一命令退出 0。61 个 `NOT` 加负数比较通过，62、63 个均按资源超限拒绝。见 `.artifacts/002-t5-signed-red.log`、`.artifacts/002-t5-signed.log`。
+- **最终门禁**。复跑 `python3 scripts/check.py` 退出 0，6 个 Python 测试、3 个切片的规格检查、fmt、Clippy（`-D warnings`）、52 个 Rust 测试和 rustdoc 全部通过，见 `.artifacts/002-t5-check-final.log`。
+- **CLI 复测**。用 `python3.14` 从 [spec.md](spec.md) 提取请求，替换来源、定义和消费查询，逐条运行 `target/debug/metric compile --request -`。33 个样例全部通过，包括正负号、`IS NOT NULL`、1100 个 AND、1000 组 `NOT (` 嵌套和尺寸、投影边界。成功退出 0，stderr 为空，能力标识与 SQL 来源合同一致。失败退出 2，stdout 为空，stderr 中 `code/stage/path` 均符合预期。见 `.artifacts/002-t5-cli-final.log`。
+- 002 保持 `draft`，仅 H210 待验收。本轮未运行 H210 的双表 Router、真实 HTTP 和 CLI 文件输入对照，未运行远端 CI、Spark 差分、后端原生执行、目标 SQL 改写、本地补偿和数据损失验证。
+
 ## 提交前复核（2026-12-13，T4）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、49个Rust测试（含sql_source 12个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T4记录的49个测试一致。本批未改动`crates/metric-compiler/src`。

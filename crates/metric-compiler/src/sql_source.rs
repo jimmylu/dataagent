@@ -98,9 +98,7 @@ struct JoinSpec<'a> {
 }
 
 fn join_key(expr: &AstExpr) -> Result<(String, String), CompileError> {
-    if let AstExpr::CompoundIdentifier(parts) = expr
-        && let [qualifier, column] = parts.as_slice()
-    {
+    if let Some((Some(qualifier), column)) = sql::source_reference(expr) {
         return Ok((fold(qualifier), fold(column)));
     }
     Err(unsupported("ON的两端必须是带限定名的列"))
@@ -124,11 +122,16 @@ impl<'a> JoinSpec<'a> {
         else {
             return Err(unsupported("JOIN只支持单个等值ON条件"));
         };
+        let first = join_key(left)?;
+        let second = join_key(right)?;
+        if first.0 == second.0 {
+            return Err(unsupported("ON的两端必须来自不同的表"));
+        }
         Ok(Self {
             right: TableRef::parse(&join.relation)?,
             kind,
-            first: join_key(left)?,
-            second: join_key(right)?,
+            first,
+            second,
         })
     }
 
@@ -169,10 +172,7 @@ impl<'a> JoinSpec<'a> {
             Ok((table.index, column.data_type))
         };
         let (first_table, first_type) = resolve(&self.first)?;
-        let (second_table, second_type) = resolve(&self.second)?;
-        if first_table == second_table {
-            return Err(unsupported("ON的两端必须来自不同的表"));
-        }
+        let (_, second_type) = resolve(&self.second)?;
         if first_type != second_type {
             return Err(CompileError::new(
                 ErrorCode::TypeError,
@@ -212,11 +212,8 @@ fn projection(item: &SelectItem) -> Result<Projection<'_>, CompileError> {
         SelectItem::ExprWithAlias { expr, alias } => (expr, Some(alias)),
         _ => return Err(unsupported("SQL来源只支持显式列投影")),
     };
-    let column = match expr {
-        AstExpr::Identifier(column) => column,
-        AstExpr::CompoundIdentifier(parts) if parts.len() == 2 => &parts[1],
-        _ => return Err(unsupported("SQL来源只能投影输入列")),
-    };
+    let (_, column) =
+        sql::source_reference(expr).ok_or_else(|| unsupported("SQL来源只能投影输入列"))?;
     Ok(Projection {
         expr,
         column,
@@ -257,6 +254,13 @@ pub(crate) fn bind(
         .collect::<Result<Vec<_>, _>>()?;
     if items.is_empty() {
         return Err(unsupported("SQL来源至少需要一个投影列"));
+    }
+    if select
+        .selection
+        .as_ref()
+        .is_some_and(|expr| !sql::supported_source_predicate(expr))
+    {
+        return Err(unsupported("SQL来源的WHERE谓词超出支持范围"));
     }
     if items.len() > MAX_COLUMNS {
         return Err(CompileError::new(
