@@ -1,10 +1,11 @@
 //! SQL解析、标识符折叠和谓词子集绑定。
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
 use datafusion::arrow::datatypes::DataType;
-use datafusion::common::Column as DfColumn;
+use datafusion::common::{Column as DfColumn, ScalarValue};
 use datafusion::logical_expr::{
     Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
 };
@@ -35,15 +36,28 @@ pub(crate) enum ScalarType {
     Utf8,
     Int64,
     Boolean,
+    Decimal(u8, i8),
 }
 
 impl ScalarType {
+    fn decimal(precision: u8, scale: i8) -> Option<Self> {
+        ((1..=38).contains(&precision) && (0..=precision as i8).contains(&scale))
+            .then_some(Self::Decimal(precision, scale))
+    }
+
     pub(crate) fn from_tag(tag: &str) -> Option<Self> {
         match tag {
             "utf8" => Some(Self::Utf8),
             "int64" => Some(Self::Int64),
             "boolean" => Some(Self::Boolean),
-            _ => None,
+            _ => {
+                let (precision, scale) = tag
+                    .strip_prefix("decimal(")?
+                    .strip_suffix(')')?
+                    .split_once(',')?;
+                let decimal = Self::decimal(precision.parse().ok()?, scale.parse().ok()?)?;
+                (decimal.tag() == tag).then_some(decimal)
+            }
         }
     }
 
@@ -52,15 +66,17 @@ impl ScalarType {
             DataType::Utf8 => Some(Self::Utf8),
             DataType::Int64 => Some(Self::Int64),
             DataType::Boolean => Some(Self::Boolean),
+            DataType::Decimal128(precision, scale) => Self::decimal(*precision, *scale),
             _ => None,
         }
     }
 
-    pub(crate) fn tag(self) -> &'static str {
+    pub(crate) fn tag(self) -> String {
         match self {
-            Self::Utf8 => "utf8",
-            Self::Int64 => "int64",
-            Self::Boolean => "boolean",
+            Self::Utf8 => "utf8".into(),
+            Self::Int64 => "int64".into(),
+            Self::Boolean => "boolean".into(),
+            Self::Decimal(precision, scale) => format!("decimal({precision},{scale})"),
         }
     }
 
@@ -69,6 +85,7 @@ impl ScalarType {
             Self::Utf8 => DataType::Utf8,
             Self::Int64 => DataType::Int64,
             Self::Boolean => DataType::Boolean,
+            Self::Decimal(precision, scale) => DataType::Decimal128(precision, scale),
         }
     }
 }
@@ -550,49 +567,78 @@ impl Scope<'_> {
     }
 }
 
-enum Literal {
-    Int(i64),
+enum Literal<'a> {
+    Number(Cow<'a, str>),
     Str(String),
     Bool(bool),
 }
 
-impl Literal {
-    fn into_typed(self) -> (Expr, ScalarType) {
-        match self {
-            Self::Int(number) => (lit(number), ScalarType::Int64),
+impl Literal<'_> {
+    fn into_typed(
+        self,
+        scope: &Scope<'_>,
+        comparison_type: Option<ScalarType>,
+    ) -> Result<(Expr, ScalarType), CompileError> {
+        Ok(match self {
+            Self::Number(text) => {
+                if let Some(ScalarType::Decimal(precision, scale)) = comparison_type {
+                    let value = decimal_coefficient(&text, precision, scale).ok_or_else(|| {
+                        scope.type_error(format!("数字无法精确表示为decimal({precision},{scale})"))
+                    })?;
+                    (
+                        lit(ScalarValue::Decimal128(Some(value), precision, scale)),
+                        ScalarType::Decimal(precision, scale),
+                    )
+                } else {
+                    let value = text.parse::<i64>().map_err(|_| {
+                        scope.type_error("数字字面量必须是int64范围内的整数".to_owned())
+                    })?;
+                    (lit(value), ScalarType::Int64)
+                }
+            }
             Self::Str(text) => (lit(text), ScalarType::Utf8),
             Self::Bool(flag) => (lit(flag), ScalarType::Boolean),
-        }
+        })
     }
 }
 
-enum Operand {
-    Column(Expr, ScalarType),
-    Literal(Literal),
+fn decimal_coefficient(text: &str, precision: u8, scale: i8) -> Option<i128> {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let whole = whole.trim_start_matches('0');
+    let fraction = fraction.trim_end_matches('0');
+    let scale = usize::try_from(scale).ok()?;
+    if fraction.len() > scale || whole.len() + scale > usize::from(precision) {
+        return None;
+    }
+    let sign = if text.starts_with('-') { -1 } else { 1 };
+    let magnitude = format!("0{whole}{fraction:0<scale$}")
+        .parse::<i128>()
+        .ok()?;
+    Some(sign * magnitude)
 }
 
-fn numeric_literal(expr: &AstExpr) -> Option<Result<i64, ()>> {
+enum Operand<'a> {
+    Column(Expr, ScalarType),
+    Literal(Literal<'a>),
+}
+
+fn numeric_literal(expr: &AstExpr) -> Option<Cow<'_, str>> {
     match expr {
         AstExpr::Value(value) => match &value.value {
-            Value::Number(text, _) => Some(text.parse::<i64>().map_err(|_| ())),
+            Value::Number(text, _) => Some(Cow::Borrowed(text)),
             _ => None,
         },
         AstExpr::UnaryOp {
             op: UnaryOperator::Plus,
             expr,
         } => numeric_literal(expr),
-        // i64::MIN的绝对值超出i64，必须先按更宽整数解析再取负。
         AstExpr::UnaryOp {
             op: UnaryOperator::Minus,
             expr,
         } => match expr.as_ref() {
             AstExpr::Value(value) => match &value.value {
-                Value::Number(text, _) => Some(
-                    text.parse::<i128>()
-                        .ok()
-                        .and_then(|magnitude| i64::try_from(-magnitude).ok())
-                        .ok_or(()),
-                ),
+                Value::Number(text, _) => Some(Cow::Owned(format!("-{text}"))),
                 _ => None,
             },
             _ => None,
@@ -601,14 +647,14 @@ fn numeric_literal(expr: &AstExpr) -> Option<Result<i64, ()>> {
     }
 }
 
-fn literal(expr: &AstExpr) -> Option<Result<Literal, ()>> {
+fn literal(expr: &AstExpr) -> Option<Literal<'_>> {
     if let Some(number) = numeric_literal(expr) {
-        return Some(number.map(Literal::Int));
+        return Some(Literal::Number(number));
     }
     match expr {
         AstExpr::Value(value) => match &value.value {
-            Value::SingleQuotedString(text) => Some(Ok(Literal::Str(text.clone()))),
-            Value::Boolean(flag) => Some(Ok(Literal::Bool(*flag))),
+            Value::SingleQuotedString(text) => Some(Literal::Str(text.clone())),
+            Value::Boolean(flag) => Some(Literal::Bool(*flag)),
             _ => None,
         },
         _ => None,
@@ -662,15 +708,14 @@ pub(crate) fn supported_source_predicate(expr: &AstExpr) -> bool {
     }
 }
 
-fn operand(scope: &Scope<'_>, expr: &AstExpr) -> Result<Operand, CompileError> {
+fn operand<'a>(scope: &Scope<'_>, expr: &'a AstExpr) -> Result<Operand<'a>, CompileError> {
     match expr {
         AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) => {
             let column = scope.column(expr)?;
             Ok(Operand::Column(column.expr.clone(), column.data_type))
         }
         _ => match literal(expr) {
-            Some(Ok(value)) => Ok(Operand::Literal(value)),
-            Some(Err(())) => Err(scope.type_error("数字字面量必须是int64范围内的整数".to_owned())),
+            Some(value) => Ok(Operand::Literal(value)),
             None => Err(scope.unsupported(expr)),
         },
     }
@@ -705,7 +750,7 @@ fn comparison(
             ));
         }
     };
-    let (value, literal_type) = value.into_typed();
+    let (value, literal_type) = value.into_typed(scope, Some(data_type))?;
     if data_type != literal_type {
         return Err(scope.type_error(format!("字面量类型与列类型{}不匹配", data_type.tag())));
     }

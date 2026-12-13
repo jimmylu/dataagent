@@ -10,7 +10,7 @@
 
 未使用的维度和不可达的分支也要绑定。错误定位 `/metric_view/definition/dimensions/{索引}/expr`，HTTP 422，CLI 退出 2 写 stderr。阶段 `definition`，错型、非整数或越界数字为 `TYPE_ERROR`，不可见列为 `UNKNOWN_FIELD`，白名单外形式为 `UNSUPPORTED_SYNTAX`，解析失败为 `SQL_PARSE_ERROR`。超过 16 KiB 或深度 64（括号、操作符和叶节点均计层）为 `RESOURCE_LIMIT/request`。
 
-保持能力标识和传输合同。[006](../006-measure-input-expressions/spec.md) 扩展了度量的聚合参数。来源 SQL、定义 filter、WHEN 和消费 SQL 的语法不扩展。不支持 Decimal、浮点、隐式转换、任意函数、后端 SQL 生成或生产执行。
+保持能力标识和传输合同。[006](../006-measure-input-expressions/spec.md) 扩展了度量的聚合参数。[009](../009-decimal-semantics/spec.md) 支持 Decimal 比较、舍入和聚合。算术仍限 int64，不支持 Decimal 算术、浮点、隐式转换、任意函数、后端 SQL 生成或生产执行。
 
 ## 验收
 

@@ -16,7 +16,7 @@ use datafusion::sql::sqlparser::ast::{
 use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
 use crate::metric_view;
 use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_ident};
-use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, sql_source};
+use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, checked_sum, sql_source};
 
 pub(crate) const MAX_COLUMNS: usize = 128;
 pub(crate) const SOURCE_PATH: &str = "/metric_view/definition/source";
@@ -194,8 +194,47 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
 }
 
 enum AggregateSignature {
-    Int64(fn(Expr) -> Expr),
+    Sum,
+    Extremum(fn(Expr) -> Expr),
     Count(fn(Expr) -> Expr),
+}
+
+impl AggregateSignature {
+    fn bind(self, name: &str, input: BoundColumn, path: &str) -> Result<BoundColumn, CompileError> {
+        let (expr, data_type, nullable) = match (self, input.data_type) {
+            (Self::Count(build), _) => (build(input.expr), ScalarType::Int64, false),
+            (Self::Sum, ScalarType::Int64) => {
+                (checked_int64_sum(input.expr), ScalarType::Int64, true)
+            }
+            (Self::Sum, ScalarType::Decimal(precision, scale)) => {
+                let result = ScalarType::Decimal((precision + 10).min(38), scale);
+                (
+                    checked_sum(input.expr, scale, result.data_type()),
+                    result,
+                    true,
+                )
+            }
+            (Self::Extremum(build), ScalarType::Int64 | ScalarType::Decimal(..)) => {
+                (build(input.expr), input.data_type, true)
+            }
+            _ => {
+                return Err(error(
+                    ErrorCode::TypeError,
+                    path,
+                    format!(
+                        "{}只接受int64或Decimal表达式，实际为{}",
+                        name.to_ascii_uppercase(),
+                        input.data_type.tag()
+                    ),
+                ));
+            }
+        };
+        Ok(BoundColumn {
+            expr,
+            data_type,
+            nullable,
+        })
+    }
 }
 
 fn bind_measure(
@@ -220,45 +259,28 @@ fn bind_measure(
         return Err(unsupported(path, expr));
     };
     let name = fold(ident);
-    let (expr, nullable) = match argument {
-        FunctionArgExpr::Wildcard if name == "count" && list.duplicate_treatment.is_none() => {
-            (count_all(), false)
-        }
-        FunctionArgExpr::Expr(value) => {
-            let signature = match (name.as_str(), list.duplicate_treatment) {
-                ("sum", None) => AggregateSignature::Int64(checked_int64_sum),
-                ("min", None) => AggregateSignature::Int64(min),
-                ("max", None) => AggregateSignature::Int64(max),
-                ("count", None) => AggregateSignature::Count(count),
-                ("count", Some(DuplicateTreatment::Distinct)) => {
-                    AggregateSignature::Count(count_distinct)
-                }
-                _ => return Err(unsupported(path, expr)),
-            };
-            let input = sql::bind_row(value, scope, schema)?;
-            match signature {
-                AggregateSignature::Int64(_) if input.data_type != ScalarType::Int64 => {
-                    return Err(error(
-                        ErrorCode::TypeError,
-                        path,
-                        format!(
-                            "{}只接受int64表达式，实际为{}",
-                            name.to_ascii_uppercase(),
-                            input.data_type.tag()
-                        ),
-                    ));
-                }
-                AggregateSignature::Int64(build) => (build(input.expr), true),
-                AggregateSignature::Count(build) => (build(input.expr), false),
-            }
-        }
+    if name == "count"
+        && list.duplicate_treatment.is_none()
+        && matches!(argument, FunctionArgExpr::Wildcard)
+    {
+        return Ok(BoundColumn {
+            expr: count_all(),
+            data_type: ScalarType::Int64,
+            nullable: false,
+        });
+    }
+    let FunctionArgExpr::Expr(value) = argument else {
+        return Err(unsupported(path, expr));
+    };
+    let signature = match (name.as_str(), list.duplicate_treatment) {
+        ("sum", None) => AggregateSignature::Sum,
+        ("min", None) => AggregateSignature::Extremum(min),
+        ("max", None) => AggregateSignature::Extremum(max),
+        ("count", None) => AggregateSignature::Count(count),
+        ("count", Some(DuplicateTreatment::Distinct)) => AggregateSignature::Count(count_distinct),
         _ => return Err(unsupported(path, expr)),
     };
-    Ok(BoundColumn {
-        expr,
-        data_type: ScalarType::Int64,
-        nullable,
-    })
+    signature.bind(&name, sql::bind_row(value, scope, schema)?, path)
 }
 
 fn bind_fields(

@@ -388,7 +388,7 @@ fn output_columns(
             }
             Ok(Column {
                 name: field.name().clone(),
-                data_type: data_type.tag().to_owned(),
+                data_type: data_type.tag(),
                 nullable: field.is_nullable(),
             })
         })
@@ -399,8 +399,9 @@ fn output_columns(
 ///
 /// 使用Decimal256的宽累加器避免原生int64 SUM绕回；调用方负责验证输入列类型。
 pub fn checked_int64_sum(column: Expr) -> Expr {
-    cast(
-        sum(cast(column, DataType::Decimal256(76, 0))),
-        DataType::Int64,
-    )
+    checked_sum(column, 0, DataType::Int64)
+}
+
+fn checked_sum(column: Expr, scale: i8, result: DataType) -> Expr {
+    cast(sum(cast(column, DataType::Decimal256(76, scale))), result)
 }

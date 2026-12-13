@@ -396,6 +396,36 @@ async fn api_and_cli_share_dimension_only_contract() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_decimal_semantics() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/decimal_semantics.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"cents","type":"decimal(22,2)","nullable":true},
+            {"name":"total","type":"decimal(32,3)","nullable":true},
+            {"name":"low","type":"decimal(22,3)","nullable":true},
+            {"name":"high","type":"decimal(22,3)","nullable":true}
+        ])
+    );
+    input.catalog.tables[0].columns[0].data_type = "decimal(39,3)".into();
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "UNSUPPORTED_TYPE");
+    assert_eq!(result["error"]["stage"], "catalog");
+    assert_eq!(result["error"]["path"], "/catalog/tables/0/columns/0/type");
+    input.catalog.tables[0].columns[0].data_type = "decimal(22,3)".into();
+    input.query = "SELECT MEASURE(total) AS total FROM sales_metrics WHERE cents > 1.005".into();
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "plan");
+    assert_eq!(result["error"]["path"], "/query");
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let (api, cli) = compile_both(&app, GROUPED, 200).await?;

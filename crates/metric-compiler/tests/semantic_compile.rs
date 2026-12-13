@@ -1638,7 +1638,7 @@ async fn metric_view_yaml_and_catalog_contract() -> TestResult {
     let mut illegal_column = sales_table("sales");
     illegal_column["columns"][1]["name"] = json!("Amount");
     let mut decimal = sales_table("sales");
-    decimal["columns"][1]["type"] = json!("decimal(38,9)");
+    decimal["columns"][1]["type"] = json!("decimal(39,9)");
     let mut wide = sales_table("sales");
     if let Some(columns) = wide["columns"].as_array_mut() {
         for index in 0..127 {

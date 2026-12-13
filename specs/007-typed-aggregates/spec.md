@@ -8,14 +8,14 @@
 
 | 聚合 | 输入 | 输出 | 全 NULL 或全局空集 |
 |---|---|---|---|
-| `MIN`、`MAX` | 单个 int64 表达式 | 可空 int64，即使输入非空 | NULL |
-| `SUM` | 单个 int64 表达式 | 可空 int64，保留宽累加与最终范围检查 | NULL |
-| `COUNT(expr)`、`COUNT(DISTINCT expr)` | 单个 int64、utf8 或 boolean 表达式 | 非空 int64 | 0 |
+| `MIN`、`MAX` | 单个 int64 或 Decimal 表达式 | 可空，类型同输入 | NULL |
+| `SUM` | 单个 int64 或 Decimal 表达式 | 可空 int64 或 [009 扩精度 Decimal](../009-decimal-semantics/spec.md)，保留宽累加与最终范围检查 | NULL |
+| `COUNT(expr)`、`COUNT(DISTINCT expr)` | 单个 int64、Decimal、utf8 或 boolean 表达式 | 非空 int64 | 0 |
 | `COUNT(*)` | 所有行 | 非空 int64 | 统计全部行，空集为 0 |
 
 在来源、定义和消费过滤之后，按查询粒度求每行表达式的最小值或最大值，忽略 NULL。分组空集无行。极值保留有符号整数精度，参数中的溢出和除零在执行时报告。编译不扫描数据或求值。
 
-MIN/MAX 不接受 DISTINCT、ALL、通配符、裸字面量、命名参数、多参数、聚合内排序、FILTER、窗口、嵌套聚合或定义互引。字符串排序、布尔极值、Decimal、AVG 和组合度量延后。维度、各过滤条件、来源和消费 SQL 的语法不扩展。传输、能力标识及 MEASURE 引用规则保持不变。
+MIN/MAX 不接受 DISTINCT、ALL、通配符、裸字面量、命名参数、多参数、聚合内排序、FILTER、窗口、嵌套聚合或定义互引。字符串排序、布尔极值、AVG 和组合度量延后。传输、能力标识及 MEASURE 引用规则保持不变。
 
 定义错误为 HTTP 422、CLI 退出 2 写 stderr，路径 `/metric_view/definition/measures/{索引}/expr`。默认阶段 `definition`，类型不符或数字越界为 `TYPE_ERROR`，不可见列为 `UNKNOWN_FIELD`，调用形式不支持为 `UNSUPPORTED_SYNTAX`，解析失败为 `SQL_PARSE_ERROR`。完整表达式超过 16 KiB 或 AST 深度 64 为 `RESOURCE_LIMIT/request`。
 

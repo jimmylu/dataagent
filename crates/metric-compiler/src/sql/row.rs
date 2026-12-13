@@ -5,7 +5,7 @@ use datafusion::functions::{
     core::coalesce,
     string::{lower, upper},
 };
-use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, lit};
+use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, expr_fn::cast, lit};
 use datafusion::sql::sqlparser::ast::{
     BinaryOperator, CaseWhen, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
     UnaryOperator, Value,
@@ -89,6 +89,7 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
     }
     let name = single_ident(&function.name).ok_or_else(|| scope.unsupported(expr))?;
     let (builtin, mut result_type) = match (fold(name).as_str(), list.args.len()) {
+        ("round", 2) => return bind_round(expr, &list.args, scope),
         ("upper", 1) => (upper(), Some(ScalarType::Utf8)),
         ("lower", 1) => (lower(), Some(ScalarType::Utf8)),
         ("coalesce", 2..) => (coalesce(), None),
@@ -109,6 +110,33 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
         .map(|arg| arg.unwrap_or_else(|| null.clone()))
         .collect();
     Ok((builtin.call(args), data_type))
+}
+
+fn bind_round(
+    expr: &AstExpr,
+    args: &[FunctionArg],
+    scope: &Scope<'_>,
+) -> Result<(Expr, ScalarType), CompileError> {
+    let [
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(value)),
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(digits)),
+    ] = args
+    else {
+        return Err(scope.unsupported(expr));
+    };
+    let mut input_type = None;
+    let input = bind_result(value, scope, &mut input_type)?;
+    let (Some(input), Some(ScalarType::Decimal(precision, scale))) = (input, input_type) else {
+        return Err(scope.type_error("ROUND需要Decimal表达式".into()));
+    };
+    let digits = numeric_literal(digits)
+        .ok_or_else(|| scope.unsupported(expr))?
+        .parse::<i8>()
+        .ok()
+        .filter(|digits| (0..=scale).contains(digits))
+        .ok_or_else(|| scope.type_error(format!("ROUND小数位数必须为0至{scale}的整数")))?;
+    let result = ScalarType::Decimal(precision, digits);
+    Ok((cast(input, result.data_type()), result))
 }
 
 fn bind_integer(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
@@ -156,7 +184,7 @@ fn bind_result(
         AstExpr::Function(_) => bind_function(expr, scope)?,
         _ => match operand(scope, expr)? {
             Operand::Column(column, data_type) => (column, data_type),
-            Operand::Literal(literal) => literal.into_typed(),
+            Operand::Literal(literal) => literal.into_typed(scope, None)?,
         },
     };
     let expected = result_type.get_or_insert(data_type);

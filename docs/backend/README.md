@@ -122,7 +122,7 @@ SELECT bucket, MEASURE(doubled) AS doubled, MEASURE(large_orders) AS large_order
 FROM sales_metrics GROUP BY bucket ORDER BY bucket
 ```
 
-`SUM` 仅接受 int64，空集或全 NULL 返回 NULL。`COUNT(*)` 计算行数，`COUNT(expr)` 仅计非 NULL 值，`COUNT(DISTINCT expr)` 对非 NULL 结果精确去重。条件计数示例省略 ELSE，未命中的行返回 NULL。如果写成 `ELSE 0`，这些行也会被计入。
+`SUM` 接受 int64 和固定精度 Decimal，空集或全 NULL 返回 NULL。`COUNT(*)` 计算行数，`COUNT(expr)` 仅计非 NULL 值，`COUNT(DISTINCT expr)` 对非 NULL 结果精确去重。条件计数示例省略 ELSE，未命中的行返回 NULL。如果写成 `ELSE 0`，这些行也会被计入。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_input.json
@@ -130,7 +130,7 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_i
 
 ### 查看金额范围
 
-[整数极值请求](crates/metric-cli/tests/fixtures/typed_aggregates.json) 在同一金额分组中计算最低金额、最高金额、合计和三种计数。定义最小值和最大值时可以直接传入来源列，也可以传入逐行计算的 int64 表达式。
+[整数极值请求](crates/metric-cli/tests/fixtures/typed_aggregates.json) 在同一金额分组中计算最低金额、最高金额、合计和三种计数。定义最小值和最大值时可以直接传入来源列，也可以传入逐行计算的 int64 或 Decimal 表达式。
 
 ```yaml
 measures:
@@ -145,15 +145,30 @@ SELECT bucket, MEASURE(lowest) AS low, MEASURE(highest) AS high
 FROM sales_metrics GROUP BY bucket ORDER BY bucket
 ```
 
-`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。取得极值前若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
+`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。此例中 `net` 为 int64，若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。Decimal 列不能与整数 0 混用。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_aggregates.json
 ```
 
+### 汇总定点金额
+
+[金额示例](crates/metric-cli/tests/fixtures/decimal_semantics.json) 将 `amount` 声明为 `decimal(22,3)`，通过 SQL 来源投影为 `net`。维度 `ROUND(net, 2)` 把每笔金额舍入到分，度量 `SUM(net)` 仍对原始金额求和。若业务要求先逐笔舍入再合计，可定义 `SUM(ROUND(net, 2))`。
+
+| 表达式 | 输出类型 | 输入 1.245 和 1.245 |
+|---|---|---|
+| `SUM(net)` | `decimal(32,3)` | 2.490 |
+| `SUM(ROUND(net, 2))` | `decimal(32,2)` | 2.50 |
+
+中点向远离零的方向舍入，例如 -1.245 得到 -1.25。过滤条件不会隐式舍入，按两位小数的维度过滤时，`cents > 1.005` 返回 `TYPE_ERROR`。标签、聚合精度与溢出规则见 [009 Decimal 合同](specs/009-decimal-semantics/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_semantics.json
+```
+
 ## 验证
 
-[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md) 和 [008 纯维度查询](specs/008-dimension-only-query/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md) 和 [009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

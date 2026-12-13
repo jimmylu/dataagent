@@ -63,21 +63,21 @@ HTTP接受`application/json`（可带charset参数）。JSON语法和请求形�
 
 `source` 优先按完整的 PG 表名解析。表名可多段，未引用的标识符折叠为小写，双引号精确匹配，各段均不接受单引号。表名必须与 catalog 中恰好一张表的 name 逐段相等，无默认 catalog、schema 或会话上下文。仅在无法解析为表名时，才按 [002 来源语法和作用域](../002-sql-source/spec.md#来源语法和作用域) 解析 SQL。定义中的源列此时仅限 SELECT 的投影输出。
 
-catalog.tables每项有name（以点分隔的表全名）和columns。只有被source引用的表参与校验：name为1—3段，至少一列，列名唯一，每列type仅`utf8`、`int64`、`boolean`。Decimal、浮点、日期时间等返回不支持，不能自动降为字符串或DOUBLE；该表任一列类型不支持即拒绝，按实际引用的列裁剪留待后续。其余表不校验，因此catalog可以携带本切片尚不支持的表。
+catalog.tables 每项有 name（以点分隔的表全名）和 columns。只有被 source 引用的表参与校验。name 为 1—3 段，至少一列，列名唯一，每列 type 支持 `utf8`、`int64`、`boolean` 和 [009 固定精度 decimal(p,s)](../009-decimal-semantics/spec.md)。该表任一列类型不支持即拒绝，包括浮点、日期时间和未指定精度的 decimal。其余表不校验。
 
 metric_view.name、被引用表名的各段及其列名、维度和度量名均限制为小写ASCII标识符`[a-z_][a-z0-9_]*`，单名1—63字节。dimension和measure共用公开命名空间，禁止重名；metric_view.name不得与catalog中任何单段表名相同。SQL未引用标识符按PG规则折叠；双引号标识符精确匹配。仅绑定本请求，无默认schema或会话对象。
 
 ## 表达式与查询子集
 
 - dimension.expr 允许源列引用、[003 搜索式 CASE](../003-computed-dimensions/spec.md)、[004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)，可通过公开名称重命名。禁止聚合、MEASURE 及引用其他定义字段。
-- measure.expr 允许 `SUM(int64_expr)`、`MIN(int64_expr)`、`MAX(int64_expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
-- filter及查询WHERE只接受列与同类型字面量的`= <> < <= > >=`比较（boolean仅`= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT`和括号。数字是int64范围内整数；NULL判断用IS NULL。定义filter绑定源列，消费WHERE绑定公开维度，均发生于聚合之前。
+- measure.expr 允许 `SUM(expr)`、`MIN(expr)`、`MAX(expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- filter 及查询 WHERE 只接受列与同类型字面量的 `= <> < <= > >=` 比较（boolean 仅 `= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT` 和括号。数字按列类型精确解析为 int64 或 Decimal。定义 filter 绑定源列，消费 WHERE 绑定公开维度，均发生于聚合之前。
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY 仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。SELECT 至少输出一列，所选维度和分组维度的集合必须一致。[008 纯维度查询](../008-dimension-only-query/spec.md) 允许显式分组时省略 MEASURE。仅选择度量时仍为全局聚合。
 - MEASURE只允许一个度量标识符参数（可带FROM别名限定）。禁止普通表达式参数、维度参数、未知参数、外层DISTINCT/FILTER/OVER和聚合嵌套；不能出现在WHERE或GROUP BY。查询不能直接调用 SUM、MIN、MAX、COUNT，也不能直接投影 measure 名称。
 - ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
 
-直接引用列的维度继承源列类型与 nullable，计算维度按 003 的分支规则、004 的函数签名和 005 的整数运算规则推导。SUM、MIN、MAX 返回可空 int64，COUNT 系列返回非空 int64。全局空集的 SUM、MIN、MAX 为 NULL，COUNT 为 0。空集分组无行。SUM 溢出不得绕回。编译阶段不扫描数据，不能预报数据依赖的溢出。除 COUNT(*) 外，各聚合均忽略表达式结果中的 NULL。
+直接引用列的维度继承源列类型与 nullable，计算维度按 003 的分支规则、004 的函数签名、005 的整数运算和 009 的 ROUND 规则推导。SUM、MIN、MAX 返回可空 int64 或 Decimal，COUNT 系列返回非空 int64。全局空集的 SUM、MIN、MAX 为 NULL，COUNT 为 0。空集分组无行。SUM 溢出不得绕回。编译阶段不扫描数据，不能预报数据依赖的溢出。除 COUNT(*) 外，各聚合均忽略表达式结果中的 NULL。
 
 SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返回UNSUPPORTED_SYNTAX，不能误报PG语法不合法。无真实schema发现：请求内catalog是编译依据，成功不保证源表存在或后端可执行。
 
