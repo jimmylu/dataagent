@@ -85,6 +85,23 @@ dimensions:
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/arithmetic_dimension.json
 ```
 
+## 枚举维度值
+
+[纯维度查询](specs/008-dimension-only-query/spec.md) 可列出出现过的地区和金额分组组合。定义仍须包含至少一个度量，查询可以省略 `MEASURE`。在 `GROUP BY` 中显式列出所选的全部公开维度，排序时使用输出名。
+
+```sql
+SELECT m.region AS market, m.bucket
+FROM sales_metrics AS m
+GROUP BY m.bucket, m.region
+ORDER BY market, bucket
+```
+
+同一组合只出现一次，包括地区为 NULL 的组合。过滤后没有数据时，结果为空。以下命令查看[完整示例](crates/metric-cli/tests/fixtures/dimension_only.json)的编译计划和输出 schema。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/dimension_only.json
+```
+
 ## 定义度量
 
 [聚合参数表达式](specs/006-measure-input-expressions/spec.md) 允许在聚合前逐行计算。[完整请求](crates/metric-cli/tests/fixtures/measure_input.json) 复用金额分组，分别计算金额的两倍之和、金额至少为 10 的订单数和按大写归一化后的地区数。
@@ -136,7 +153,7 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_agg
 
 ## 验证
 
-[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md) 和 [007 类型化聚合](specs/007-typed-aggregates/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md) 和 [008 纯维度查询](specs/008-dimension-only-query/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

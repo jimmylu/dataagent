@@ -1,0 +1,22 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: |\n  SELECT c.region AS area, s.amount AS net\n  FROM sales AS s LEFT JOIN customers AS c ON s.customer_id = c.customer_id\n  WHERE s.posted = TRUE\nfilter: net IS NULL OR net >= 0\ndimensions:\n  - name: region\n    expr: UPPER(area)\n  - name: bucket\n    expr: COALESCE(net / 10, -1)\nmeasures:\n  - name: revenue\n    expr: SUM(net)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "sales", "columns": [
+        {"name": "customer_id", "type": "int64", "nullable": true},
+        {"name": "amount", "type": "int64", "nullable": true},
+        {"name": "posted", "type": "boolean", "nullable": false}
+      ]},
+      {"name": "customers", "columns": [
+        {"name": "customer_id", "type": "int64", "nullable": true},
+        {"name": "region", "type": "utf8", "nullable": false}
+      ]}
+    ]
+  },
+  "query": "SELECT m.region AS market, m.bucket FROM sales_metrics AS m GROUP BY m.bucket, m.region ORDER BY market, bucket"
+}

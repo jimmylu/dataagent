@@ -1173,6 +1173,23 @@ async fn validates_all_definitions_and_types() -> TestResult {
     Ok(())
 }
 
+#[tokio::test]
+async fn dimension_only_groups_visible_values() -> TestResult {
+    let query = "SELECT region FROM sales_metrics GROUP BY region";
+    let compiled = compile_with_source(&request(query)?, oracle_source()?)?;
+    assert_eq!(compiled.response().capability_set, "semantic_compile_v1");
+    assert_eq!(schema(&compiled), [("region", "utf8", true)]);
+    assert_eq!(
+        multiset(rows(&compiled).await?),
+        multiset(vec![
+            vec![text("east")],
+            vec![text("west")],
+            vec![Cell::Text(None)]
+        ])
+    );
+    Ok(())
+}
+
 /// H110的编译器核心部分；ready能力标记由API测试覆盖。
 #[tokio::test]
 async fn grouping_and_ordering_core_contract() -> TestResult {
@@ -1225,10 +1242,7 @@ async fn grouping_and_ordering_core_contract() -> TestResult {
             "SELECT MEASURE(revenue) AS revenue FROM sales_metrics GROUP BY region",
             ErrorCode::InvalidQuery,
         ),
-        (
-            "SELECT region FROM sales_metrics GROUP BY region",
-            ErrorCode::InvalidQuery,
-        ),
+        ("SELECT region FROM sales_metrics", ErrorCode::InvalidQuery),
         // 输出名称。
         (
             "SELECT region, MEASURE(revenue) AS region FROM sales_metrics GROUP BY region",

@@ -73,7 +73,7 @@ metric_view.name、被引用表名的各段及其列名、维度和度量名均�
 - measure.expr 允许 `SUM(int64_expr)`、`MIN(int64_expr)`、`MAX(int64_expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
 - filter及查询WHERE只接受列与同类型字面量的`= <> < <= > >=`比较（boolean仅`= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT`和括号。数字是int64范围内整数；NULL判断用IS NULL。定义filter绑定源列，消费WHERE绑定公开维度，均发生于聚合之前。
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
-- GROUP BY仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。选择的每个维度必须出现在GROUP BY；GROUP BY维度也必须出现在SELECT。至少选择一个MEASURE，零维度即全局聚合；首切片不提供dimension-only查询。
+- GROUP BY 仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。SELECT 至少输出一列，所选维度和分组维度的集合必须一致。[008 纯维度查询](../008-dimension-only-query/spec.md) 允许显式分组时省略 MEASURE。仅选择度量时仍为全局聚合。
 - MEASURE只允许一个度量标识符参数（可带FROM别名限定）。禁止普通表达式参数、维度参数、未知参数、外层DISTINCT/FILTER/OVER和聚合嵌套；不能出现在WHERE或GROUP BY。查询不能直接调用 SUM、MIN、MAX、COUNT，也不能直接投影 measure 名称。
 - ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
 

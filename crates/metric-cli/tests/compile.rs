@@ -362,6 +362,40 @@ async fn api_and_cli_share_typed_aggregate_contract() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_dimension_only_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/dimension_only.json"))?;
+    let response = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(response["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(response["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(
+        response["output_schema"],
+        json!([
+            {"name":"market","type":"utf8","nullable":true},
+            {"name":"bucket","type":"int64","nullable":false}
+        ])
+    );
+    for (query, code) in [
+        ("SELECT region FROM sales_metrics", "INVALID_QUERY"),
+        (
+            "SELECT area FROM sales_metrics GROUP BY area",
+            "UNKNOWN_FIELD",
+        ),
+        (
+            "SELECT DISTINCT region FROM sales_metrics",
+            "UNSUPPORTED_SYNTAX",
+        ),
+    ] {
+        input.query = query.into();
+        let result = compile_sql_source(&app, &input, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let (api, cli) = compile_both(&app, GROUPED, 200).await?;

@@ -20,6 +20,8 @@ use serde_json::{Value as Json, json};
 mod arithmetic_dimensions;
 #[path = "sql_source/computed_dimensions.rs"]
 mod computed_dimensions;
+#[path = "sql_source/dimension_only.rs"]
+mod dimension_only;
 #[path = "sql_source/measure_inputs.rs"]
 mod measure_inputs;
 #[path = "sql_source/scalar_dimensions.rs"]

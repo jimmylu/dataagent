@@ -375,11 +375,8 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
             "SELECT与GROUP BY的维度必须完全一致",
         ));
     }
-    if !outputs
-        .iter()
-        .any(|output| matches!(output, Output::Measure { .. }))
-    {
-        return Err(error(ErrorCode::InvalidQuery, "至少选择一个MEASURE"));
+    if outputs.is_empty() {
+        return Err(error(ErrorCode::InvalidQuery, "SELECT至少需要一个输出列"));
     }
 
     let mut order_by = Vec::new();
