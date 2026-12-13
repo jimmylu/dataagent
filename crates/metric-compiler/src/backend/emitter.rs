@@ -15,6 +15,55 @@ pub struct DorisCandidate {
     pub params: Vec<ScalarValue>,
     pub output_schema: Vec<Column>,
     pub report: CapabilityReport,
+    count_outputs: Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DorisResultError {
+    ColumnCount,
+    ColumnMismatch(usize),
+    RowWidth(usize),
+    UnexpectedNull { row: usize, column: usize },
+}
+
+impl std::fmt::Display for DorisResultError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Doris 结果不符合合同 {self:?}")
+    }
+}
+
+impl std::error::Error for DorisResultError {}
+
+impl DorisCandidate {
+    pub fn validate_result<Value>(
+        &self,
+        wire: &[Column],
+        rows: &[Vec<Option<Value>>],
+    ) -> Result<Vec<Column>, DorisResultError> {
+        if wire.len() != self.output_schema.len() {
+            return Err(DorisResultError::ColumnCount);
+        }
+        let mut schema = wire.to_vec();
+        for (index, (actual, expected)) in schema.iter_mut().zip(&self.output_schema).enumerate() {
+            if actual.nullable && self.count_outputs.binary_search(&index).is_ok() {
+                actual.nullable = false;
+            }
+            if actual != expected {
+                return Err(DorisResultError::ColumnMismatch(index));
+            }
+        }
+        for (row, values) in rows.iter().enumerate() {
+            if values.len() != schema.len() {
+                return Err(DorisResultError::RowWidth(row));
+            }
+            for (column, (field, value)) in schema.iter().zip(values).enumerate() {
+                if !field.nullable && value.is_none() {
+                    return Err(DorisResultError::UnexpectedNull { row, column });
+                }
+            }
+        }
+        Ok(schema)
+    }
 }
 
 #[derive(Debug)]
@@ -46,9 +95,10 @@ impl CompiledQuery {
         ]
         .into_iter()
         .find(|reason| report.reasons.contains(reason));
+        let mut count_outputs = Vec::new();
         let result = match blocked {
             Some(reason) => Err(reason),
-            None => render(self),
+            None => render(self, &mut count_outputs),
         };
         match result {
             Ok((sql, params)) => Ok(DorisCandidate {
@@ -56,6 +106,7 @@ impl CompiledQuery {
                 params,
                 output_schema: self.output_schema.clone(),
                 report,
+                count_outputs,
             }),
             Err(reason) => Err(DorisError {
                 reason,
@@ -151,7 +202,10 @@ fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, 
         .ok_or(Reason::UnknownLineage)
 }
 
-fn render(query: &CompiledQuery) -> Result<(String, Vec<ScalarValue>), Reason> {
+fn render(
+    query: &CompiledQuery,
+    count_outputs: &mut Vec<usize>,
+) -> Result<(String, Vec<ScalarValue>), Reason> {
     let mut plan = &query.plan;
     let mut suffix = String::new();
     if let LogicalPlan::Limit(limit) = plan {
@@ -194,9 +248,16 @@ fn render(query: &CompiledQuery) -> Result<(String, Vec<ScalarValue>), Reason> {
     }
     let mut columns = groups.clone();
     let mut aggregates = groups.clone();
+    let mut counts = std::collections::BTreeSet::new();
     for (index, expr) in aggregate.aggr_expr.iter().enumerate() {
         let mut detail = Detail::new(Phase::Aggregate, Operation::Unknown);
         let args = requirements::classify(unalias(expr), Phase::Aggregate, &mut detail);
+        if matches!(
+            detail.operation,
+            Operation::CountAll | Operation::Count | Operation::CountDistinct
+        ) {
+            counts.insert(columns.len());
+        }
         let value = format!("v{index}");
         if let [arg] = args.as_slice() {
             fields.push(format!("{} AS {value}", row.render(arg, &mut params)?));
@@ -230,13 +291,19 @@ fn render(query: &CompiledQuery) -> Result<(String, Vec<ScalarValue>), Reason> {
     let mut ordered = Vec::new();
     let mut outputs = Vec::new();
     for (expr, field) in project.expr.iter().zip(&query.output_schema) {
+        if let Some(key) = unalias(expr).try_as_col()
+            && let Ok(index) = post.schema.index_of_column(key)
+            && counts.contains(&index)
+        {
+            count_outputs.push(outputs.len());
+        }
         let value = post.render(expr, &mut ordered)?;
         outputs.push(format!("{value} AS {}", quote(&field.name)));
     }
     ordered.extend(params);
     Ok((
         format!(
-            "SELECT {} FROM ({grouped}) AS agg{suffix}",
+            "SELECT /*+ SET_VAR(enable_strict_cast=true) */ {} FROM ({grouped}) AS agg{suffix}",
             outputs.join(", ")
         ),
         ordered,

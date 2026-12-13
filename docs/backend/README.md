@@ -239,6 +239,19 @@ assert_eq!(candidate.report, report);
 
 `candidate.sql` 是单条 SELECT，`candidate.params` 按占位符顺序提供类型化值。使用绑定协议传值，避免直接替换字符串。构建或时区不匹配、已知数据损失、精确去重只能降级为近似等情形返回 `DorisError`。生成成功仍须检查报告中的未验证条件，尤其是除零、溢出、宽累加和定点舍入。见 [013 合同](specs/013-doris-sql-emitter/spec.md)与[本地测试](specs/013-doris-sql-emitter/evidence.md)。
 
+### 在本机对照 Doris 与 DataFusion
+
+[014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成订单，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
+
+```bash
+cargo test --workspace --all-features --locked --test doris_execution_parity -- --include-ignored --nocapture
+DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
+```
+
+集成测试始终严格核对适配后的结果和错误。13 个用例已在固定构建上通过，覆盖行级除零、取余、每步整数溢出和聚合后零分母。生成 SQL 中的 `SET_VAR(enable_strict_cast=true)` 必须随语句保留。
+
+Doris 的 MySQL 协议仍缺少计数列的非空标记。`candidate.validate_result(&wire_schema, &rows)` 根据直接计数列的位置和逐行检查恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。用 `DORIS_STRICT_WIRE=1` 额外核对原始协议时，四个含计数的用例会失败。详见[实测记录](specs/014-doris-execution-parity/evidence.md)。生产编译仍不连接数据库。
+
 ## 验证
 
 [001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。

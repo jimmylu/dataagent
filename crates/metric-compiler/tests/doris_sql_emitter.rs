@@ -220,6 +220,72 @@ fn orders_nulls_before_limit() -> TestResult {
 }
 
 #[test]
+fn checks_each_integer_step() -> TestResult {
+    let mut input = request("arithmetic_dimension")?;
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("net / 10", "((net + 5) / (net - 3)) % 2");
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    assert!(candidate.sql.contains("SET_VAR(enable_strict_cast=true)"));
+    assert_eq!(candidate.sql.matches("ASSERT_TRUE(").count(), 2);
+    assert!(candidate.sql.matches("AS LARGEINT").count() >= 8);
+    assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+    assert_eq!(
+        &candidate.params[..4],
+        &[5, 3, 2, -1].map(|value| ScalarValue::Int64(Some(value)))
+    );
+    Ok(())
+}
+
+#[test]
+fn validates_only_direct_count_outputs() -> TestResult {
+    let mut input = request("grouped")?;
+    input.metric_view.definition = input.metric_view.definition.replace(
+        "COUNT(*)}",
+        "COUNT(*)}, {name: diff, expr: COUNT(*) - COUNT(amount)}",
+    );
+    input.query = "SELECT MEASURE(orders) AS first_count, MEASURE(diff) AS buyers, MEASURE(orders) AS other_count FROM sales_metrics".into();
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    let mut wire = candidate.output_schema.clone();
+    wire[0].nullable = true;
+    wire[2].nullable = true;
+    let rows = [vec![Some(3), Some(0), Some(3)]];
+    assert_eq!(
+        candidate.validate_result(&wire, &rows)?,
+        candidate.output_schema
+    );
+    assert!(wire[0].nullable);
+    let invalid = [rows[0].clone(), vec![Some(3), Some(0), None]];
+    for schema in [&wire, &candidate.output_schema] {
+        assert_eq!(
+            candidate.validate_result(schema, &invalid),
+            Err(DorisResultError::UnexpectedNull { row: 1, column: 2 })
+        );
+    }
+    assert_eq!(
+        candidate.validate_result(&wire, &[vec![Some(3)]]),
+        Err(DorisResultError::RowWidth(0))
+    );
+    assert_eq!(
+        candidate.validate_result(&wire[..2], &rows),
+        Err(DorisResultError::ColumnCount)
+    );
+    wire[1].nullable = true;
+    assert_eq!(
+        candidate.validate_result(&wire, &rows),
+        Err(DorisResultError::ColumnMismatch(1))
+    );
+    wire[1].nullable = false;
+    wire.swap(0, 2);
+    assert!(candidate.validate_result(&wire, &rows).is_err());
+    wire.swap(0, 2);
+    wire[0].data_type = "utf8".into();
+    assert!(candidate.validate_result(&wire, &rows).is_err());
+    Ok(())
+}
+
+#[test]
 fn rejects_blocked_targets() -> TestResult {
     let compiled = compile(&request("typed_aggregates")?)?;
     for policy in [Policy::RemoteOnly, Policy::AllowLocal] {

@@ -35,3 +35,13 @@ test_name = "orders_nulls_before_limit"
 id = "H1307"
 test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
 test_name = "rejects_blocked_targets"
+
+[[acceptance]]
+id = "H1308"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "checks_each_integer_step"
+
+[[acceptance]]
+id = "H1309"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "validates_only_direct_count_outputs"

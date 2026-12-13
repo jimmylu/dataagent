@@ -21,6 +21,12 @@
 | H1306 | 两个键分别选择空值方向，默认与显式顺序均在 LIMIT 3 之前。 |
 | H1307 | 两种策略、六类阻断均返回原始报告和明确原因。 |
 
-## 限制
+## 014 联调复验
+
+`cargo test --workspace --all-features --locked --test doris_sql_emitter` 在缺少 `validate_result` 时以 E0599 失败，实施后九项通过。H1308 核对嵌套整数运算、零检查、严格转换与参数顺序。H1309 核对共享计数、重复投影、别名、组合度量、错列、错类型、实际 NULL 和宽度。生成 SQL 的[真实执行证据](../014-doris-execution-parity/evidence.md)另列，候选报告未升级。
+
+`python3 scripts/check.py` 修复后六项均通过，含 137 项 Rust 测试。默认忽略的 1 项 Docker 测试已在 014 显式复验，适配后 13 项匹配，原始协议仍缺直接计数列非空标记。
+
+## 首次验收限制
 
 只验证生成合同。原生候选、改写候选都未在本切片交给 Doris 解析、规划或执行。本地补偿未实现，已损失数据拒绝生成。未运行远端 CI、Druid、PrestoDB、Spark 或独立依赖审计。014 负责真实执行差分。

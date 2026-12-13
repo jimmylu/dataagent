@@ -1,0 +1,268 @@
+use std::sync::Arc;
+
+use datafusion::arrow::array::{Decimal128Array, Int64Array};
+use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::record_batch::RecordBatch;
+use datafusion::arrow::util::display::array_value_to_string;
+use datafusion::datasource::MemTable;
+use datafusion::prelude::SessionContext;
+use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy};
+use metric_compiler::compile_with_source;
+use metric_compiler::contract::{Column, CompileRequest};
+
+mod lab;
+pub use lab::Lab;
+
+pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
+type Rows = Vec<Vec<Option<String>>>;
+const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
+const DATA: [[Option<i64>; 6]; 5] = [
+    [Some(1), Some(10), Some(1), Some(4), Some(7), Some(1005)],
+    [Some(1), Some(20), Some(2), Some(9), Some(7), Some(2006)],
+    [Some(2), Some(5), Some(7), Some(10), Some(7), None],
+    [None, Some(-5), Some(0), Some(0), Some(8), Some(-1005)],
+    [
+        Some(2),
+        Some(100),
+        Some(10),
+        Some(-1),
+        Some(9),
+        Some(100000),
+    ],
+];
+
+fn orders() -> Result<MemTable> {
+    let integers = |index: usize| Arc::new(Int64Array::from_iter(DATA.map(|row| row[index])));
+    let amounts = Decimal128Array::from_iter(DATA.map(|row| row[5].map(i128::from)))
+        .with_precision_and_scale(12, 3)?;
+    let batch = RecordBatch::try_from_iter_with_nullable([
+        ("bucket", integers(0) as _, true),
+        ("price", integers(1) as _, true),
+        ("quantity", integers(2) as _, true),
+        ("cost", integers(3) as _, false),
+        ("buyer", integers(4) as _, true),
+        ("amount", Arc::new(amounts) as _, true),
+    ])?;
+    Ok(MemTable::try_new(batch.schema(), vec![vec![batch]])?)
+}
+
+#[derive(Debug)]
+pub enum Outcome {
+    Rows(Rows),
+    Error(&'static str),
+}
+
+pub struct Case {
+    pub name: &'static str,
+    pub candidate: DorisCandidate,
+    pub expected: Outcome,
+}
+
+impl Case {
+    pub fn compare(&self, schema: &[Column], rows: &Rows) -> Result<()> {
+        let Outcome::Rows(expected) = &self.expected else {
+            return Err("unexpected success".into());
+        };
+        if self.candidate.output_schema != schema || expected != rows {
+            return Err(format!(
+                "{} expected {:?} {expected:?}, got {schema:?} {rows:?}",
+                self.name, self.candidate.output_schema
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+fn rows(text: &str) -> Outcome {
+    Outcome::Rows(
+        text.lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .map(|value| (value != "NULL").then(|| value.to_owned()))
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+fn batch_schema(batch: &RecordBatch) -> Result<Vec<Column>> {
+    batch
+        .schema()
+        .fields()
+        .iter()
+        .map(|field| {
+            let data_type = match field.data_type() {
+                DataType::Int64 => "int64".to_owned(),
+                DataType::Decimal128(precision, scale) => format!("decimal({precision},{scale})"),
+                _ => return Err("unexpected Arrow type".into()),
+            };
+            Ok(Column {
+                name: field.name().clone(),
+                data_type,
+                nullable: field.is_nullable(),
+            })
+        })
+        .collect()
+}
+
+pub async fn cases() -> Result<Vec<Case>> {
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let table = Arc::new(orders()?);
+    let measures = "MEASURE(weighted_price) AS price, MEASURE(total) AS total, MEASURE(mean) AS mean_amount, MEASURE(buyers) AS buyers";
+    let global = format!("SELECT {measures} FROM sales_metrics");
+    let enumerate = "SELECT category FROM sales_metrics GROUP BY category ORDER BY category";
+    let mut cases = Vec::new();
+    for (name, dimension, query, expected) in [
+        (
+            "grouped",
+            "bucket",
+            format!(
+                "SELECT category, {measures} FROM sales_metrics GROUP BY category ORDER BY category"
+            ),
+            rows(
+                "1 16.6667 3.011 1.5055000 1\n2 5.0000 NULL NULL 1\nNULL NULL -1.005 -1.0050000 1",
+            ),
+        ),
+        (
+            "global",
+            "bucket",
+            global.clone(),
+            rows("8.5000 2.006 0.6686667 2"),
+        ),
+        (
+            "empty",
+            "bucket",
+            format!("{global} WHERE category > 100"),
+            rows("NULL NULL NULL 0"),
+        ),
+        (
+            "division",
+            "price / 2",
+            "SELECT category FROM sales_metrics GROUP BY category ORDER BY category".into(),
+            rows("-2\n2\n5\n10"),
+        ),
+        (
+            "zero",
+            "price / quantity",
+            "SELECT category FROM sales_metrics GROUP BY category".into(),
+            Outcome::Error("divide by zero"),
+        ),
+        (
+            "overflow",
+            "price + 9223372036854775807",
+            "SELECT category FROM sales_metrics GROUP BY category".into(),
+            Outcome::Error("overflow"),
+        ),
+        ("null_zero", "bucket / quantity", enumerate.into(), rows("0\n1\nNULL")),
+        ("mod_zero", "price % quantity", enumerate.into(), Outcome::Error("divide by zero")),
+        ("intermediate", "(price + 9223372036854775807) - price", enumerate.into(), Outcome::Error("overflow")),
+        ("product", "price * 9223372036854775807", enumerate.into(), Outcome::Error("overflow")),
+        ("min_div", "(-9223372036854775808 + (price - price)) / -1", enumerate.into(), Outcome::Error("overflow")),
+        ("min_rem", "(-9223372036854775808 + (price - price)) % -1", enumerate.into(), rows("0")),
+        ("counts", "bucket", "SELECT MEASURE(orders) AS n, MEASURE(priced) AS present_amounts, MEASURE(buyers) AS people FROM sales_metrics".into(), rows("4 3 2")),
+    ] {
+        let mut request = CompileRequest::from_json(include_bytes!(
+            "../../../metric-cli/tests/fixtures/composite_measures.json"
+        ))?;
+        request.catalog.tables[0].columns[0].nullable = true;
+        for (column, data_type) in [("buyer", "int64"), ("amount", "decimal(12,3)")] {
+            request.catalog.tables[0].columns.push(Column {
+                name: column.into(),
+                data_type: data_type.into(),
+                nullable: true,
+            });
+        }
+        request.metric_view.definition = format!(
+            "version: 0.1
+source: items
+filter: cost >= 0
+dimensions:
+  - name: category
+    expr: {dimension}
+measures:
+  - name: weighted_price
+    expr: SUM(price * quantity) / SUM(quantity)
+  - name: total
+    expr: SUM(amount)
+  - name: mean
+    expr: AVG(amount)
+  - name: buyers
+    expr: COUNT(DISTINCT buyer)
+  - name: orders
+    expr: COUNT(*)
+  - name: priced
+    expr: COUNT(amount)
+"
+        );
+        request.query = query;
+        let compiled = compile_with_source(&request, table.clone())?;
+        let candidate = compiled.emit_doris(&target)?;
+        let execution = SessionContext::new()
+            .execute_logical_plan(compiled.logical_plan().clone())
+            .await?
+            .collect()
+            .await;
+        let case = Case {
+            name,
+            candidate,
+            expected,
+        };
+        match (&case.expected, execution) {
+            (Outcome::Rows(_), Ok(batches)) => {
+                let mut actual = Vec::new();
+                for batch in batches {
+                    assert_eq!(batch_schema(&batch)?, compiled.output_schema());
+                    for index in 0..batch.num_rows() {
+                        let mut values = Vec::new();
+                        for column in batch.columns() {
+                            values.push(if column.is_null(index) {
+                                None
+                            } else {
+                                Some(array_value_to_string(column, index)?)
+                            });
+                        }
+                        actual.push(values);
+                    }
+                }
+                case.compare(compiled.output_schema(), &actual)?;
+            }
+            (Outcome::Error(kind), Err(error))
+                if error.to_string().to_lowercase().contains(kind) =>
+            {
+                println!("{name} DataFusion {error}");
+            }
+            (_, other) => {
+                return Err(format!("{name}: unexpected DataFusion outcome {other:?}").into());
+            }
+        }
+        println!(
+            "{name} local={:?} sql={} params={:?}",
+            case.expected, case.candidate.sql, case.candidate.params
+        );
+        cases.push(case);
+    }
+    Ok(cases)
+}
+
+pub struct Budget {
+    rows: usize,
+    bytes: usize,
+}
+
+impl Budget {
+    pub fn new(rows: usize, bytes: usize) -> Self {
+        Self { rows, bytes }
+    }
+
+    pub fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.rows = self.rows.checked_sub(1).ok_or("row budget exceeded")?;
+        self.bytes = self
+            .bytes
+            .checked_sub(bytes)
+            .ok_or("byte budget exceeded")?;
+        Ok(())
+    }
+}

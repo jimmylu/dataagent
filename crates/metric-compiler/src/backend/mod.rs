@@ -7,7 +7,7 @@ use crate::{CompiledQuery, contract::SEMANTIC_PROFILE};
 
 mod doris;
 mod emitter;
-pub use emitter::{DorisCandidate, DorisError};
+pub use emitter::{DorisCandidate, DorisError, DorisResultError};
 mod requirements;
 #[cfg(test)]
 mod tests;

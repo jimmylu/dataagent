@@ -136,11 +136,18 @@ impl Scope<'_> {
                     Operation::Remainder => "%",
                     _ => return Err(Reason::UnknownOperator),
                 };
-                let result = match expr {
-                    Expr::Cast(cast) => sql_type(cast.field.data_type())?,
-                    _ => "BIGINT".into(),
-                };
-                format!("CAST(({left} {symbol} {right}) AS {result})")
+                if let Expr::Cast(cast) = expr {
+                    let result = sql_type(cast.field.data_type())?;
+                    format!("CAST(({left} {symbol} {right}) AS {result})")
+                } else if matches!(operation, Operation::IntegerDivision | Operation::Remainder) {
+                    format!(
+                        "CAST(ARRAY_MAP((lhs, rhs) -> IF(ASSERT_TRUE(lhs IS NULL OR rhs IS NULL OR rhs <> 0, 'metric divide by zero'), CAST(lhs AS LARGEINT) {symbol} CAST(rhs AS LARGEINT), NULL), ARRAY({left}), ARRAY({right}))[1] AS BIGINT)"
+                    )
+                } else {
+                    format!(
+                        "CAST((CAST({left} AS LARGEINT) {symbol} CAST({right} AS LARGEINT)) AS BIGINT)"
+                    )
+                }
             }
             _ => return Err(Reason::UnknownOperator),
         };

@@ -14,6 +14,7 @@ serde_json.workspace = true
 yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [dev-dependencies]
+mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }
 tokio.workspace = true
 
 [lints]
