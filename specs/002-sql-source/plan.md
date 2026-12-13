@@ -26,7 +26,7 @@
 
 1. 先验证所有 AST 节点，再绑定请求内关系。任何合法但未支持的语法都返回明确错误。不得将来源文本拼入消费 SQL，或用默认会话目录、文件路径和网络解析缺失的表。
 2. 对照 catalog 的真实索引构造输入，不依赖 catalog 排列顺序。生产为每个输入建立独立的 `SchemaOnlySource`。测试按同一索引注入 provider，检查物理 schema，不能用预先连好的内存表替代两张表。
-3. 保留 `compile`、`compile_with_source` 签名。后者对单表来源继续校验物理 schema。多表测试拟新增 `compile_with_sources`，按 catalog 索引接收 provider。缺少被引用输入或向双表请求只传一个 provider 时返回 `INVALID_REQUEST/request`，定位缺失表的 `/catalog/tables/{索引}`，schema 不符定位其 `/columns`。先写库接口合同测试，生产和测试共用同一来源构造函数。
+3. 保留 `compile`、`compile_with_source` 签名。后者对单表来源继续校验物理 schema。新增 `compile_with_sources`，按[库接口合同](spec.md)借用以 catalog 索引为键的 provider 映射。先写库接口合同测试，生产和测试共用同一来源构造函数。T3 为验证 H206 的 catalog 顺序无关性，需接通实际双表计划并执行一次结果对照。T4 再覆盖完整连接语义和零扫描验收。
 4. 显式区分两表的同名列，先连接再应用来源 WHERE，尤其保留 LEFT JOIN 的未匹配行与 NULL 键语义。将投影后的名称、类型、可空性与 DataFusion 实际计划逐项比对。继承 001 精确 SUM 和空集规则，避免靠调整声明掩盖计划偏差。
 
 ## 验证与兼容

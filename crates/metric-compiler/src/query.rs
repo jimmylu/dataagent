@@ -11,7 +11,7 @@ use datafusion::sql::sqlparser::ast::{
 };
 
 use crate::definition::BoundDefinition;
-use crate::sql::{self, ScalarType, Scope, fold, single_ident};
+use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
 const MAX_LIMIT: usize = 10_000;
@@ -271,13 +271,17 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         _ => return Err(internal("FROM形状已通过检查但无法绑定")),
     };
 
-    let columns: BTreeMap<String, (Expr, ScalarType)> = definition
+    let columns: BTreeMap<String, BoundColumn> = definition
         .dimensions
         .iter()
         .map(|dimension| {
             (
                 dimension.name.clone(),
-                (dimension.expr.clone(), dimension.data_type),
+                BoundColumn {
+                    expr: dimension.expr.clone(),
+                    data_type: dimension.data_type,
+                    nullable: dimension.nullable,
+                },
             )
         })
         .collect();
@@ -287,9 +291,11 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         .map(|measure| measure.name.clone())
         .collect();
     let scope = Scope {
-        columns: &columns,
+        relations: &[Relation {
+            qualifier: Some(&from_name),
+            columns: &columns,
+        }],
         measures: &measure_names,
-        qualifier: Some(from_name.as_str()),
         stage: Stage::QueryBind,
         type_stage: Stage::Plan,
         path: QUERY_PATH,

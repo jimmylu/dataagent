@@ -1,13 +1,17 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use datafusion::arrow::array::{BooleanArray, Int64Array};
+use datafusion::arrow::array::{BooleanArray, Int64Array, StringArray};
 use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::catalog::TableProvider;
 use datafusion::datasource::MemTable;
 use datafusion::prelude::SessionContext;
 use metric_compiler::contract::{CompileRequest, SEMANTIC_PROFILE};
-use metric_compiler::{ErrorCode, SchemaOnlySource, Stage, compile, compile_with_source};
+use metric_compiler::{
+    CompileError, CompiledQuery, ErrorCode, SchemaOnlySource, Stage, compile, compile_with_source,
+    compile_with_sources,
+};
 use serde_json::json;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -15,6 +19,8 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const SQL_SOURCE: &str = "SELECT amount AS net FROM sales WHERE posted = TRUE";
 const SQL_CAPABILITY: &str = "semantic_compile_sql_source_v1";
 const ASSET_CAPABILITY: &str = "semantic_compile_v1";
+const JOIN_SOURCE: &str = "SELECT s.amount AS net FROM sales s JOIN customers c ON s.customer_id = c.customer_id WHERE s.posted = TRUE";
+const SOURCE_PATH: &str = "/metric_view/definition/source";
 
 fn global_request(source: &str, value: &str, filter: &str) -> TestResult<CompileRequest> {
     let definition = format!(
@@ -87,6 +93,10 @@ async fn global_result(request: &CompileRequest, capability: &str) -> TestResult
     let compiled = compile_with_source(request, sales()?)?;
     assert_eq!(compiled.output_schema(), response.output_schema);
     assert_eq!(compiled.response().capability_set, capability);
+    global_row(&compiled).await
+}
+
+async fn global_row(compiled: &CompiledQuery) -> TestResult<Vec<i64>> {
     let batches = SessionContext::new()
         .execute_logical_plan(compiled.logical_plan().clone())
         .await?
@@ -244,5 +254,167 @@ fn single_table_provider_requires_the_physical_schema() -> TestResult {
             "/catalog/tables/1/columns"
         )
     );
+    Ok(())
+}
+
+fn join_request(source: &str) -> TestResult<CompileRequest> {
+    global_request(source, "net", "net IS NULL OR net >= 0")
+}
+
+fn assert_failure(
+    result: Result<CompiledQuery, CompileError>,
+    code: ErrorCode,
+    stage: Stage,
+    path: &str,
+) {
+    assert!(
+        matches!(&result, Err(error) if (error.code, error.stage, error.path.as_str()) == (code, stage, path)),
+        "预期 {code:?}/{stage:?} {path}，实际 {result:?}"
+    );
+}
+
+#[test]
+fn binds_source_qualifiers_and_rejects_ambiguous_columns() -> TestResult {
+    use ErrorCode::{InvalidDefinition, UnknownField, UnknownRelation, UnsupportedSyntax};
+
+    for source in [
+        "SELECT S.amount Net, \"c\".region area FROM Shop.Sales s JOIN main.crm.\"customers\" C ON C.customer_id = s.customer_id WHERE region = 'east'",
+        "SELECT amount net, customers.region area FROM shop.sales LEFT OUTER JOIN main.crm.customers ON sales.customer_id = customers.customer_id WHERE posted = TRUE",
+    ] {
+        let mut request = join_request(source)?;
+        request.catalog.tables[0].name = "main.crm.customers".into();
+        request.catalog.tables[1].name = "shop.sales".into();
+        assert_eq!(compile(&request)?.response().capability_set, SQL_CAPABILITY);
+    }
+    for (original, replacement, code) in [
+        ("s.amount", "customer_id", InvalidDefinition),
+        ("s.posted = TRUE", "customer_id IS NULL", InvalidDefinition),
+        ("customers c", "customers S", InvalidDefinition),
+        ("AS net", "AS net, c.region Net", InvalidDefinition),
+        ("s.amount", "sales.amount", UnknownRelation),
+        ("s.amount", "\"S\".amount", UnknownRelation),
+        ("s.amount", "s.\"Amount\"", UnknownField),
+        ("s.posted = TRUE", "net > 0", UnknownField),
+        ("AS net", "AS net, c.missing", UnknownField),
+        ("c.customer_id", "customers.customer_id", UnknownRelation),
+        ("c.customer_id", "c.unknown", UnknownField),
+        ("c.customer_id", "s.amount", UnsupportedSyntax),
+        ("c.customer_id", "customer_id", UnsupportedSyntax),
+        ("= c.customer_id", "< c.customer_id", UnsupportedSyntax),
+        ("customers c", "sales c", UnsupportedSyntax),
+        ("JOIN", "RIGHT JOIN", UnsupportedSyntax),
+        (
+            "c.customer_id",
+            "c.customer_id AND s.posted = TRUE",
+            UnsupportedSyntax,
+        ),
+    ] {
+        let request = join_request(&JOIN_SOURCE.replace(original, replacement))?;
+        assert_failure(compile(&request), code, Stage::Definition, SOURCE_PATH);
+    }
+    Ok(())
+}
+
+fn customers(key: &str) -> TestResult<Arc<dyn TableProvider>> {
+    let ids = Int64Array::from(vec![Some(1), Some(2), None]);
+    let regions = StringArray::from(vec!["east", "west", "ghost"]);
+    let batch = RecordBatch::try_from_iter_with_nullable([
+        (key, Arc::new(ids) as _, true),
+        ("region", Arc::new(regions) as _, false),
+    ])?;
+    Ok(Arc::new(MemTable::try_new(
+        batch.schema(),
+        vec![vec![batch]],
+    )?))
+}
+
+#[tokio::test]
+async fn validates_referenced_tables_providers_and_join_key_types() -> TestResult {
+    let mut missing = join_request(JOIN_SOURCE)?;
+    missing.catalog.tables.remove(0);
+    assert_failure(
+        compile(&missing),
+        ErrorCode::UnknownRelation,
+        Stage::Definition,
+        SOURCE_PATH,
+    );
+    let mut duplicate = join_request(JOIN_SOURCE)?;
+    let second = serde_json::to_value(&duplicate.catalog.tables[0])?;
+    duplicate
+        .catalog
+        .tables
+        .push(serde_json::from_value(second)?);
+    assert_failure(
+        compile(&duplicate),
+        ErrorCode::InvalidCatalog,
+        Stage::Catalog,
+        "/catalog/tables/2/name",
+    );
+    let mut invalid = join_request(JOIN_SOURCE)?;
+    invalid.catalog.tables.swap(0, 1);
+    invalid.catalog.tables[1].columns[1].name = "customer_id".into();
+    assert_failure(
+        compile(&invalid),
+        ErrorCode::InvalidCatalog,
+        Stage::Catalog,
+        "/catalog/tables/1/columns/1/name",
+    );
+    let mut invalid = join_request(JOIN_SOURCE)?;
+    invalid.catalog.tables[0].columns[1].data_type = "decimal".into();
+    assert_failure(
+        compile(&invalid),
+        ErrorCode::UnsupportedType,
+        Stage::Catalog,
+        "/catalog/tables/0/columns/1/type",
+    );
+    let mut mismatch = join_request(JOIN_SOURCE)?;
+    mismatch.catalog.tables[0].columns[0].data_type = "utf8".into();
+    assert_failure(
+        compile(&mismatch),
+        ErrorCode::TypeError,
+        Stage::Definition,
+        SOURCE_PATH,
+    );
+    let mut request = join_request(JOIN_SOURCE)?;
+    request.catalog.tables.push(serde_json::from_value(json!({
+        "name": "ignored", "columns": []
+    }))?);
+    for (left, right) in [(1, 0), (0, 1)] {
+        let providers = BTreeMap::from([(left, sales()?), (right, customers("customer_id")?)]);
+        let compiled = compile_with_sources(&request, &providers)?;
+        assert_eq!(compiled.output_schema(), compile(&request)?.output_schema());
+        assert_eq!(global_row(&compiled).await?, [30, 3, 2]);
+        assert_failure(
+            compile_with_source(&request, sales()?),
+            ErrorCode::InvalidRequest,
+            Stage::Request,
+            &format!("/catalog/tables/{right}"),
+        );
+        for (index, wrong) in [(left, customers("customer_id")?), (right, sales()?)] {
+            let mut partial = providers.clone();
+            partial.remove(&index);
+            assert_failure(
+                compile_with_sources(&request, &partial),
+                ErrorCode::InvalidRequest,
+                Stage::Request,
+                &format!("/catalog/tables/{index}"),
+            );
+            partial.insert(index, wrong);
+            assert_failure(
+                compile_with_sources(&request, &partial),
+                ErrorCode::InvalidRequest,
+                Stage::Request,
+                &format!("/catalog/tables/{index}/columns"),
+            );
+        }
+        request.catalog.tables.swap(0, 1);
+    }
+    let mut reversed = join_request(
+        "SELECT s.amount net FROM sales s INNER JOIN customers c ON c.id = s.customer_id WHERE c.region = 'west'",
+    )?;
+    reversed.catalog.tables[0].columns[0].name = "id".into();
+    let providers = BTreeMap::from([(0, customers("id")?), (1, sales()?)]);
+    let compiled = compile_with_sources(&reversed, &providers)?;
+    assert_eq!(global_row(&compiled).await?, [20, 2, 1]);
     Ok(())
 }

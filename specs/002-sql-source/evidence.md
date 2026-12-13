@@ -1,5 +1,24 @@
 # 002 验证证据
 
+## 提交前复核（2026-12-13，T3）
+
+- 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、45个Rust测试（含sql_source 8个）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T3记录的45个测试一致。
+- 本批002 T3改动已本地提交，未推送远端。
+- 限制不变：002仍为draft，H202—H204、H207—H210保持pending；双表完整连接语义与生产双表零扫描留待T4。
+
+## T3 双表绑定（2026-12-13，UTC）
+
+基线 `fe7f2c8`，本机 Rust 1.98.1、DataFusion 55.2.0、sqlparser 0.62.0，继续使用锁定依赖、PG 方言和 001 语义 profile。验收用例见 [sql_source.rs](../../crates/metric-compiler/tests/sql_source.rs)。
+
+- **失败先行**。用 `python3.14` 从 [spec.md](spec.md) 提取 JSON，通过 `target/debug/metric compile --request -` 提交双表示例。原 CLI 退出 2，报告 `UNSUPPORTED_SYNTAX/definition`，路径为 `/metric_view/definition/source`。`cargo test --offline --locked -p metric-compiler --test sql_source` 退出 101，原有 6 项通过，新增 H205、H206 均因拒绝 JOIN 失败。增加多 provider 调用后复跑同一命令，退出 101，报 `E0432`，缺少 `compile_with_sources`。两次日志分别为 `.artifacts/002-t3-baseline.log`、`.artifacts/002-t3-api-red.log`。
+- **H205**。多段全名、别名遮蔽、大小写折叠、双引号精确匹配、无歧义的非限定列和交换 ON 两端均按合同绑定。投影和 WHERE 中的歧义、重复限定名或输出列、错误限定名、未使用的未知列和同层别名引用均验证了 `code/stage/path`。同侧键、未限定键、非等值或额外 ON 条件、自连接、RIGHT JOIN 均被拒绝。
+- **H206**。缺右表、重复右表、右表重复列和未投影列类型不支持均定位到规定路径。类型不同的连接键返回 `TYPE_ERROR/definition`。未引用的空列坏表不影响编译。按 SQL 中出现顺序检查实际 catalog 索引，分别缺失左右表 provider 时定位到该表，错配时定位到其 `/columns`。仅向 `compile_with_source` 提供 sales 时报告缺少 customers。
+- **执行对照**。分别注入规格的 7 行 sales 和 3 行 customers，执行实际编译计划。`SELECT s.amount AS net FROM sales s JOIN customers c ON s.customer_id = c.customer_id WHERE s.posted = TRUE` 配合 `net IS NULL OR net >= 0`，按 `SUM(net)`、`COUNT(*)`、`COUNT(net)` 得到 `(30,3,2)`。catalog 交换位置后结果一致，输出 schema 与生产编译一致。将右键改名为 id，使用 `ON c.id = s.customer_id WHERE c.region = 'west'` 得到 `(20,2,1)`。这项对照要求 T3 接通实际连接计划，完整的连接语义矩阵留在 T4。
+- `cargo test --offline --locked -p metric-compiler --test sql_source --test semantic_compile --no-fail-fast` 在实现后及追加异名连接键对照后均退出 0，8 个来源测试、12 个原编译测试全部通过。见 `.artifacts/002-t3-first.log`、`.artifacts/002-t3-review.log`。
+- **CLI 冒烟**。用 `python3.14` 组装规格示例及变体，执行 `target/debug/metric compile --request -`。原始左连接、交换 catalog、改为内连接均退出 0，计划含 sales、customers 及 JOIN，能力为 `semantic_compile_sql_source_v1`，诊断为空。region 在左连接中可空、内连接中非空。缺右表、重复右表、歧义列、键类型不一致、未使用右列类型不支持均退出 2，stdout 为空，stderr 的错误三元组符合合同。重复表定位到 `/catalog/tables/2/name`，调换顺序后未使用右列的错误定位到 `/catalog/tables/0/columns/2/type`。
+- `python3 scripts/check.py` 退出 0。6 个 Python 测试、3 个切片的规格检查、fmt、Clippy（`-D warnings`）、45 个 Rust 测试及 rustdoc 全部通过。见 `.artifacts/002-t3-check.log`。
+- 未运行双表完整分组结果、重复键和空表矩阵、生产双表零扫描、双表真实 HTTP 与 CLI 文件模式、远端 CI、Spark 差分及后端原生执行、目标 SQL 改写、本地补偿、数据损失验证。H202—H204、H207—H210 保留 `pending`。
+
 ## 提交前复核（2026-12-13，T1/T2）
 
 - 提交前复跑`python3 scripts/check.py`退出0：6个Python门禁测试、3个切片的规格检查、fmt、Clippy（-D warnings）、43个Rust测试（API 8、CLI 7、编译器28，含新增6个SQL来源测试）与rustdoc全部通过；最终日志`.artifacts/check.log`，与下文T2记录的43个测试一致。

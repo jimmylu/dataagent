@@ -28,13 +28,11 @@ pending = true
 id = "H205"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "binds_source_qualifiers_and_rejects_ambiguous_columns"
-pending = true
 
 [[acceptance]]
 id = "H206"
 test_file = "crates/metric-compiler/tests/sql_source.rs"
 test_name = "validates_referenced_tables_providers_and_join_key_types"
-pending = true
 
 [[acceptance]]
 id = "H207"

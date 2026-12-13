@@ -327,18 +327,27 @@ where
 }
 
 /// 引用解析结果。
-pub(crate) enum Resolved {
-    Column(Expr, ScalarType),
+pub(crate) enum Resolved<'a> {
+    Column(&'a BoundColumn),
     /// 名称属于度量而非当前作用域的列。
     Measure,
 }
 
+pub(crate) struct BoundColumn {
+    pub expr: Expr,
+    pub data_type: ScalarType,
+    pub nullable: bool,
+}
+
+pub(crate) struct Relation<'a> {
+    pub qualifier: Option<&'a str>,
+    pub columns: &'a BTreeMap<String, BoundColumn>,
+}
+
 /// 表达式绑定作用域：可见列、可见关系限定名和错误归属。
 pub(crate) struct Scope<'a> {
-    pub columns: &'a BTreeMap<String, (Expr, ScalarType)>,
+    pub relations: &'a [Relation<'a>],
     pub measures: &'a BTreeSet<String>,
-    /// 查询作用域可见的关系限定名；定义作用域为None。
-    pub qualifier: Option<&'a str>,
     pub stage: Stage,
     /// 类型不匹配使用的阶段。
     pub type_stage: Stage,
@@ -367,30 +376,45 @@ impl Scope<'_> {
     }
 
     /// 解析列引用；限定名必须恰好是当前可见关系。
-    pub(crate) fn resolve(&self, expr: &AstExpr) -> Result<Resolved, CompileError> {
-        let name = match expr {
-            AstExpr::Identifier(ident) => fold(ident),
+    pub(crate) fn resolve(&self, expr: &AstExpr) -> Result<Resolved<'_>, CompileError> {
+        let (relations, name) = match expr {
+            AstExpr::Identifier(ident) => (self.relations, fold(ident)),
             AstExpr::CompoundIdentifier(parts) => {
                 let [qualifier, ident] = parts.as_slice() else {
                     return Err(self.unsupported(expr));
                 };
                 // 定义作用域没有可见关系，限定引用属于子集之外。
-                let Some(visible) = self.qualifier else {
+                if self.relations.iter().all(|item| item.qualifier.is_none()) {
                     return Err(self.unsupported(expr));
-                };
-                if visible != fold(qualifier) {
-                    return Err(self.error(
-                        ErrorCode::UnknownRelation,
-                        self.stage,
-                        format!("关系{}不在当前作用域", fold(qualifier)),
-                    ));
                 }
-                fold(ident)
+                let qualifier = fold(qualifier);
+                let relation = self
+                    .relations
+                    .iter()
+                    .find(|relation| relation.qualifier == Some(&qualifier))
+                    .ok_or_else(|| {
+                        self.error(
+                            ErrorCode::UnknownRelation,
+                            self.stage,
+                            format!("关系{qualifier}不在当前作用域"),
+                        )
+                    })?;
+                (std::slice::from_ref(relation), fold(ident))
             }
             _ => return Err(self.unsupported(expr)),
         };
-        if let Some((column, data_type)) = self.columns.get(&name) {
-            return Ok(Resolved::Column(column.clone(), *data_type));
+        let mut matches = relations
+            .iter()
+            .filter_map(|relation| relation.columns.get(&name));
+        if let Some(column) = matches.next() {
+            if matches.next().is_some() {
+                return Err(self.error(
+                    ErrorCode::InvalidDefinition,
+                    self.stage,
+                    format!("字段{name}存在歧义，请使用限定名"),
+                ));
+            }
+            return Ok(Resolved::Column(column));
         }
         if self.measures.contains(&name) {
             return Ok(Resolved::Measure);
@@ -403,9 +427,9 @@ impl Scope<'_> {
     }
 
     /// 解析列引用并拒绝度量名称。
-    pub(crate) fn column(&self, expr: &AstExpr) -> Result<(Expr, ScalarType), CompileError> {
+    pub(crate) fn column(&self, expr: &AstExpr) -> Result<&BoundColumn, CompileError> {
         match self.resolve(expr)? {
-            Resolved::Column(column, data_type) => Ok((column, data_type)),
+            Resolved::Column(column) => Ok(column),
             Resolved::Measure => Err(self.invalid_measure("度量只能通过MEASURE()引用")),
         }
     }
@@ -469,8 +493,8 @@ fn literal(expr: &AstExpr) -> Option<Result<Literal, ()>> {
 fn operand(scope: &Scope<'_>, expr: &AstExpr) -> Result<Operand, CompileError> {
     match expr {
         AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) => {
-            let (column, data_type) = scope.column(expr)?;
-            Ok(Operand::Column(column, data_type))
+            let column = scope.column(expr)?;
+            Ok(Operand::Column(column.expr.clone(), column.data_type))
         }
         _ => match literal(expr) {
             Some(Ok(value)) => Ok(Operand::Literal(value)),
@@ -562,8 +586,8 @@ pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, 
             }
             _ => Err(scope.unsupported(expr)),
         },
-        AstExpr::IsNull(inner) => Ok(is_null(scope.column(inner)?.0)),
-        AstExpr::IsNotNull(inner) => Ok(is_not_null(scope.column(inner)?.0)),
+        AstExpr::IsNull(inner) => Ok(is_null(scope.column(inner)?.expr.clone())),
+        AstExpr::IsNotNull(inner) => Ok(is_not_null(scope.column(inner)?.expr.clone())),
         _ => Err(scope.unsupported(expr)),
     }
 }

@@ -1,12 +1,14 @@
 # 002 SQL 来源编译
 
-状态为 `draft`。[T2 已通过单表验收](evidence.md)，当前支持显式列投影、别名和 WHERE。下方双表示例描述 T3、T4 的目标，当前编译器仍拒绝 JOIN。
+状态为 `draft`。[T3 已通过双表绑定验收](evidence.md)，当前支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。双表完整执行语义和生产零扫描留待 T4 验收。
 
 [001](../001-semantic-compile/spec.md) 已把 SQL 来源单独留出，[Rust 设计的 S03](../../docs/plans/2026-12-11-semantic-layer-rust-design.md) 还包括子查询和 CTE。本次先解决一个可独立验收的问题。订单表只有客户编号时，指标作者能否在 `source` 中关联客户表，按地区统计收入，同时让消费查询只看到公开的地区和度量？
 
 ## 合同增量
 
 沿用 001 的 `POST /v1/compile`、`metric compile` 两种输入模式、YAML 0.1、请求内 catalog、PG 方言、语义 profile 和错误结构。仅扩展 YAML 的 `source` 文本。表名来源继续返回 `capability_set = "semantic_compile_v1"`。SQL 来源成功时返回 `"semantic_compile_sql_source_v1"`，让调用方能区分本次使用的能力。响应字段、退出码、健康检查和就绪能力保持不变。
+
+Rust 库增加 `compile_with_sources(&CompileRequest, &BTreeMap<usize, Arc<dyn TableProvider>>)`，返回 `Result<CompiledQuery, CompileError>`。键为 `catalog.tables` 的零基索引，仅校验引用的表。`compile_with_source` 仍将唯一的 provider 用于 FROM 的第一张表。按 FROM 顺序校验，缺少 provider 时返回 `INVALID_REQUEST/request`，路径为 `/catalog/tables/{索引}`，物理 schema 不符则定位到该表的 `/columns`。生产 `compile` 仍只使用请求元数据。
 
 以下请求可直接用作 CLI stdin 或 HTTP 正文。数据行只供测试使用。
 

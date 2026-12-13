@@ -14,7 +14,7 @@ use datafusion::sql::sqlparser::ast::{
 
 use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
 use crate::metric_view;
-use crate::sql::{self, ScalarType, Scope, fold, single_ident};
+use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, sql_source};
 
 pub(crate) const MAX_COLUMNS: usize = 128;
@@ -60,10 +60,7 @@ pub(crate) struct BoundMeasure {
 
 pub(crate) struct BoundDefinition {
     pub name: String,
-    /// 被引用表在catalog.tables中的索引。
-    pub table: usize,
-    /// catalog声明的源schema；不读取真实表。
-    pub schema: SchemaRef,
+    pub input: BoundTable,
     pub select: Option<sql_source::BoundSelect>,
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
@@ -109,8 +106,9 @@ fn catalog_error(path: &str, message: impl Into<String>) -> CompileError {
 
 /// source引用的catalog表：索引、可见列和schema。
 pub(crate) struct BoundTable {
-    pub table: usize,
-    pub columns: BTreeMap<String, (Expr, ScalarType)>,
+    pub index: usize,
+    pub qualifier: String,
+    pub columns: BTreeMap<String, BoundColumn>,
     pub schema: SchemaRef,
 }
 
@@ -154,7 +152,7 @@ pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTab
     if table.columns.is_empty() {
         return Err(catalog_error(&columns_path, "表至少需要一列"));
     }
-    let mut columns: BTreeMap<String, (Expr, ScalarType)> = BTreeMap::new();
+    let mut columns = BTreeMap::new();
     let mut fields = Vec::new();
     for (position, column) in table.columns.iter().enumerate() {
         let path = format!("{columns_path}/{position}");
@@ -180,7 +178,11 @@ pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTab
         })?;
         columns.insert(
             column.name.clone(),
-            (sql::source_column(&column.name), data_type),
+            BoundColumn {
+                expr: sql::source_column(&column.name),
+                data_type,
+                nullable: column.nullable,
+            },
         );
         fields.push(Field::new(
             column.name.clone(),
@@ -189,7 +191,11 @@ pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTab
         ));
     }
     Ok(BoundTable {
-        table: index,
+        index,
+        qualifier: parts
+            .last()
+            .cloned()
+            .ok_or_else(|| catalog_error(&format!("{table_path}/name"), "表名不能为空"))?,
         columns,
         schema: Arc::new(Schema::new(fields)),
     })
@@ -227,7 +233,7 @@ fn is_plain_function(function: &Function) -> bool {
 
 fn bind_measure(
     expr: &AstExpr,
-    columns: &BTreeMap<String, (Expr, ScalarType)>,
+    columns: &BTreeMap<String, BoundColumn>,
     path: &str,
 ) -> Result<Aggregate, CompileError> {
     let AstExpr::Function(function) = expr else {
@@ -259,11 +265,12 @@ fn bind_measure(
         FunctionArg::Unnamed(FunctionArgExpr::Expr(AstExpr::Identifier(ident))) => fold(ident),
         _ => return Err(unsupported(path, expr)),
     };
-    let (_, data_type) = columns
+    let data_type = columns
         .get(&column)
-        .ok_or_else(|| error(ErrorCode::UnknownField, path, format!("源列{column}不存在")))?;
+        .ok_or_else(|| error(ErrorCode::UnknownField, path, format!("源列{column}不存在")))?
+        .data_type;
     match (is_sum, distinct) {
-        (true, false) if *data_type == ScalarType::Int64 => Ok(Aggregate::Sum(column)),
+        (true, false) if data_type == ScalarType::Int64 => Ok(Aggregate::Sum(column)),
         (true, false) => Err(error(
             ErrorCode::TypeError,
             path,
@@ -289,9 +296,9 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             (input, Some(select))
         }
     };
-    let (columns, schema) = match &select {
-        Some(select) => (&select.columns, &select.schema),
-        None => (&input.columns, &input.schema),
+    let columns = match &select {
+        Some(select) => &select.columns,
+        None => &input.columns,
     };
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。
     if request
@@ -312,9 +319,11 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             let path = format!("{}/filter", metric_view::PATH);
             let ast = sql::parse_expression(text, Stage::Definition, &path)?;
             let scope = Scope {
-                columns,
+                relations: &[Relation {
+                    columns,
+                    qualifier: None,
+                }],
                 measures: &BTreeSet::new(),
-                qualifier: None,
                 stage: Stage::Definition,
                 type_stage: Stage::Definition,
                 path: &path,
@@ -342,21 +351,18 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             return Err(unsupported(&expr_path, &ast));
         };
         let source_name = fold(ident);
-        let (expr, data_type) = columns.get(&source_name).ok_or_else(|| {
+        let column = columns.get(&source_name).ok_or_else(|| {
             error(
                 ErrorCode::UnknownField,
                 &expr_path,
                 format!("源列{source_name}不存在"),
             )
         })?;
-        let nullable = schema
-            .field_with_name(&source_name)
-            .is_ok_and(|field| field.is_nullable());
         dimensions.push(BoundDimension {
             name: dimension.name.clone(),
-            expr: expr.clone(),
-            data_type: *data_type,
-            nullable,
+            expr: column.expr.clone(),
+            data_type: column.data_type,
+            nullable: column.nullable,
         });
     }
 
@@ -381,8 +387,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
 
     Ok(BoundDefinition {
         name: name.clone(),
-        table: input.table,
-        schema: input.schema,
+        input,
         select,
         filter,
         dimensions,

@@ -10,15 +10,18 @@ mod sql_source;
 
 pub use source::SchemaOnlySource;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use contract::{Column, CompileRequest, CompileResponse};
 use datafusion::arrow::datatypes::DataType;
 use datafusion::catalog::TableProvider;
 use datafusion::common::Column as DfColumn;
+use datafusion::datasource::provider_as_source;
 use datafusion::functions_aggregate::expr_fn::sum;
-use datafusion::logical_expr::{Expr, LogicalPlan, expr_fn::cast};
-use datafusion::prelude::{SessionConfig, SessionContext};
+use datafusion::logical_expr::{Expr, LogicalPlan, LogicalPlanBuilder, expr_fn::cast};
+use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
+use definition::BoundTable;
 use sql::ScalarType;
 
 /// 错误码是稳定的机器合同；message不作为精确匹配依据。
@@ -178,9 +181,9 @@ impl CompiledQuery {
 
 /// 生产编译入口：只规划schema，不扫描数据。
 pub fn compile(request: &CompileRequest) -> Result<CompiledQuery, CompileError> {
-    let definition = definition::bind(request)?;
-    let source = Arc::new(SchemaOnlySource::new(Arc::clone(&definition.schema)));
-    build(&definition, &request.query, source)
+    build(request, |table| {
+        Some(Arc::new(SchemaOnlySource::new(Arc::clone(&table.schema))))
+    })
 }
 
 /// 使用调用方提供的源表提供器进行同一绑定与规划流程。
@@ -190,16 +193,15 @@ pub fn compile_with_source(
     request: &CompileRequest,
     source: Arc<dyn TableProvider>,
 ) -> Result<CompiledQuery, CompileError> {
-    let definition = definition::bind(request)?;
-    if source.schema() != definition.schema {
-        return Err(CompileError::new(
-            ErrorCode::InvalidRequest,
-            Stage::Request,
-            format!("/catalog/tables/{}/columns", definition.table),
-            "源表提供器的schema与catalog声明不一致",
-        ));
-    }
-    build(&definition, &request.query, source)
+    let mut source = Some(source);
+    build(request, |_| source.take())
+}
+
+pub fn compile_with_sources(
+    request: &CompileRequest,
+    sources: &BTreeMap<usize, Arc<dyn TableProvider>>,
+) -> Result<CompiledQuery, CompileError> {
+    build(request, |table| sources.get(&table.index).cloned())
 }
 
 /// 内部列名使用大写前缀，避免与只允许小写的源列名冲突。
@@ -216,23 +218,73 @@ fn aggregate_name(position: usize) -> String {
     format!("METRIC_AGG_{position}")
 }
 
-/// 两层过滤 → 分组聚合 → 输出投影 → 排序 → LIMIT。
-fn build(
+fn source_frame(
+    request: &CompileRequest,
     definition: &definition::BoundDefinition,
-    text: &str,
-    source: Arc<dyn TableProvider>,
-) -> Result<CompiledQuery, CompileError> {
-    let query = query::bind(definition, text)?;
+    mut provider: impl FnMut(&BoundTable) -> Option<Arc<dyn TableProvider>>,
+) -> Result<DataFrame, CompileError> {
     let context = SessionContext::new_with_config(
         SessionConfig::new().set_str("datafusion.sql_parser.dialect", "PostgreSQL"),
     );
-    let mut frame = context.read_table(source).map_err(CompileError::planner)?;
-    let capability_set = if let Some(select) = &definition.select {
+    let mut read = |table: &BoundTable| -> Result<DataFrame, CompileError> {
+        let source = provider(table).ok_or_else(|| {
+            CompileError::new(
+                ErrorCode::InvalidRequest,
+                Stage::Request,
+                format!("/catalog/tables/{}", table.index),
+                "缺少源表提供器",
+            )
+        })?;
+        if source.schema() != table.schema {
+            return Err(CompileError::new(
+                ErrorCode::InvalidRequest,
+                Stage::Request,
+                format!("/catalog/tables/{}/columns", table.index),
+                "源表提供器的schema与catalog声明不一致",
+            ));
+        }
+        if definition.select.is_none() {
+            return context.read_table(source).map_err(CompileError::planner);
+        }
+        let name = &request.catalog.tables[table.index].name;
+        let plan = LogicalPlanBuilder::scan(name.as_str(), provider_as_source(source), None)
+            .and_then(|builder| builder.build())
+            .map_err(CompileError::planner)?;
+        DataFrame::new(context.state(), plan)
+            .alias(&table.qualifier)
+            .map_err(CompileError::planner)
+    };
+    let mut frame = read(&definition.input)?;
+    if let Some(select) = &definition.select {
+        if let Some(join) = &select.join {
+            frame = frame
+                .join(
+                    read(&join.right)?,
+                    join.kind,
+                    &[&join.left_key],
+                    &[&join.right_key],
+                    None,
+                )
+                .map_err(CompileError::planner)?;
+        }
         frame = select.apply(frame)?;
+    }
+    Ok(frame)
+}
+
+/// 两层过滤 → 分组聚合 → 输出投影 → 排序 → LIMIT。
+fn build(
+    request: &CompileRequest,
+    provider: impl FnMut(&BoundTable) -> Option<Arc<dyn TableProvider>>,
+) -> Result<CompiledQuery, CompileError> {
+    let definition = definition::bind(request)?;
+    let mut frame = source_frame(request, &definition, provider)?;
+    let capability_set = if definition.select.is_some() {
         contract::SQL_SOURCE_CAPABILITY_SET
     } else {
         contract::CAPABILITY_SET
     };
+    let query = query::bind(&definition, &request.query)?;
     for predicate in [definition.filter.as_ref(), query.filter.as_ref()]
         .into_iter()
         .flatten()
@@ -293,7 +345,7 @@ fn build(
         frame = frame.limit(0, Some(limit)).map_err(CompileError::planner)?;
     }
     let plan = frame.logical_plan().clone();
-    let output_schema = output_columns(&plan, definition, &query)?;
+    let output_schema = output_columns(&plan, &definition, &query)?;
     Ok(CompiledQuery {
         plan,
         output_schema,
