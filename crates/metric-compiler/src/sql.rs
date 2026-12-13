@@ -19,6 +19,9 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::{CompileError, ErrorCode, Stage};
 
+mod dimension;
+pub(crate) use dimension::bind_dimension;
+
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
 /// 表达式深度包含叶节点。语句解析还会进入parse_statement和parse_query。
@@ -133,6 +136,13 @@ pub(crate) fn parse_expression(
         .with_recursion_limit(MAX_AST_DEPTH)
         .try_with_sql(sql)
         .map_err(|error| parse_error(stage, path, error))?;
+    if parser.peek_keyword(Keyword::CASE) {
+        let tokens = parser.into_tokens();
+        check_nesting(&tokens, path, MAX_AST_DEPTH - 1)?;
+        parser = Parser::new(&PostgreSqlDialect {})
+            .with_recursion_limit(MAX_AST_DEPTH + 1)
+            .with_tokens_with_locations(tokens);
+    }
     let expr = parser
         .parse_expr()
         .map_err(|error| parse_error(stage, path, error))?;
@@ -174,7 +184,7 @@ pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileErro
         return Ok(Source::Table(parts));
     }
     let tokens = parser.into_tokens();
-    check_source_nesting(&tokens, path)?;
+    check_nesting(&tokens, path, MAX_AST_DEPTH)?;
     let mut parser = Parser::new(&PostgreSqlDialect {})
         .with_recursion_limit(STATEMENT_RECURSION_LIMIT + 1)
         .with_tokens_with_locations(tokens);
@@ -201,7 +211,7 @@ pub(crate) fn parse_source(text: &str, path: &str) -> Result<Source, CompileErro
     ))
 }
 
-fn check_source_nesting(tokens: &[TokenWithSpan], path: &str) -> Result<(), CompileError> {
+fn check_nesting(tokens: &[TokenWithSpan], path: &str, limit: usize) -> Result<(), CompileError> {
     let mut groups = Vec::new();
     let mut depth = 0;
     for item in tokens {
@@ -227,10 +237,17 @@ fn check_source_nesting(tokens: &[TokenWithSpan], path: &str) -> Result<(), Comp
             Token::Word(word) if matches!(word.keyword, Keyword::AND | Keyword::OR) => {
                 depth = groups.last().copied().unwrap_or(0) + 1;
             }
-            Token::Word(word) if !matches!(word.keyword, Keyword::WHERE | Keyword::ON) => continue,
+            Token::Word(word)
+                if !matches!(
+                    word.keyword,
+                    Keyword::WHERE | Keyword::ON | Keyword::WHEN | Keyword::THEN | Keyword::ELSE
+                ) =>
+            {
+                continue;
+            }
             _ => depth = groups.last().copied().unwrap_or(0),
         }
-        if depth >= MAX_AST_DEPTH {
+        if depth >= limit {
             return Err(depth_error(path));
         }
     }
@@ -409,6 +426,7 @@ pub(crate) enum Resolved<'a> {
     Measure,
 }
 
+#[derive(Clone)]
 pub(crate) struct BoundColumn {
     pub expr: Expr,
     pub data_type: ScalarType,
@@ -515,6 +533,16 @@ enum Literal {
     Int(i64),
     Str(String),
     Bool(bool),
+}
+
+impl Literal {
+    fn into_typed(self) -> (Expr, ScalarType) {
+        match self {
+            Self::Int(number) => (lit(number), ScalarType::Int64),
+            Self::Str(text) => (lit(text), ScalarType::Utf8),
+            Self::Bool(flag) => (lit(flag), ScalarType::Boolean),
+        }
+    }
 }
 
 enum Operand {
@@ -656,14 +684,10 @@ fn comparison(
             ));
         }
     };
-    let value = match (data_type, value) {
-        (ScalarType::Int64, Literal::Int(number)) => lit(number),
-        (ScalarType::Utf8, Literal::Str(text)) => lit(text),
-        (ScalarType::Boolean, Literal::Bool(flag)) => lit(flag),
-        (expected, _) => {
-            return Err(scope.type_error(format!("字面量类型与列类型{}不匹配", expected.tag())));
-        }
-    };
+    let (value, literal_type) = value.into_typed();
+    if data_type != literal_type {
+        return Err(scope.type_error(format!("字面量类型与列类型{}不匹配", data_type.tag())));
+    }
     if data_type == ScalarType::Boolean && !matches!(operator, Operator::Eq | Operator::NotEq) {
         return Err(scope.type_error("boolean列只支持=和<>".to_owned()));
     }

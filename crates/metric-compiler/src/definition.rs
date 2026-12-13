@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use datafusion::arrow::datatypes::{Field, Schema, SchemaRef};
+use datafusion::common::DFSchema;
 use datafusion::functions_aggregate::count::count_all;
 use datafusion::functions_aggregate::expr_fn::{count, count_distinct};
 use datafusion::logical_expr::Expr;
@@ -296,9 +297,9 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             (input, Some(select))
         }
     };
-    let columns = match &select {
-        Some(select) => &select.columns,
-        None => &input.columns,
+    let (columns, schema) = match &select {
+        Some(select) => (&select.columns, &select.schema),
+        None => (&input.columns, &input.schema),
     };
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。
     if request
@@ -314,19 +315,25 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
         ));
     }
 
+    let relations = [Relation {
+        columns,
+        qualifier: None,
+    }];
+    let measures = BTreeSet::new();
+    let scope = Scope {
+        relations: &relations,
+        measures: &measures,
+        stage: Stage::Definition,
+        type_stage: Stage::Definition,
+        path: metric_view::PATH,
+    };
     let filter = match &view.filter {
         Some(text) => {
             let path = format!("{}/filter", metric_view::PATH);
             let ast = sql::parse_expression(text, Stage::Definition, &path)?;
             let scope = Scope {
-                relations: &[Relation {
-                    columns,
-                    qualifier: None,
-                }],
-                measures: &BTreeSet::new(),
-                stage: Stage::Definition,
-                type_stage: Stage::Definition,
                 path: &path,
+                ..scope
             };
             Some(sql::bind_predicate(&ast, &scope)?)
         }
@@ -335,6 +342,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
 
     let mut public = BTreeSet::new();
     let mut dimensions = Vec::new();
+    let schema = DFSchema::try_from(Arc::clone(schema)).map_err(CompileError::planner)?;
     for (index, dimension) in view.dimensions.iter().enumerate() {
         let path = format!("{}/dimensions/{index}", metric_view::PATH);
         check_name(&dimension.name, &format!("{path}/name"))?;
@@ -347,20 +355,14 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
         }
         let expr_path = format!("{path}/expr");
         let ast = sql::parse_expression(&dimension.expr, Stage::Definition, &expr_path)?;
-        let AstExpr::Identifier(ident) = &ast else {
-            return Err(unsupported(&expr_path, &ast));
+        let scope = Scope {
+            path: &expr_path,
+            ..scope
         };
-        let source_name = fold(ident);
-        let column = columns.get(&source_name).ok_or_else(|| {
-            error(
-                ErrorCode::UnknownField,
-                &expr_path,
-                format!("源列{source_name}不存在"),
-            )
-        })?;
+        let column = sql::bind_dimension(&ast, &scope, &schema)?;
         dimensions.push(BoundDimension {
             name: dimension.name.clone(),
-            expr: column.expr.clone(),
+            expr: column.expr,
             data_type: column.data_type,
             nullable: column.nullable,
         });

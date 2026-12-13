@@ -89,7 +89,11 @@ async fn compile_sql_source(
     let (api, cli) = compile_both(app, &input, status).await?;
     assert_eq!(api, cli, "--request -");
 
-    let path = std::env::temp_dir().join(format!("metric-sql-source-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "metric-sql-source-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     fs::create_dir(&path)?;
     let directory = InputDirectory(path);
     fs::write(directory.0.join("request.json"), input)?;
@@ -155,6 +159,42 @@ async fn api_and_cli_share_sql_source_contract() -> TestResult {
         assert_eq!(result["error"]["code"], code);
         assert_eq!(result["error"]["stage"], "definition");
         assert_eq!(result["error"]["path"], "/metric_view/definition/source");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn api_and_cli_share_computed_dimension_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let fixture = || CompileRequest::from_json(include_bytes!("fixtures/computed_dimension.json"));
+    let result = compile_sql_source(&app, &fixture()?, 200).await?;
+    assert_eq!(result["semantic_profile"], SEMANTIC_PROFILE);
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"amount_band","type":"utf8","nullable":false},
+            {"name":"revenue","type":"int64","nullable":true},
+            {"name":"orders","type":"int64","nullable":false}
+        ])
+    );
+    let text = result["logical_plan"]["text"]
+        .as_str()
+        .ok_or("缺少逻辑计划文本")?;
+    for marker in ["Left Join", "CASE WHEN", "amount_band"] {
+        assert!(text.contains(marker), "{text}");
+    }
+    for (replacement, code) in [("42", "TYPE_ERROR"), ("amount", "UNKNOWN_FIELD")] {
+        let mut request = fixture()?;
+        request.metric_view.definition =
+            request.metric_view.definition.replace("'low'", replacement);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "definition");
+        assert_eq!(
+            result["error"]["path"],
+            "/metric_view/definition/dimensions/0/expr"
+        );
     }
     Ok(())
 }

@@ -12,6 +12,7 @@ cargo run --locked -p metric-cli -- --help
 fixtures=crates/metric-cli/tests/fixtures
 cargo run --locked -p metric-cli -- compile --request "$fixtures/request.json"
 cargo run --locked -p metric-cli -- compile --request "$fixtures/sql_source.json"
+cargo run --locked -p metric-cli -- compile --request "$fixtures/computed_dimension.json"
 cargo run --locked -p metric-cli -- compile --name sales_metrics \
   --metric-view "$fixtures/metrics.yaml" --catalog "$fixtures/catalog.json" \
   --query - < "$fixtures/query.sql"
@@ -39,9 +40,29 @@ SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值
 
 双表示例把 `sales` 左连接到 `customers`，按地区统计收入和订单数。未匹配的订单保留，输出列 `region` 可为空。每个匹配行都会参与后续过滤和聚合，客户编号重复可能导致订单被重复计入。
 
+## 定义计算维度
+
+[金额分档请求](crates/metric-cli/tests/fixtures/computed_dimension.json) 在同一双表来源上定义 `amount_band`。消费查询可以用这个公开名称过滤、分组和排序。
+
+```yaml
+dimensions:
+  - name: amount_band
+    expr: |
+      CASE WHEN net IS NULL THEN 'unpriced'
+           WHEN net >= 10 THEN 'high'
+           ELSE 'low' END
+```
+
+```sql
+SELECT amount_band, MEASURE(revenue) AS revenue, MEASURE(orders) AS orders
+FROM sales_metrics GROUP BY amount_band ORDER BY amount_band
+```
+
+表名来源也支持[搜索式 CASE](specs/003-computed-dimensions/spec.md)。`WHEN` 使用定义过滤条件的语法，按顺序取首个为真的分支。结果可以是来源列、字符串、整数、布尔值或 NULL。所有非 NULL 结果必须同型。省略 ELSE 时没有命中的行返回 NULL，全 NULL 的表达式无法推导类型。
+
 ## 验证
 
-[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md) 和 [002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md)、[002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md) 和 [003 计算维度 H301—H308](specs/003-computed-dimensions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

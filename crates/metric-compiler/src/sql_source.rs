@@ -20,7 +20,7 @@ pub(crate) struct BoundSelect {
     filter: Option<Expr>,
     projection: Vec<Expr>,
     pub columns: BTreeMap<String, BoundColumn>,
-    schema: SchemaRef,
+    pub schema: SchemaRef,
 }
 
 pub(crate) struct BoundJoin {

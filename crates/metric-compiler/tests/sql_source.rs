@@ -16,6 +16,9 @@ use metric_compiler::{
 };
 use serde_json::{Value as Json, json};
 
+#[path = "sql_source/computed_dimensions.rs"]
+mod computed_dimensions;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Providers = BTreeMap<usize, Arc<dyn TableProvider>>;
 
@@ -684,14 +687,19 @@ async fn join_rows(
     );
     let compiled = compile_with_sources(request, providers)?;
     assert_eq!(compiled.output_schema(), response.output_schema);
+    result_rows(&compiled).await
+}
+
+async fn result_rows(compiled: &CompiledQuery) -> TestResult<Json> {
     let mut rows = Vec::new();
-    for batch in execute(&compiled).await? {
+    for batch in execute(compiled).await? {
         for index in 0..batch.num_rows() {
             let mut row = Vec::new();
             for column in batch.columns() {
                 row.push(match ScalarValue::try_from_array(column, index)? {
                     ScalarValue::Utf8(value) => json!(value),
                     ScalarValue::Int64(value) => json!(value),
+                    ScalarValue::Boolean(value) => json!(value),
                     other => return Err(format!("非预期输出类型 {other:?}").into()),
                 });
             }
@@ -809,9 +817,7 @@ async fn source_definition_and_consumer_scopes_are_isolated() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
-async fn production_sources_never_scan_and_asset_contract_is_preserved() -> TestResult {
-    let compiled = compile(&grouped_request("LEFT JOIN")?)?;
+async fn assert_no_join_scans(compiled: &CompiledQuery) -> TestResult {
     let mut plans = vec![compiled.logical_plan()];
     let mut scans = BTreeMap::new();
     let mut joins = Vec::new();
@@ -856,6 +862,12 @@ async fn production_sources_never_scan_and_asset_contract_is_preserved() -> Test
         );
         assert_eq!(counts(), expected);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn production_sources_never_scan_and_asset_contract_is_preserved() -> TestResult {
+    assert_no_join_scans(&compile(&grouped_request("LEFT JOIN")?)?).await?;
     let asset = global_request(
         "sales",
         "amount",
