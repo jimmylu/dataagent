@@ -12,7 +12,7 @@
 - 结果允许非限定来源列、单引号字符串、int64 整数、布尔值或 NULL。所有有类型的结果必须严格同型，无隐式转换。NULL 采用该类型，缺省 ELSE 等价于返回 NULL。全 NULL 无法定型。
 - 可空性沿用固定版本 DataFusion 对来源 schema 和 CASE 的推导。缺 ELSE 或 ELSE 可空时结果可空。可达的可空 THEN 也使结果可空，能证明返回列非空的保护条件如 `WHEN net IS NOT NULL THEN net ELSE 0` 产生非空输出。条件可空本身不使输出可空。
 - 每个条件和结果只看表列或 SQL 投影列，按定义顺序校验全部维度及分支，包括未选维度和运行时不会命中的分支。消费层通过公开名使用维度，遵循原有分组和输出别名规则。
-- 简单 CASE、嵌套 CASE、算术、CAST、函数、聚合、维度互引、日期时间和 Decimal 不在范围内。来源、定义 filter、度量与消费 SQL 的表达式子集不扩展。后端下推和执行留待后续切片。
+- [004 标量函数维度](../004-scalar-dimensions/spec.md) 扩展了 THEN、ELSE，允许 `UPPER`、`LOWER` 和 `COALESCE`。WHEN 的范围保持不变。简单 CASE、嵌套 CASE、算术、CAST、其他函数、聚合、维度互引、日期时间和 Decimal 不在范围内。来源、定义 filter、度量与消费 SQL 的表达式子集不扩展。后端下推和执行留待后续切片。
 
 失败返回 HTTP 422 或 CLI 退出 2 并写 stderr。路径为 `/metric_view/definition/dimensions/{索引}/expr`，默认阶段 `definition`。解析失败或尾随内容为 `SQL_PARSE_ERROR`，语法超出子集为 `UNSUPPORTED_SYNTAX`，未知列为 `UNKNOWN_FIELD`，条件或结果类型冲突、全 NULL、非法数字为 `TYPE_ERROR`。解码后超过 16 KiB 或 AST 深度超过 64（含 CASE、括号、运算符与叶节点）为 `RESOURCE_LIMIT/request`。
 

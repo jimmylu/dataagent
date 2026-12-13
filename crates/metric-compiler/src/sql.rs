@@ -9,10 +9,11 @@ use datafusion::logical_expr::{
     Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
 };
 use datafusion::sql::sqlparser::ast::{
-    BinaryOperator, Expr as AstExpr, Ident, ObjectName, ObjectNamePart, Query, Select,
-    SelectFlavor, Statement, TableFactor, UnaryOperator, Value, Visit, Visitor, visit_expressions,
+    BinaryOperator, Expr as AstExpr, Function, FunctionArguments, Ident, ObjectName,
+    ObjectNamePart, Query, Select, SelectFlavor, Statement, TableFactor, UnaryOperator, Value,
+    Visit, Visitor, visit_expressions,
 };
-use datafusion::sql::sqlparser::dialect::PostgreSqlDialect;
+use datafusion::sql::sqlparser::dialect::{Dialect, PostgreSqlDialect};
 use datafusion::sql::sqlparser::keywords::Keyword;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
 use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
@@ -20,7 +21,7 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 use crate::{CompileError, ErrorCode, Stage};
 
 mod dimension;
-pub(crate) use dimension::bind_dimension;
+pub(crate) use dimension::{bind_dimension, parse_dimension};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
@@ -89,6 +90,15 @@ pub(crate) fn single_ident(name: &datafusion::sql::sqlparser::ast::ObjectName) -
     }
 }
 
+pub(crate) fn is_plain_function(function: &Function) -> bool {
+    !function.uses_odbc_syntax
+        && matches!(function.parameters, FunctionArguments::None)
+        && function.filter.is_none()
+        && function.null_treatment.is_none()
+        && function.over.is_none()
+        && function.within_group.is_empty()
+}
+
 /// 解析恰好一条或多条语句；stage和path由调用方指定。
 pub(crate) fn parse_statements(
     sql: &str,
@@ -131,18 +141,27 @@ pub(crate) fn parse_expression(
     stage: Stage,
     path: &str,
 ) -> Result<AstExpr, CompileError> {
+    parse_expression_with_dialect(sql, stage, path, &PostgreSqlDialect {})
+}
+
+fn parse_expression_with_dialect(
+    sql: &str,
+    stage: Stage,
+    path: &str,
+    dialect: &dyn Dialect,
+) -> Result<AstExpr, CompileError> {
     check_size(sql, path)?;
-    let mut parser = Parser::new(&PostgreSqlDialect {})
-        .with_recursion_limit(MAX_AST_DEPTH)
+    let tokenizer = Parser::new(&PostgreSqlDialect {})
         .try_with_sql(sql)
         .map_err(|error| parse_error(stage, path, error))?;
-    if parser.peek_keyword(Keyword::CASE) {
-        let tokens = parser.into_tokens();
+    let is_case = tokenizer.peek_keyword(Keyword::CASE);
+    let tokens = tokenizer.into_tokens();
+    if is_case {
         check_nesting(&tokens, path, MAX_AST_DEPTH - 1)?;
-        parser = Parser::new(&PostgreSqlDialect {})
-            .with_recursion_limit(MAX_AST_DEPTH + 1)
-            .with_tokens_with_locations(tokens);
     }
+    let mut parser = Parser::new(dialect)
+        .with_recursion_limit(MAX_AST_DEPTH + usize::from(is_case))
+        .with_tokens_with_locations(tokens);
     let expr = parser
         .parse_expr()
         .map_err(|error| parse_error(stage, path, error))?;

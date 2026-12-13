@@ -13,6 +13,7 @@ fixtures=crates/metric-cli/tests/fixtures
 cargo run --locked -p metric-cli -- compile --request "$fixtures/request.json"
 cargo run --locked -p metric-cli -- compile --request "$fixtures/sql_source.json"
 cargo run --locked -p metric-cli -- compile --request "$fixtures/computed_dimension.json"
+cargo run --locked -p metric-cli -- compile --request "$fixtures/scalar_dimension.json"
 cargo run --locked -p metric-cli -- compile --name sales_metrics \
   --metric-view "$fixtures/metrics.yaml" --catalog "$fixtures/catalog.json" \
   --query - < "$fixtures/query.sql"
@@ -58,11 +59,21 @@ SELECT amount_band, MEASURE(revenue) AS revenue, MEASURE(orders) AS orders
 FROM sales_metrics GROUP BY amount_band ORDER BY amount_band
 ```
 
-表名来源也支持[搜索式 CASE](specs/003-computed-dimensions/spec.md)。`WHEN` 使用定义过滤条件的语法，按顺序取首个为真的分支。结果可以是来源列、字符串、整数、布尔值或 NULL。所有非 NULL 结果必须同型。省略 ELSE 时没有命中的行返回 NULL，全 NULL 的表达式无法推导类型。
+表名来源也支持[搜索式 CASE](specs/003-computed-dimensions/spec.md)。`WHEN` 使用定义过滤条件的语法，按顺序取首个为真的分支。结果可以是来源列、字符串、整数、布尔值、NULL 或下列函数。所有有类型的结果必须同型。省略 ELSE 时没有命中的行返回 NULL，全为裸 NULL 的表达式无法推导类型。
+
+[地区归一化请求](crates/metric-cli/tests/fixtures/scalar_dimension.json) 把地区统一为大写，并将左连接未匹配的订单归到 `UNKNOWN` 组。
+
+```yaml
+dimensions:
+  - name: region
+    expr: COALESCE(UPPER(area), 'UNKNOWN')
+```
+
+两类来源均可使用[标量函数维度](specs/004-scalar-dimensions/spec.md)。`UPPER` 和 `LOWER` 接受一个字符串，保留 NULL。`COALESCE` 从至少两个同类型参数中取第一个非 NULL 值。示例的 `region` 为非空 utf8，消费查询可直接使用 `WHERE region <> 'UNKNOWN'`。
 
 ## 验证
 
-[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md)、[002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md) 和 [003 计算维度 H301—H308](specs/003-computed-dimensions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
+[001 语义编译 H101—H111](specs/001-semantic-compile/evidence.md)、[002 SQL 来源 H201—H210](specs/002-sql-source/evidence.md)、[003 计算维度 H301—H308](specs/003-computed-dimensions/evidence.md) 和 [004 标量函数维度 H401—H407](specs/004-scalar-dimensions/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 
 [当前范围](docs/PROJECT.md) · [SDD流程](docs/engineering/sdd.md) · [工程验证](docs/engineering/harness.md) · [首个切片](specs/000-harness/spec.md) · [研究与选型](docs/research/2026-12-11-ai-coding-harness.md) · [实际验证证据](specs/000-harness/evidence.md)
 

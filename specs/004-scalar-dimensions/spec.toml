@@ -1,0 +1,37 @@
+id = "004-scalar-dimensions"
+status = "implemented"
+
+[[acceptance]]
+id = "H401"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "normalizes_join_regions_without_production_scans"
+
+[[acceptance]]
+id = "H402"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "groups_case_variants_for_both_sources"
+
+[[acceptance]]
+id = "H403"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "combines_typed_functions_and_case_results"
+
+[[acceptance]]
+id = "H404"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "validates_every_argument_and_call_shape"
+
+[[acceptance]]
+id = "H405"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "keeps_other_expression_scopes_restricted"
+
+[[acceptance]]
+id = "H406"
+test_file = "crates/metric-compiler/tests/sql_source/scalar_dimensions.rs"
+test_name = "enforces_function_budgets"
+
+[[acceptance]]
+id = "H407"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_scalar_dimension_contract"

@@ -10,7 +10,7 @@ use datafusion::functions_aggregate::count::count_all;
 use datafusion::functions_aggregate::expr_fn::{count, count_distinct};
 use datafusion::logical_expr::Expr;
 use datafusion::sql::sqlparser::ast::{
-    DuplicateTreatment, Expr as AstExpr, Function, FunctionArg, FunctionArgExpr, FunctionArguments,
+    DuplicateTreatment, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
 };
 
 use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
@@ -222,16 +222,6 @@ fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
     Ok(())
 }
 
-/// 函数调用不得带FILTER、OVER、WITHIN GROUP、参数化等修饰。
-fn is_plain_function(function: &Function) -> bool {
-    !function.uses_odbc_syntax
-        && matches!(function.parameters, FunctionArguments::None)
-        && function.filter.is_none()
-        && function.null_treatment.is_none()
-        && function.over.is_none()
-        && function.within_group.is_empty()
-}
-
 fn bind_measure(
     expr: &AstExpr,
     columns: &BTreeMap<String, BoundColumn>,
@@ -256,7 +246,7 @@ fn bind_measure(
         Some(DuplicateTreatment::Distinct) => true,
         Some(DuplicateTreatment::All) => return Err(unsupported(path, expr)),
     };
-    if !is_plain_function(function) || !list.clauses.is_empty() || list.args.len() != 1 {
+    if !sql::is_plain_function(function) || !list.clauses.is_empty() || list.args.len() != 1 {
         return Err(unsupported(path, expr));
     }
     let column = match &list.args[0] {
@@ -354,7 +344,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
             ));
         }
         let expr_path = format!("{path}/expr");
-        let ast = sql::parse_expression(&dimension.expr, Stage::Definition, &expr_path)?;
+        let ast = sql::parse_dimension(&dimension.expr, &expr_path)?;
         let scope = Scope {
             path: &expr_path,
             ..scope

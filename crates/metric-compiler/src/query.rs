@@ -86,13 +86,7 @@ fn well_formed_measure(function: &Function) -> bool {
         }
         _ => false,
     };
-    single_argument
-        && !function.uses_odbc_syntax
-        && matches!(function.parameters, FunctionArguments::None)
-        && function.filter.is_none()
-        && function.null_treatment.is_none()
-        && function.over.is_none()
-        && function.within_group.is_empty()
+    single_argument && sql::is_plain_function(function)
 }
 
 fn is_reference(expr: &AstExpr) -> bool {

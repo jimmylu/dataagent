@@ -1,9 +1,111 @@
-use datafusion::common::{DFSchema, ScalarValue};
-use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, lit};
-use datafusion::sql::sqlparser::ast::{Expr as AstExpr, Value};
+use std::any::TypeId;
 
-use super::{BoundColumn, Operand, ScalarType, Scope, bind_predicate, operand};
-use crate::CompileError;
+use datafusion::common::{DFSchema, ScalarValue};
+use datafusion::functions::{
+    core::coalesce,
+    string::{lower, upper},
+};
+use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, lit};
+use datafusion::sql::sqlparser::ast::{
+    CaseWhen, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments, Value,
+};
+use datafusion::sql::sqlparser::dialect::{Dialect, PostgreSqlDialect, Precedence};
+use datafusion::sql::sqlparser::keywords::Keyword;
+use datafusion::sql::sqlparser::parser::{Parser, ParserError};
+
+use super::{
+    BoundColumn, Operand, ScalarType, Scope, bind_predicate, fold, is_plain_function, operand,
+    single_ident,
+};
+use crate::{CompileError, Stage};
+
+#[derive(Debug)]
+struct DimensionDialect;
+
+impl Dialect for DimensionDialect {
+    fn dialect(&self) -> TypeId {
+        PostgreSqlDialect {}.dialect()
+    }
+
+    fn is_identifier_start(&self, character: char) -> bool {
+        PostgreSqlDialect {}.is_identifier_start(character)
+    }
+
+    fn is_identifier_part(&self, character: char) -> bool {
+        PostgreSqlDialect {}.is_identifier_part(character)
+    }
+
+    fn is_reserved_for_identifier(&self, keyword: Keyword) -> bool {
+        PostgreSqlDialect {}.is_reserved_for_identifier(keyword)
+    }
+
+    fn prec_value(&self, precedence: Precedence) -> u8 {
+        PostgreSqlDialect {}.prec_value(precedence)
+    }
+
+    fn get_next_precedence(&self, parser: &Parser) -> Option<Result<u8, ParserError>> {
+        PostgreSqlDialect {}.get_next_precedence(parser)
+    }
+
+    fn supports_filter_during_aggregation(&self) -> bool {
+        true
+    }
+
+    fn supports_notnull_operator(&self) -> bool {
+        true
+    }
+
+    fn supports_named_fn_args_with_expr_name(&self) -> bool {
+        false
+    }
+}
+
+pub(crate) fn parse_dimension(sql: &str, path: &str) -> Result<AstExpr, CompileError> {
+    super::parse_expression_with_dialect(sql, Stage::Definition, path, &DimensionDialect)
+}
+
+fn typed_null(data_type: ScalarType) -> Result<Expr, CompileError> {
+    ScalarValue::try_new_null(&data_type.data_type())
+        .map(lit)
+        .map_err(CompileError::planner)
+}
+
+fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
+    let AstExpr::Function(function) = expr else {
+        return Err(scope.unsupported(expr));
+    };
+    let FunctionArguments::List(list) = &function.args else {
+        return Err(scope.unsupported(expr));
+    };
+    if !is_plain_function(function)
+        || list.duplicate_treatment.is_some()
+        || !list.clauses.is_empty()
+    {
+        return Err(scope.unsupported(expr));
+    }
+    let name = single_ident(&function.name).ok_or_else(|| scope.unsupported(expr))?;
+    let (builtin, mut result_type) = match (fold(name).as_str(), list.args.len()) {
+        ("upper", 1) => (upper(), Some(ScalarType::Utf8)),
+        ("lower", 1) => (lower(), Some(ScalarType::Utf8)),
+        ("coalesce", 2..) => (coalesce(), None),
+        _ => return Err(scope.unsupported(expr)),
+    };
+    let mut args = Vec::with_capacity(list.args.len());
+    for arg in &list.args {
+        let FunctionArg::Unnamed(FunctionArgExpr::Expr(value)) = arg else {
+            return Err(scope.unsupported(expr));
+        };
+        args.push(bind_result(value, scope, &mut result_type)?);
+    }
+    let data_type = result_type
+        .ok_or_else(|| scope.type_error("COALESCE至少需要一个有类型的参数".to_owned()))?;
+    let null = typed_null(data_type)?;
+    let args = args
+        .into_iter()
+        .map(|arg| arg.unwrap_or_else(|| null.clone()))
+        .collect();
+    Ok((builtin.call(args), data_type))
+}
 
 fn bind_result(
     expr: &AstExpr,
@@ -13,14 +115,17 @@ fn bind_result(
     if matches!(expr, AstExpr::Value(value) if value.value == Value::Null) {
         return Ok(None);
     }
-    let (value, data_type) = match operand(scope, expr)? {
-        Operand::Column(column, data_type) => (column, data_type),
-        Operand::Literal(literal) => literal.into_typed(),
+    let (value, data_type) = match expr {
+        AstExpr::Function(_) => bind_function(expr, scope)?,
+        _ => match operand(scope, expr)? {
+            Operand::Column(column, data_type) => (column, data_type),
+            Operand::Literal(literal) => literal.into_typed(),
+        },
     };
     let expected = result_type.get_or_insert(data_type);
     if *expected != data_type {
         return Err(scope.type_error(format!(
-            "CASE结果类型不一致，预期{}，实际{}",
+            "表达式类型不一致，预期{}，实际{}",
             expected.tag(),
             data_type.tag()
         )));
@@ -36,15 +141,29 @@ pub(crate) fn bind_dimension(
     if matches!(expr, AstExpr::Identifier(_)) {
         return scope.column(expr).cloned();
     }
-    let AstExpr::Case {
-        operand: None,
-        conditions,
-        else_result,
-        ..
-    } = expr
-    else {
-        return Err(scope.unsupported(expr));
+    let (expr, data_type) = match expr {
+        AstExpr::Function(_) => bind_function(expr, scope)?,
+        AstExpr::Case {
+            operand: None,
+            conditions,
+            else_result,
+            ..
+        } => bind_case(conditions, else_result.as_deref(), scope)?,
+        _ => return Err(scope.unsupported(expr)),
     };
+    let nullable = expr.nullable(schema).map_err(CompileError::planner)?;
+    Ok(BoundColumn {
+        expr,
+        data_type,
+        nullable,
+    })
+}
+
+fn bind_case(
+    conditions: &[CaseWhen],
+    else_result: Option<&AstExpr>,
+    scope: &Scope<'_>,
+) -> Result<(Expr, ScalarType), CompileError> {
     let mut result_type = None;
     let mut branches = Vec::with_capacity(conditions.len());
     for branch in conditions {
@@ -58,17 +177,12 @@ pub(crate) fn bind_dimension(
     };
     let data_type = result_type
         .ok_or_else(|| scope.type_error("CASE至少需要一个非NULL类型的结果".to_owned()))?;
-    let null = ScalarValue::try_new_null(&data_type.data_type()).map_err(CompileError::planner)?;
-    let typed = |value: Option<Expr>| Box::new(value.unwrap_or_else(|| lit(null.clone())));
+    let null = typed_null(data_type)?;
+    let typed = |value: Option<Expr>| Box::new(value.unwrap_or_else(|| null.clone()));
     let branches = branches
         .into_iter()
         .map(|(predicate, value)| (Box::new(predicate), typed(value)))
         .collect();
     let expr = Expr::Case(Case::new(None, branches, Some(typed(fallback))));
-    let nullable = expr.nullable(schema).map_err(CompileError::planner)?;
-    Ok(BoundColumn {
-        expr,
-        data_type,
-        nullable,
-    })
+    Ok((expr, data_type))
 }
