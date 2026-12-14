@@ -19,7 +19,10 @@ use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_id
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, checked_sum, sql_source};
 
 mod composite;
+mod derived;
 mod scalar;
+
+pub(crate) use derived::ExpansionBudget;
 
 pub(crate) const MAX_COLUMNS: usize = 128;
 pub(crate) const SOURCE_PATH: &str = "/metric_view/definition/source";
@@ -40,7 +43,7 @@ pub(crate) struct BoundDefinition {
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
     pub dimensions: Vec<BoundField>,
-    pub measures: Vec<BoundField>,
+    pub measures: Vec<derived::BoundMeasure>,
 }
 
 fn error(code: ErrorCode, path: &str, message: impl Into<String>) -> CompileError {
@@ -304,37 +307,34 @@ fn bind_aggregate(
     signature.bind(&name, sql::bind_row(value, scope, schema)?, path)
 }
 
-fn bind_fields(
+struct ParsedField {
+    name: String,
+    path: String,
+    expr: AstExpr,
+}
+
+fn parse_field(
     kind: &str,
-    fields: Vec<metric_view::NamedExpr>,
+    index: usize,
+    field: metric_view::NamedExpr,
     public: &mut BTreeSet<String>,
-    scope: &Scope<'_>,
-    schema: &DFSchema,
-    bind_value: fn(&AstExpr, &Scope<'_>, &DFSchema) -> Result<BoundColumn, CompileError>,
-) -> Result<Vec<BoundField>, CompileError> {
-    let mut bound = Vec::with_capacity(fields.len());
-    for (index, field) in fields.into_iter().enumerate() {
-        let path = format!("{}/{kind}/{index}", metric_view::PATH);
-        check_name(&field.name, &format!("{path}/name"))?;
-        if !public.insert(field.name.clone()) {
-            return Err(error(
-                ErrorCode::InvalidDefinition,
-                &format!("{path}/name"),
-                format!("公开名称{}重复", field.name),
-            ));
-        }
-        let expr_path = format!("{path}/expr");
-        let ast = sql::parse_field(&field.expr, &expr_path)?;
-        let scope = Scope {
-            path: &expr_path,
-            ..*scope
-        };
-        bound.push(BoundField {
-            name: field.name,
-            value: bind_value(&ast, &scope, schema)?,
-        });
+) -> Result<ParsedField, CompileError> {
+    let path = format!("{}/{kind}/{index}", metric_view::PATH);
+    check_name(&field.name, &format!("{path}/name"))?;
+    if !public.insert(field.name.clone()) {
+        return Err(error(
+            ErrorCode::InvalidDefinition,
+            &format!("{path}/name"),
+            format!("公开名称{}重复", field.name),
+        ));
     }
-    Ok(bound)
+    let path = format!("{path}/expr");
+    let expr = sql::parse_field(&field.expr, &path)?;
+    Ok(ParsedField {
+        name: field.name,
+        path,
+        expr,
+    })
 }
 
 /// 按请求→定义体结构→source及其catalog表→filter、维度、度量的顺序校验并绑定。
@@ -396,22 +396,25 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
 
     let mut public = BTreeSet::new();
     let schema = DFSchema::try_from(Arc::clone(schema)).map_err(CompileError::planner)?;
-    let dimensions = bind_fields(
-        "dimensions",
-        view.dimensions,
-        &mut public,
-        &scope,
-        &schema,
-        sql::bind_row,
-    )?;
-    let measures = bind_fields(
-        "measures",
-        view.measures,
-        &mut public,
-        &scope,
-        &schema,
-        scalar::bind_measure,
-    )?;
+    let mut dimensions = Vec::with_capacity(view.dimensions.len());
+    for (index, field) in view.dimensions.into_iter().enumerate() {
+        let field = parse_field("dimensions", index, field, &mut public)?;
+        let scope = Scope {
+            path: &field.path,
+            ..scope
+        };
+        dimensions.push(BoundField {
+            name: field.name,
+            value: sql::bind_row(&field.expr, &scope, &schema)?,
+        });
+    }
+    let fields = view
+        .measures
+        .into_iter()
+        .enumerate()
+        .map(|(index, field)| parse_field("measures", index, field, &mut public))
+        .collect::<Result<Vec<_>, _>>()?;
+    let measures = derived::bind(&fields, &scope, &schema)?;
 
     Ok(BoundDefinition {
         name: name.clone(),

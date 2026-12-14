@@ -113,6 +113,7 @@ pub async fn cases() -> Result<Vec<Case>> {
     let table = Arc::new(orders()?);
     let measures = "MEASURE(weighted_price) AS price, MEASURE(total) AS total, MEASURE(mean) AS mean_amount, MEASURE(buyers) AS buyers";
     let global = format!("SELECT {measures} FROM sales_metrics");
+    let derived = "MEASURE(profit) AS profit, MEASURE(profit_pct) AS pct";
     let scalars = "MEASURE(percent_value) AS pct, MEASURE(fallback) AS rounded_total, MEASURE(conditional) AS chosen";
     let enumerate = "SELECT category FROM sales_metrics GROUP BY category ORDER BY category";
     let mut cases = Vec::new();
@@ -173,6 +174,10 @@ pub async fn cases() -> Result<Vec<Case>> {
         ("scalar_groups", "bucket", format!("SELECT category, {scalars} FROM sales_metrics GROUP BY category ORDER BY category"), rows("1 60.02 3.01 3.011\n2 NULL 0.00 NULL\nNULL NULL -1.01 NULL")),
         ("scalar_empty", "bucket", format!("SELECT {scalars} FROM sales_metrics WHERE category > 100"), rows("NULL 0.00 NULL")),
         ("scalar_overflow", "bucket", "SELECT MEASURE(too_many) AS too_many FROM sales_metrics".into(), Outcome::Error("overflow")),
+        ("derived_groups", "bucket", format!("SELECT category, {derived} FROM sales_metrics GROUP BY category ORDER BY category"), rows("1 2.006 39.98\n2 NULL NULL\nNULL 1.005 NULL")),
+        ("derived_global", "bucket", format!("SELECT {derived} FROM sales_metrics"), rows("3.011 60.02")),
+        ("derived_empty", "bucket", format!("SELECT {derived} FROM sales_metrics WHERE category > 100"), rows("NULL NULL")),
+        ("derived_overflow", "bucket", "SELECT MEASURE(overflow_copy) AS excess FROM sales_metrics".into(), Outcome::Error("overflow")),
     ] {
         let mut request = CompileRequest::from_json(include_bytes!(
             "../../../metric-cli/tests/fixtures/composite_measures.json"
@@ -227,6 +232,12 @@ measures:
     expr: CASE WHEN SUM(amount) > 0 THEN SUM(amount) END
   - name: too_many
     expr: SUM(quantity) + 9223372036854775807
+  - name: profit_pct
+    expr: ROUND(MEASURE(profit) / MEASURE(gross) * 100, 2)
+  - name: profit
+    expr: MEASURE(gross) - MEASURE(total)
+  - name: overflow_copy
+    expr: MEASURE(too_many)
 "
         );
         request.query = query;

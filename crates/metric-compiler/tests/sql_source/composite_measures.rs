@@ -274,15 +274,22 @@ async fn propagates_errors_at_each_stage() -> TestResult {
 
 #[test]
 fn enforces_composite_scope_and_limits() -> TestResult {
+    compile(&formula("SUM(amount) + MEASURE(priced)")?)?;
+    assert_failure(
+        compile(&formula("SUM(amount) + MEASURE(total)")?),
+        ErrorCode::InvalidDefinition,
+        Stage::Definition,
+        PATH,
+    );
     for (code, expressions) in [
         (
             ErrorCode::UnsupportedSyntax,
             &[
                 "SUM(amount) + amount",
-                "SUM(amount) + MEASURE(priced)",
+                "SUM(amount) + MEASURE(priced + 1)",
                 "SUM(amount) / total",
                 "SUM(amount) + SUM(MAX(amount))",
-                "SUM(amount) + MEASURE(total)",
+                "SUM(amount) + MEASURE(DISTINCT total)",
                 "SUM(amount) % COUNT(*)",
                 "COUNT(*) + COUNT(*) OVER ()",
                 "COALESCE(SUM(amount))",

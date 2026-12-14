@@ -37,7 +37,7 @@ curl -sS -H 'Content-Type: application/json' \
 | [表名](specs/001-semantic-compile/spec.md) | [request.json](crates/metric-cli/tests/fixtures/request.json) | `semantic_compile_v1` |
 | [受限 SELECT](specs/002-sql-source/spec.md) | [sql_source.json](crates/metric-cli/tests/fixtures/sql_source.json) | `semantic_compile_sql_source_v1` |
 
-SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和度量只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
+SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和聚合参数只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
 
 双表示例把 `sales` 左连接到 `customers`，按地区统计收入和订单数。未匹配的订单保留，输出列 `region` 可为空。每个匹配行都会参与后续过滤和聚合，客户编号重复可能导致订单被重复计入。
 
@@ -220,7 +220,7 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_r
 
 ### 聚合后换算与条件计算
 
-[017 聚合后表达式](specs/017-aggregate-scalar-expressions/spec.md) 支持数值常量、ROUND、COALESCE 和搜索式 CASE。每个度量都需包含聚合。
+[017 聚合后表达式](specs/017-aggregate-scalar-expressions/spec.md) 支持数值常量、ROUND、COALESCE 和搜索式 CASE。每个度量展开后都需包含聚合。
 
 ```yaml
 measures:
@@ -236,6 +236,28 @@ measures:
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/aggregate_scalars.json
+```
+
+### 从收入和成本派生利润与毛利率
+
+在同一模型里用 `MEASURE(name)` 引用其他度量，可以先写业务公式，再声明基础度量。`SUM(cost)` 读取来源列，`MEASURE(cost)` 读取聚合结果。
+
+```yaml
+measures:
+  - name: margin
+    expr: ROUND(MEASURE(profit) / MEASURE(revenue) * 100, 2)
+  - name: profit
+    expr: MEASURE(revenue) - MEASURE(cost)
+  - name: revenue
+    expr: SUM(amount)
+  - name: cost
+    expr: SUM(cost)
+```
+
+按类别分组时，每组分别汇总收入和成本。去掉分组后，按全局汇总值重算毛利率。收入为零时毛利率为 NULL。编译器拒绝循环引用，并检查[展开深度和规模](specs/018-derived-measures/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/derived_measures.json
 ```
 
 ### 评估后端能力
@@ -278,7 +300,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[22 个用例](specs/017-aggregate-scalar-expressions/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[26 个用例](specs/018-derived-measures/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在四个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

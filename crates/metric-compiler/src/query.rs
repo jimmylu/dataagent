@@ -10,7 +10,7 @@ use datafusion::sql::sqlparser::ast::{
     LimitClause, OrderByKind, Select, SelectItem, SetExpr, Statement, TableFactor, Value,
 };
 
-use crate::definition::BoundDefinition;
+use crate::definition::{BoundDefinition, ExpansionBudget};
 use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
@@ -305,6 +305,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
     };
 
     let mut outputs = Vec::new();
+    let mut expansion = ExpansionBudget::default();
     let mut output_names = BTreeSet::new();
     let mut group = Vec::new();
     for item in &select.projection {
@@ -332,6 +333,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                         "MEASURE输出必须显式指定别名",
                     ));
                 };
+                expansion.charge(definition.measures[measure].expansion, QUERY_PATH)?;
                 Output::Measure { measure, name }
             }
             _ => {

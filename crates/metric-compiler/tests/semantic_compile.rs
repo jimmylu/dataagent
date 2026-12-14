@@ -1044,8 +1044,8 @@ async fn validates_all_definitions_and_types() -> TestResult {
             "/metric_view/definition/measures/1/expr",
         ),
         (
-            "度量内使用MEASURE",
-            |d| d["measures"][1]["expr"] = json!("MEASURE(revenue)"),
+            "聚合内使用MEASURE",
+            |d| d["measures"][1]["expr"] = json!("SUM(MEASURE(revenue))"),
             ErrorCode::UnsupportedSyntax,
             "/metric_view/definition/measures/1/expr",
         ),

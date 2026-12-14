@@ -4,7 +4,7 @@
 
 ## 迭代顺序
 
-下一规划切片为 **018 同一模型内的度量互引**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
+下一规划切片为 **019 HAVING 度量过滤**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M6 高级分析指标 | 待拆分 | 支持跨时间、跨粒度的分析 |
 | M7 指标资产管理与服务治理 | 待拆分 | 管理模型版本、依赖和服务生命周期 |
 
-原计划的来源子查询顺延至 021。018 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
+原计划的来源子查询顺延至 021。019 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
 
 ## M1 基础语义编译
 
@@ -88,7 +88,7 @@
 | P0 · [015 decimal-arithmetic](../../specs/015-decimal-arithmetic/spec.md) | Decimal 行级加减乘，已[验收](../../specs/015-decimal-arithmetic/evidence.md) | 支持 Decimal 单价乘整数数量、金额乘小数税率和折后金额。明确整数提升、结果精度、小数位、中间溢出及后续 SUM 的范围 |
 | P0 · [016 decimal-ratios](../../specs/016-decimal-ratios/spec.md) | Decimal 分母与比例，已[验收](../../specs/016-decimal-ratios/evidence.md) | 支持 `(SUM(amount) - SUM(cost)) / SUM(amount)`。按查询粒度重算，商为可空 `decimal(38,6)` |
 | P0 · [017 aggregate-scalar-expressions](../../specs/017-aggregate-scalar-expressions/spec.md) | 聚合后常量与标量表达式，已[验收](../../specs/017-aggregate-scalar-expressions/evidence.md) | 支持单位换算、百分比、外层 ROUND、COALESCE 和 CASE。验证常量定型、条件分支、空集和舍入顺序 |
-| P0 · 018 derived-measures | 同一模型内的度量互引 | 支持从收入和成本派生利润，再从利润和收入派生毛利率。区分来源列和度量名称，验证依赖展开、循环检测、复用、深度及规模限制 |
+| P0 · [018 derived-measures](../../specs/018-derived-measures/spec.md) | 同一模型内的度量互引，已[验收](../../specs/018-derived-measures/evidence.md) | 支持从收入和成本派生利润，再从利润和收入派生毛利率。区分来源列和度量名称，验证依赖展开、循环检测、复用、深度及规模限制 |
 | P1 · 019 measure-filtering | HAVING 度量过滤 | 验证 WHERE 先过滤明细行，HAVING 按聚合及派生度量结果筛选分组，最后排序并应用 LIMIT。明确别名作用域和 NULL 行为 |
 | P0 · 020 business-metric-parity | 业务模型综合验收 | 用下列电商和广告模型对照 DataFusion 与 Doris，记录每个指标的定义、输入、人工预期和两端实际结果 |
 

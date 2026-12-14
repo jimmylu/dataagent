@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use datafusion::arrow::datatypes::DataType;
 use datafusion::common::{DFSchema, tree_node::TreeNode};
 use datafusion::functions::core::coalesce;
@@ -10,15 +12,22 @@ use datafusion::sql::sqlparser::ast::{
 };
 
 use super::{
-    BoundColumn, CompileError, ScalarType, Scope, bind_aggregate, composite, sql, unsupported,
+    BoundColumn, CompileError, ScalarType, Scope, bind_aggregate, composite, derived, sql,
+    unsupported,
 };
 
 pub(super) fn bind_measure(
     expr: &AstExpr,
     scope: &Scope<'_>,
     schema: &DFSchema,
+    measures: &BTreeMap<usize, derived::BoundMeasure>,
 ) -> Result<BoundColumn, CompileError> {
-    let result = Measure { scope, schema }.value(expr)?;
+    let result = Measure {
+        scope,
+        schema,
+        measures,
+    }
+    .value(expr)?;
     if !result
         .expr
         .exists(|node| Ok(matches!(node, Expr::AggregateFunction(_))))
@@ -32,6 +41,7 @@ pub(super) fn bind_measure(
 struct Measure<'a> {
     scope: &'a Scope<'a>,
     schema: &'a DFSchema,
+    measures: &'a BTreeMap<usize, derived::BoundMeasure>,
 }
 
 fn unnest(mut expr: &AstExpr) -> &AstExpr {
@@ -61,6 +71,15 @@ impl Measure<'_> {
                 let name = sql::single_ident(&function.name)
                     .map(sql::fold)
                     .ok_or_else(invalid)?;
+                if name == "measure" {
+                    let target = derived::reference(function).ok_or_else(invalid)?;
+                    return self
+                        .measures
+                        .values()
+                        .find(|measure| measure.name == target)
+                        .map(|measure| measure.value.clone())
+                        .ok_or_else(invalid);
+                }
                 if !matches!(name.as_str(), "round" | "coalesce") {
                     return bind_aggregate(expr, self.scope, self.schema);
                 }

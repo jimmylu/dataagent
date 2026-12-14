@@ -2,8 +2,7 @@ use super::decimal_semantics::{amounts, coefficients, payments};
 use super::*;
 use datafusion::arrow::array::Decimal128Array;
 
-#[tokio::test]
-async fn decimal_ratios_at_query_grain() -> TestResult {
+pub(super) fn sales() -> TestResult<Arc<dyn TableProvider>> {
     let amounts = Decimal128Array::from(vec![
         Some(1000),
         Some(2000),
@@ -24,8 +23,15 @@ async fn decimal_ratios_at_query_grain() -> TestResult {
         ("amount", Arc::new(amounts) as _, true),
         ("cost", Arc::new(costs) as _, true),
     ])?;
-    let table: Arc<dyn TableProvider> =
-        Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    Ok(Arc::new(MemTable::try_new(
+        batch.schema(),
+        vec![vec![batch]],
+    )?))
+}
+
+#[tokio::test]
+async fn decimal_ratios_at_query_grain() -> TestResult {
+    let table = sales()?;
     let select = "SELECT bucket, amount, cost FROM sales";
     for source in [select, "sales"] {
         let mut input = CompileRequest::from_json(include_bytes!(

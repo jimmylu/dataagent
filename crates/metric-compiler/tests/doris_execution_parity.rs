@@ -5,7 +5,7 @@ use parity::{Budget, Lab, Outcome, Result, cases};
 #[tokio::test]
 async fn checks_local_oracle() -> Result<()> {
     let cases = cases().await?;
-    assert_eq!(cases.len(), 22);
+    assert_eq!(cases.len(), 26);
     for case in cases {
         assert!(!case.candidate.params.is_empty());
         assert_eq!(
@@ -77,7 +77,7 @@ async fn checks_arithmetic_errors() -> Result<()> {
         .iter()
         .filter(|case| matches!(case.expected, Outcome::Error(_)))
         .collect::<Vec<_>>();
-    assert_eq!(errors.len(), 9);
+    assert_eq!(errors.len(), 10);
     for case in errors {
         assert!(
             case.compare(&case.candidate.output_schema, &vec![vec![None]])

@@ -38,6 +38,7 @@ fn emits_without_execution() -> TestResult {
         "decimal_arithmetic",
         "decimal_ratios",
         "aggregate_scalars",
+        "derived_measures",
         "average_measures",
         "composite_measures",
     ] {
@@ -235,6 +236,37 @@ fn validates_aggregate_scalars_nullability() -> TestResult {
         candidate.validate_result(&wire, &rows),
         Err(DorisResultError::ColumnMismatch(1))
     );
+    Ok(())
+}
+
+#[test]
+fn emits_derived_measures() -> TestResult {
+    let compiled = compile(&request("derived_measures")?)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert_eq!(candidate.sql.matches("SUM(").count(), 2);
+    assert!(!candidate.sql.to_ascii_uppercase().contains("MEASURE("));
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    let sums = candidate
+        .report
+        .details
+        .iter()
+        .filter(|detail| detail.operation == Operation::Sum)
+        .collect::<Vec<_>>();
+    assert_eq!(sums.len(), 2);
+    for sum in sums {
+        assert!(sum.outputs.iter().any(|name| name == "profit"));
+        assert!(sum.outputs.iter().any(|name| name == "margin"));
+    }
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 2), false);
+        let error = compiled
+            .emit_doris(&snapshot)
+            .err()
+            .ok_or("unexpected SQL")?;
+        assert_eq!(error.reason, Reason::DataLoss);
+    }
     Ok(())
 }
 

@@ -32,6 +32,8 @@ mod decimal_arithmetic;
 mod decimal_ratios;
 #[path = "sql_source/decimal_semantics.rs"]
 mod decimal_semantics;
+#[path = "sql_source/derived_measures.rs"]
+mod derived_measures;
 #[path = "sql_source/dimension_only.rs"]
 mod dimension_only;
 #[path = "sql_source/measure_inputs.rs"]

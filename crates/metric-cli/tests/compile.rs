@@ -451,6 +451,33 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_derived_measures() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/derived_measures.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"category","type":"int64","nullable":false},
+            {"name":"profit","type":"decimal(23,3)","nullable":true},
+            {"name":"margin","type":"decimal(38,2)","nullable":true}
+        ])
+    );
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("SUM(cost)", "MEASURE(margin)");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "INVALID_DEFINITION");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(
+        result["error"]["path"],
+        "/metric_view/definition/measures/3/expr"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_aggregate_scalars() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/aggregate_scalars.json"))?;

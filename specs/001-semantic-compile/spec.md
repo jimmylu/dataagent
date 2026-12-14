@@ -70,7 +70,7 @@ metric_view.name、被引用表名的各段及其列名、维度和度量名均�
 ## 表达式与查询子集
 
 - dimension.expr 允许源列引用、[003 搜索式 CASE](../003-computed-dimensions/spec.md)、[004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)，可通过公开名称重命名。禁止聚合、MEASURE 及引用其他定义字段。
-- measure.expr 允许 `SUM(expr)`、`MIN(expr)`、`MAX(expr)`、`AVG(expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`，以及 [011 聚合结果组合](../011-composite-measures/spec.md)。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合及定义间引用。未被查询使用的定义也必须校验。
+- measure.expr 允许 `SUM(expr)`、`MIN(expr)`、`MAX(expr)`、`AVG(expr)`、`COUNT(*)`、`COUNT(expr)`、`COUNT(DISTINCT expr)`，以及 [011 聚合结果组合](../011-composite-measures/spec.md)。参数按 [006 聚合参数表达式](../006-measure-input-expressions/spec.md) 绑定到来源输出列，签名见 [007 类型化聚合](../007-typed-aggregates/spec.md)。拒绝嵌套聚合。聚合外可按 [018 派生度量](../018-derived-measures/spec.md) 显式引用同模型度量。未被查询使用的定义也必须校验。
 - filter 及查询 WHERE 只接受列与同类型字面量的 `= <> < <= > >=` 比较（boolean 仅 `= <>`）、`IS NULL`、`IS NOT NULL`、`AND/OR/NOT` 和括号。数字按列类型精确解析为 int64 或 Decimal。定义 filter 绑定源列，消费 WHERE 绑定公开维度，均发生于聚合之前。
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY 仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。SELECT 至少输出一列，所选维度和分组维度的集合必须一致。[008 纯维度查询](../008-dimension-only-query/spec.md) 允许显式分组时省略 MEASURE。仅选择度量时仍为全局聚合。
@@ -102,7 +102,7 @@ SQL语法解析与语义支持分开报告；合法PG AST超出本子集时返�
 
 output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展示，不承诺跨DataFusion版本文本稳定，不是目标SQL或可反序列化的公共IR。响应来自已绑定且类型检查通过的实际计划；内部不得有MEASURE/未解析指标节点。生产编译路径不得collect或执行TableProvider扫描；schema-only provider的scan应明确失败以防意外执行。
 
-错误结构：`{"error":{"code":"UNKNOWN_FIELD","stage":"query_bind","path":"/query","message":"..."}}`。code/stage/path为稳定机器字段，message不作为精确匹配合同。path是指向请求字段的JSON Pointer；定义体内部按解析后的YAML结构继续寻址，例如`/metric_view/definition/measures/0/expr`，YAML语法错误定位到`/metric_view/definition`并在message中给出行列。根错误用空字符串，不强制首版提供SQL字符偏移。一次返回首个错误，校验顺序为：请求（含定义体尺寸）→视图名称→定义体YAML结构（含measures至少一个）→source及其引用的catalog表→视图名称与表名冲突→filter、维度、度量（声明顺序）→查询。
+错误结构：`{"error":{"code":"UNKNOWN_FIELD","stage":"query_bind","path":"/query","message":"..."}}`。code/stage/path为稳定机器字段，message不作为精确匹配合同。path是指向请求字段的JSON Pointer；定义体内部按解析后的YAML结构继续寻址，例如`/metric_view/definition/measures/0/expr`，YAML语法错误定位到`/metric_view/definition`并在message中给出行列。根错误用空字符串，不强制首版提供SQL字符偏移。一次返回首个错误，校验顺序为：请求（含定义体尺寸）→视图名称→定义体YAML结构（含measures至少一个）→source及其引用的catalog表→视图名称与表名冲突→filter、维度、度量（按声明顺序解析，按依赖绑定）→查询。
 
 | 情形 | HTTP | code | stage |
 |---|---:|---|---|
@@ -141,7 +141,7 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 | H104 | 无定义filter时SUM(amount)=41、COUNT(*)=6、COUNT(amount)=5、COUNT(DISTINCT region)=2；空输入全局SUM=NULL/COUNT=0，分组为空；两行int64::MAX与1的SUM执行报溢出，不绕回。 |
 | H105 | 消费查询直接访问amount、source表sales或裸revenue分别报UNKNOWN_FIELD、UNKNOWN_RELATION、INVALID_MEASURE；MEASURE(region)、MEASURE(revenue+1)、错误位置、DISTINCT/FILTER/OVER修饰均报INVALID_MEASURE。 |
 | H106 | SQL解析错误定位/query或具体/definition/.../expr。消费查询中的 JOIN、子查询、HAVING 及星号等合法但超范围 AST 报 UNSUPPORTED_SYNTAX。多条语句拒绝，不能只编译第一条。 |
-| H107 | 重名、未知源列、SUM(utf8)、非法布尔filter、定义间引用及未被使用的坏度量均拒绝；分别断言code/stage/path，不能只断言失败。 |
+| H107 | 重名、未知源列、SUM(utf8)、非法布尔filter、聚合参数引用度量及未被使用的坏度量均拒绝；分别断言code/stage/path，不能只断言失败。 |
 | H108 | 不支持的profile/type、未知JSON字段、所有预算边界与超限、深度限制及非JSON请求按合同拒绝；4个许可均被持有时下一请求返回COMPILER_BUSY，取消请求不能提前释放运行中任务许可。 |
 | H109 | API和CLI处理同一fixture产生相同schema和错误code/stage/path；CLI文件/stdin、退出码与输出流正确；生产编译路径的扫描计数为0；实际HTTP与CLI冒烟通过。 |
 | H110 | 分组缺失、输出重名和非法GROUP BY拒绝；ORDER BY region ASC NULLS LAST LIMIT 2在oracle中输出east=30、west=7；ready仅标记compile能力。 |

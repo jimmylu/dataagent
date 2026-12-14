@@ -7,7 +7,7 @@
 - `COALESCE(x,y,...)` 取首个非 NULL。搜索式 `CASE WHEN 条件 THEN 结果 ... [ELSE 结果] END` 按顺序选择首个 TRUE，FALSE 和 UNKNOWN 跳过，缺 ELSE 返回 NULL。支持比较、`IS [NOT] NULL`、AND、OR、NOT 和括号。条件中的数值表达式沿用聚合后作用域。
 - 分支、COALESCE 参数和比较两侧的非字面量须同型。数值字面量必须能精确表示为目标类型。无非常量时以首个非 NULL 数字定型。分支与 COALESCE 允许 NULL，全 NULL 拒绝。只支持数值结果。
 
-不支持纯常量度量、裸列、嵌套聚合、简单 CASE、度量互引、窗口和任意函数，报 `UNSUPPORTED_SYNTAX`。错型、数字越界和需要隐式舍入报 `TYPE_ERROR`。保留 006 错误阶段、索引路径、未选校验、表达式预算、HTTP 422、CLI 退出 2、能力标识和生产零扫描。
+[018](../018-derived-measures/spec.md) 允许聚合外显式引用同模型度量，展开后检查聚合要求。不支持纯常量度量、裸列、嵌套聚合、简单 CASE、窗口和任意函数，报 `UNSUPPORTED_SYNTAX`。错型、数字越界和需要隐式舍入报 `TYPE_ERROR`。保留 006 错误阶段、索引路径、未选校验、表达式预算、HTTP 422、CLI 退出 2、能力标识和生产零扫描。
 
 ## 验收
 
