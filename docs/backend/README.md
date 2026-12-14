@@ -260,6 +260,25 @@ measures:
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/derived_measures.json
 ```
 
+### 用毛利率筛选类别
+
+`WHERE` 先按维度筛选明细，`HAVING` 再按每组的度量结果过滤。下面的查询从毛利率至少为 50% 的类别里选出收入最高的一项。
+
+```sql
+SELECT m.category, MEASURE(m.revenue) AS total
+FROM sales_metrics AS m
+WHERE m.category >= 1
+GROUP BY m.category
+HAVING MEASURE(m.margin) >= 50.00
+ORDER BY total DESC LIMIT 1
+```
+
+`margin` 可以只用于筛选。`HAVING` 用 `MEASURE` 引用模型中的度量，`ORDER BY` 用输出名 `total`。毛利率为 NULL 的组不会通过比较，可以用 `MEASURE(margin) IS NULL` 单独查找。详见 [019 过滤合同](specs/019-measure-filtering/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_filtering.json
+```
+
 ### 评估后端能力
 
 Rust 调用方可在同一份编译结果上评估不同目标。下面使用历史 Doris 探针的构建号和时区。`request` 为已有的 `CompileRequest`。
@@ -300,7 +319,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[26 个用例](specs/018-derived-measures/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[31 个用例](specs/019-measure-filtering/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING 与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在四个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

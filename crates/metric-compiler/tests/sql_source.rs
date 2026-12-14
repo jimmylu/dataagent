@@ -36,6 +36,8 @@ mod decimal_semantics;
 mod derived_measures;
 #[path = "sql_source/dimension_only.rs"]
 mod dimension_only;
+#[path = "sql_source/measure_filtering.rs"]
+mod measure_filtering;
 #[path = "sql_source/measure_inputs.rs"]
 mod measure_inputs;
 #[path = "sql_source/scalar_dimensions.rs"]

@@ -233,6 +233,7 @@ pub(crate) fn bind(
     }
     if query.order_by.is_some()
         || query.limit_clause.is_some()
+        || select.having.is_some()
         || !matches!(&select.group_by, GroupByExpr::Expressions(items, modifiers)
             if items.is_empty() && modifiers.is_empty())
     {

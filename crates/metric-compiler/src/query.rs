@@ -35,6 +35,7 @@ pub(crate) struct BoundQuery {
     pub group: Vec<usize>,
     /// 公开维度上的消费过滤，聚合之前生效。
     pub filter: Option<Expr>,
+    pub having: Option<Expr>,
     pub order_by: Vec<Order>,
     pub limit: Option<usize>,
 }
@@ -132,13 +133,22 @@ fn check_measures(
         .filter_map(projection_expr)
         .filter(|expr| wrapped_measure(expr))
         .count();
+    let mut having = 0;
+    if let Some(predicate) = &select.having {
+        let _ = sql::for_each_expression(predicate, |expr| {
+            if matches!(expr, AstExpr::Function(function) if is_measure(function)) {
+                having += 1;
+            }
+            ControlFlow::Continue(())
+        });
+    }
     if malformed
-        || total != projected + wrapped
-        || (select.distinct.is_some() && projected + wrapped > 0)
+        || total != projected + wrapped + having
+        || (select.distinct.is_some() && total > 0)
     {
         return Err(error(
             ErrorCode::InvalidMeasure,
-            "MEASURE只能作为SELECT项并带一个度量标识符参数",
+            "MEASURE只能用于SELECT项或HAVING谓词，并带一个度量标识符参数",
         ));
     }
     Ok(())
@@ -306,6 +316,21 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
 
     let mut outputs = Vec::new();
     let mut expansion = ExpansionBudget::default();
+    let mut resolve_measure = |function: &Function| {
+        let (qualifier, ident) = function_argument(function)
+            .ok_or_else(|| scope.invalid_measure("MEASURE需要一个度量标识符"))?;
+        if qualifier.is_some_and(|qualifier| fold(qualifier) != from_name) {
+            return Err(scope.invalid_measure("MEASURE参数的限定名不在当前作用域"));
+        }
+        let name = fold(ident);
+        let index = definition
+            .measures
+            .iter()
+            .position(|measure| measure.name == name)
+            .ok_or_else(|| scope.invalid_measure("MEASURE参数不是已定义的度量"))?;
+        expansion.charge(definition.measures[index].expansion, QUERY_PATH)?;
+        Ok(index)
+    };
     let mut output_names = BTreeSet::new();
     let mut group = Vec::new();
     for item in &select.projection {
@@ -316,24 +341,13 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         };
         let output = match expr {
             AstExpr::Function(function) => {
-                let Some((qualifier, ident)) = function_argument(function) else {
-                    return Err(internal("MEASURE参数形状已通过检查但无法绑定"));
-                };
-                if qualifier.is_some_and(|qualifier| fold(qualifier) != from_name) {
-                    return Err(scope.invalid_measure("MEASURE参数的限定名不在当前作用域"));
-                }
-                let measure = definition
-                    .measures
-                    .iter()
-                    .position(|measure| measure.name == fold(ident))
-                    .ok_or_else(|| scope.invalid_measure("MEASURE参数不是已定义的度量"))?;
+                let measure = resolve_measure(function)?;
                 let Some(name) = alias else {
                     return Err(error(
                         ErrorCode::InvalidQuery,
                         "MEASURE输出必须显式指定别名",
                     ));
                 };
-                expansion.charge(definition.measures[measure].expansion, QUERY_PATH)?;
                 Output::Measure { measure, name }
             }
             _ => {
@@ -381,6 +395,24 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         return Err(error(ErrorCode::InvalidQuery, "SELECT至少需要一个输出列"));
     }
 
+    let having = select
+        .having
+        .as_ref()
+        .map(|predicate| {
+            sql::bind_predicate_with(predicate, &scope, &mut |expr| match expr {
+                AstExpr::Function(function) if is_measure(function) => {
+                    Ok(&definition.measures[resolve_measure(function)?].value)
+                }
+                _ if reference_parts(expr)
+                    .is_some_and(|(_, ident)| measure_names.contains(&fold(ident))) =>
+                {
+                    Err(scope.invalid_measure("度量只能通过MEASURE()引用"))
+                }
+                _ => Err(unsupported("HAVING只支持MEASURE与字面量比较或空值判断")),
+            })
+        })
+        .transpose()?;
+
     let mut order_by = Vec::new();
     if let Some(order) = &query.order_by
         && let OrderByKind::Expressions(items) = &order.kind
@@ -409,6 +441,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         outputs,
         group,
         filter,
+        having,
         order_by,
         limit,
     })

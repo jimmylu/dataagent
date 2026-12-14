@@ -243,7 +243,7 @@ fn bind_result(
             bind_arithmetic(expr, scope)?
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
-        _ => match operand(scope, expr)? {
+        _ => match operand(expr, &mut |reference| scope.column(reference))? {
             Operand::Column(column, data_type) => (column, data_type),
             Operand::Literal(literal) => literal.into_typed(scope, None)?,
         },

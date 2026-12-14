@@ -75,7 +75,7 @@ metric_view.name、被引用表名的各段及其列名、维度和度量名均�
 - query是恰好一条SELECT，可有末尾分号。FROM恰好是metric_view.name，可带单个表别名；允许其限定的公开字段。SELECT仅为维度引用或`MEASURE(measure_name)`，可带AS别名；输出名称必须唯一，MEASURE必须显式指定输出别名。
 - GROUP BY 仅显式维度引用（可带表限定），禁止序号、输出别名、GROUP BY ALL。SELECT 至少输出一列，所选维度和分组维度的集合必须一致。[008 纯维度查询](../008-dimension-only-query/spec.md) 允许显式分组时省略 MEASURE。仅选择度量时仍为全局聚合。
 - MEASURE 只允许一个度量标识符参数（可带 FROM 别名限定）。禁止普通表达式参数、维度参数、未知参数、外层 DISTINCT/FILTER/OVER 和聚合嵌套。不能出现在 WHERE 或 GROUP BY。查询不能直接调用 SUM、MIN、MAX、AVG、COUNT，也不能直接投影 measure 名称。
-- ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、HAVING、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
+- [019 HAVING](../019-measure-filtering/spec.md) 允许按 `MEASURE(name)` 筛选聚合结果，输出别名不可见。ORDER BY仅输出名称、可选ASC/DESC及NULLS FIRST/LAST；默认ASC NULLS LAST、DESC NULLS FIRST。LIMIT仅0—10000的整数字面量。拒绝SELECT DISTINCT、星号、OFFSET、JOIN、UNION等未列出的语法，不能忽略AST节点或修饰符。
 
 直接引用列的维度继承源列类型与 nullable，计算维度按 003 的分支规则、004 的函数签名、005 的整数运算和 009 的 ROUND 规则推导。SUM、MIN、MAX 返回可空 int64 或 Decimal，[010 AVG](../010-average-measures/spec.md) 返回可空 Decimal，COUNT 系列返回非空 int64。全局空集的 SUM、MIN、MAX、AVG 为 NULL，COUNT 为 0。空集分组无行。SUM 溢出不得绕回。编译阶段不扫描数据，不能预报数据依赖的溢出。除 COUNT(*) 外，各聚合均忽略表达式结果中的 NULL。
 
@@ -140,7 +140,7 @@ output_schema顺序与SELECT一致，是稳定合同。plan.text仅为调试展�
 | H103 | 同一数据额外包含nullable utf8源列channel并定义同名维度：六行依序web/store/web/store/web/web；两维分组得到(east,web)=10、(east,store)=20、(west,web)=7、(NULL,web)=5。公开维度改名area→region后仍按源region分组；限定名、大小写折叠和精确双引号按合同处理。 |
 | H104 | 无定义filter时SUM(amount)=41、COUNT(*)=6、COUNT(amount)=5、COUNT(DISTINCT region)=2；空输入全局SUM=NULL/COUNT=0，分组为空；两行int64::MAX与1的SUM执行报溢出，不绕回。 |
 | H105 | 消费查询直接访问amount、source表sales或裸revenue分别报UNKNOWN_FIELD、UNKNOWN_RELATION、INVALID_MEASURE；MEASURE(region)、MEASURE(revenue+1)、错误位置、DISTINCT/FILTER/OVER修饰均报INVALID_MEASURE。 |
-| H106 | SQL解析错误定位/query或具体/definition/.../expr。消费查询中的 JOIN、子查询、HAVING 及星号等合法但超范围 AST 报 UNSUPPORTED_SYNTAX。多条语句拒绝，不能只编译第一条。 |
+| H106 | SQL解析错误定位/query或具体/definition/.../expr。消费查询中的 JOIN、子查询、维度 HAVING 及星号等合法但超范围 AST 报 UNSUPPORTED_SYNTAX。多条语句拒绝，不能只编译第一条。 |
 | H107 | 重名、未知源列、SUM(utf8)、非法布尔filter、聚合参数引用度量及未被使用的坏度量均拒绝；分别断言code/stage/path，不能只断言失败。 |
 | H108 | 不支持的profile/type、未知JSON字段、所有预算边界与超限、深度限制及非JSON请求按合同拒绝；4个许可均被持有时下一请求返回COMPILER_BUSY，取消请求不能提前释放运行中任务许可。 |
 | H109 | API和CLI处理同一fixture产生相同schema和错误code/stage/path；CLI文件/stdin、退出码与输出流正确；生产编译路径的扫描计数为0；实际HTTP与CLI冒烟通过。 |

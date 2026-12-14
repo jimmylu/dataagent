@@ -178,6 +178,11 @@ pub async fn cases() -> Result<Vec<Case>> {
         ("derived_global", "bucket", format!("SELECT {derived} FROM sales_metrics"), rows("3.011 60.02")),
         ("derived_empty", "bucket", format!("SELECT {derived} FROM sales_metrics WHERE category > 100"), rows("NULL NULL")),
         ("derived_overflow", "bucket", "SELECT MEASURE(overflow_copy) AS excess FROM sales_metrics".into(), Outcome::Error("overflow")),
+        ("having_groups", "bucket", "SELECT category, MEASURE(profit) AS profit FROM sales_metrics WHERE category >= 1 GROUP BY category HAVING MEASURE(profit_pct) >= 39.98 ORDER BY category DESC LIMIT 1".into(), rows("1 2.006")),
+        ("having_null", "bucket", "SELECT category FROM sales_metrics GROUP BY category HAVING MEASURE(profit_pct) IS NULL ORDER BY category".into(), rows("2\nNULL")),
+        ("having_empty", "bucket", "SELECT MEASURE(total) AS total FROM sales_metrics WHERE category > 100 HAVING MEASURE(orders) = 0 AND MEASURE(total) IS NULL".into(), rows("NULL")),
+        ("having_unknown", "bucket", "SELECT MEASURE(total) AS total FROM sales_metrics WHERE category > 100 HAVING MEASURE(total) > 0".into(), rows("")),
+        ("having_overflow", "bucket", "SELECT MEASURE(total) AS total FROM sales_metrics HAVING MEASURE(too_many) > 0".into(), Outcome::Error("overflow")),
     ] {
         let mut request = CompileRequest::from_json(include_bytes!(
             "../../../metric-cli/tests/fixtures/composite_measures.json"

@@ -355,12 +355,11 @@ pub(crate) fn unsupported_clause(query: &Query, select: &Select) -> Option<&'sta
         || !select.cluster_by.is_empty()
         || !select.distribute_by.is_empty()
         || !select.sort_by.is_empty()
-        || select.having.is_some()
         || !select.named_window.is_empty()
         || select.qualify.is_some()
         || select.value_table_mode.is_some()
     {
-        return Some("HAVING、WINDOW、QUALIFY等子句");
+        return Some("WINDOW、QUALIFY等子句");
     }
     None
 }
@@ -726,27 +725,24 @@ pub(crate) fn supported_source_predicate(expr: &AstExpr) -> bool {
     }
 }
 
-fn operand<'a>(scope: &Scope<'_>, expr: &'a AstExpr) -> Result<Operand<'a>, CompileError> {
-    match expr {
-        AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) => {
-            let column = scope.column(expr)?;
-            Ok(Operand::Column(column.expr.clone(), column.data_type))
-        }
-        _ => match literal(expr) {
-            Some(value) => Ok(Operand::Literal(value)),
-            None => Err(scope.unsupported(expr)),
-        },
+fn operand<'expr, 'column>(
+    expr: &'expr AstExpr,
+    resolve: &mut impl FnMut(&AstExpr) -> Result<&'column BoundColumn, CompileError>,
+) -> Result<Operand<'expr>, CompileError> {
+    if let Some(value) = literal(expr) {
+        return Ok(Operand::Literal(value));
     }
+    let column = resolve(expr)?;
+    Ok(Operand::Column(column.expr.clone(), column.data_type))
 }
 
 fn comparison(
     scope: &Scope<'_>,
-    left: &AstExpr,
+    left: Operand<'_>,
     operator: Operator,
-    right: &AstExpr,
+    right: Operand<'_>,
 ) -> Result<Expr, CompileError> {
-    let (column, data_type, value, operator) = match (operand(scope, left)?, operand(scope, right)?)
-    {
+    let (column, data_type, value, operator) = match (left, right) {
         (Operand::Column(column, data_type), Operand::Literal(value)) => {
             (column, data_type, value, operator)
         }
@@ -780,8 +776,16 @@ fn comparison(
 
 /// 绑定谓词子集：列与同类型字面量比较、IS [NOT] NULL、AND/OR/NOT和括号。
 pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+    bind_predicate_with(expr, scope, &mut |reference| scope.column(reference))
+}
+
+pub(crate) fn bind_predicate_with<'column>(
+    expr: &AstExpr,
+    scope: &Scope<'_>,
+    resolve: &mut impl FnMut(&AstExpr) -> Result<&'column BoundColumn, CompileError>,
+) -> Result<Expr, CompileError> {
     match expr {
-        AstExpr::Nested(inner) => bind_predicate(inner, scope),
+        AstExpr::Nested(inner) => bind_predicate_with(inner, scope, resolve),
         // 裸boolean列或字面量不在谓词子集内；boolean列只通过=和<>参与比较。
         AstExpr::Identifier(_) | AstExpr::CompoundIdentifier(_) | AstExpr::Value(_) => {
             Err(scope.unsupported(expr))
@@ -789,25 +793,28 @@ pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, 
         AstExpr::UnaryOp {
             op: UnaryOperator::Not,
             expr,
-        } => Ok(not(bind_predicate(expr, scope)?)),
+        } => Ok(not(bind_predicate_with(expr, scope, resolve)?)),
         AstExpr::BinaryOp { left, op, right } => match op {
             BinaryOperator::And => Ok(and(
-                bind_predicate(left, scope)?,
-                bind_predicate(right, scope)?,
+                bind_predicate_with(left, scope, resolve)?,
+                bind_predicate_with(right, scope, resolve)?,
             )),
             BinaryOperator::Or => Ok(or(
-                bind_predicate(left, scope)?,
-                bind_predicate(right, scope)?,
+                bind_predicate_with(left, scope, resolve)?,
+                bind_predicate_with(right, scope, resolve)?,
             )),
-            _ => comparison(
-                scope,
-                left,
-                comparison_operator(op).ok_or_else(|| scope.unsupported(expr))?,
-                right,
-            ),
+            _ => {
+                let operator = comparison_operator(op).ok_or_else(|| scope.unsupported(expr))?;
+                comparison(
+                    scope,
+                    operand(left, resolve)?,
+                    operator,
+                    operand(right, resolve)?,
+                )
+            }
         },
-        AstExpr::IsNull(inner) => Ok(is_null(scope.column(inner)?.expr.clone())),
-        AstExpr::IsNotNull(inner) => Ok(is_not_null(scope.column(inner)?.expr.clone())),
+        AstExpr::IsNull(inner) => Ok(is_null(resolve(inner)?.expr.clone())),
+        AstExpr::IsNotNull(inner) => Ok(is_not_null(resolve(inner)?.expr.clone())),
         _ => Err(scope.unsupported(expr)),
     }
 }

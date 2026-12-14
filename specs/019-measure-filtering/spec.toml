@@ -1,0 +1,32 @@
+id = "019-measure-filtering"
+status = "implemented"
+
+[[acceptance]]
+id = "H1901"
+test_file = "crates/metric-compiler/tests/sql_source/measure_filtering.rs"
+test_name = "filters_measures_at_query_grain"
+
+[[acceptance]]
+id = "H1902"
+test_file = "crates/metric-compiler/tests/sql_source/measure_filtering.rs"
+test_name = "filters_global_and_empty_results"
+
+[[acceptance]]
+id = "H1903"
+test_file = "crates/metric-compiler/tests/sql_source/measure_filtering.rs"
+test_name = "rejects_invalid_having"
+
+[[acceptance]]
+id = "H1904"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_measure_filtering"
+
+[[acceptance]]
+id = "H1905"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_measure_filtering"
+
+[[acceptance]]
+id = "H1906"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"

@@ -451,6 +451,26 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_measure_filtering() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/measure_filtering.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"category","type":"int64","nullable":false},
+            {"name":"total","type":"decimal(22,3)","nullable":true}
+        ])
+    );
+    input.query = input.query.replace("50.00", "50.001");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "plan");
+    assert_eq!(result["error"]["path"], "/query");
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_derived_measures() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/derived_measures.json"))?;

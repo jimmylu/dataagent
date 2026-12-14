@@ -39,6 +39,7 @@ fn emits_without_execution() -> TestResult {
         "decimal_ratios",
         "aggregate_scalars",
         "derived_measures",
+        "measure_filtering",
         "average_measures",
         "composite_measures",
     ] {
@@ -236,6 +237,52 @@ fn validates_aggregate_scalars_nullability() -> TestResult {
         candidate.validate_result(&wire, &rows),
         Err(DorisResultError::ColumnMismatch(1))
     );
+    Ok(())
+}
+
+#[test]
+fn emits_measure_filtering() -> TestResult {
+    let compiled = compile(&request("measure_filtering")?)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert_eq!(candidate.sql.matches("SUM(").count(), 2);
+    assert!(candidate.sql.contains("AS agg WHERE "));
+    assert!(!candidate.sql.contains("MEASURE("));
+    assert_eq!(
+        candidate.params,
+        [
+            ScalarValue::Int64(Some(1)),
+            ScalarValue::Int64(Some(100)),
+            ScalarValue::Decimal128(Some(5000), 38, 2),
+        ]
+    );
+    let filters = candidate
+        .report
+        .details
+        .iter()
+        .filter(|item| item.operation == Operation::Filter)
+        .collect::<Vec<_>>();
+    assert_eq!(filters.len(), 2);
+    assert_eq!(filters[0].phase, Phase::Row);
+    assert_eq!(filters[1].phase, Phase::PostAggregate);
+    assert_eq!(filters[1].sources, [(0, 1), (0, 2)]);
+    assert_eq!(filters[1].outputs, ["category", "total"]);
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|item| item.operation == Operation::Ratio && item.phase == Phase::PostAggregate)
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 2), false);
+        let error = compiled
+            .emit_doris(&snapshot)
+            .err()
+            .ok_or("unexpected SQL")?;
+        assert_eq!(error.reason, Reason::DataLoss);
+    }
     Ok(())
 }
 

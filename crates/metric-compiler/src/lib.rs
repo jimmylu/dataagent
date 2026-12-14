@@ -316,7 +316,6 @@ fn source_frame(
     Ok(frame)
 }
 
-/// 两层过滤 → 分组聚合 → 输出投影 → 排序 → LIMIT。
 fn build(
     request: &CompileRequest,
     provider: impl FnMut(&BoundTable) -> Option<Arc<dyn TableProvider>>,
@@ -328,7 +327,7 @@ fn build(
     } else {
         contract::CAPABILITY_SET
     };
-    let query = query::bind(&definition, &request.query)?;
+    let mut query = query::bind(&definition, &request.query)?;
     for predicate in [definition.filter.as_ref(), query.filter.as_ref()]
         .into_iter()
         .flatten()
@@ -362,10 +361,18 @@ fn build(
         };
         outputs.push(expr.alias(name));
     }
+    let having = query
+        .having
+        .take()
+        .map(|predicate| aggregates.project(predicate))
+        .transpose()?;
     frame = frame
         .aggregate(groups, aggregates.expressions)
-        .and_then(|frame| frame.select(outputs))
         .map_err(CompileError::planner)?;
+    if let Some(predicate) = having {
+        frame = frame.filter(predicate).map_err(CompileError::planner)?;
+    }
+    frame = frame.select(outputs).map_err(CompileError::planner)?;
     if !query.order_by.is_empty() {
         let sorts = query
             .order_by

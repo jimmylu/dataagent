@@ -230,7 +230,11 @@ fn render(
     let LogicalPlan::Projection(project) = plan else {
         return Err(Reason::UnknownOperator);
     };
-    let LogicalPlan::Aggregate(aggregate) = project.input.as_ref() else {
+    let (input, having) = match project.input.as_ref() {
+        LogicalPlan::Filter(filter) => (filter.input.as_ref(), Some(&filter.predicate)),
+        input => (input, None),
+    };
+    let LogicalPlan::Aggregate(aggregate) = input else {
         return Err(Reason::UnknownOperator);
     };
     let input = source(&aggregate.input, &query.table_names, 0)?;
@@ -308,6 +312,10 @@ fn render(
         outputs.push(format!("{value} AS {}", quote(&field.name)));
     }
     ordered.extend(params);
+    if let Some(predicate) = having {
+        let predicate = post.render(predicate, &mut ordered)?;
+        suffix = format!(" WHERE {predicate}{suffix}");
+    }
     let settings = if report.details.iter().any(|detail| {
         detail.operation == Operation::Ratio
             && detail

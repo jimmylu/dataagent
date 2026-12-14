@@ -19,7 +19,7 @@
 | 数据前提 | 以请求内 catalog 表和列索引定位，记录明细粒度是否保留、所需列是否保真、原始行能否无损读取。每项取已确认、已否定或未知。 |
 | 策略 | `remote_only` 仅考虑远端。`allow_local` 额外考虑完整读取所需明细后在 DataFusion 计算，实际读取与预算审批留给执行层。 |
 
-catalog 的逻辑 schema 不能证明底层存储保真。只检查查询依赖的表、列和粒度，包含 JOIN 键、过滤、分组和排序的间接依赖。未选度量仍按原合同校验，不参与能力判断。`COUNT(*)` 依赖行数与粒度，即使无需读取某一列的值也要检查。
+catalog 的逻辑 schema 不能证明底层存储保真。只检查查询依赖的表、列和粒度，包含 JOIN 键、过滤、分组和排序的间接依赖。[019 HAVING](../019-measure-filtering/spec.md) 依赖影响所有输出，过滤记为 `PostAggregate`。未使用度量仍按原合同校验，不参与能力判断。`COUNT(*)` 依赖行数与粒度，即使无需读取某一列的值也要检查。
 
 `BackendTarget::new(engine, policy)` 默认不提供构建号和时区。`grain`、`readable` 按表索引，`columns` 按 `(表索引, 列索引)`，均从 0 开始。映射缺项为未知，`true` 确认保留或可读，`false` 确认丢失或不可读。`readable=false` 只阻断读取明细的本地路径。`approximate_distinct_only=true` 表示匹配的 Doris 快照仅能提供近似算法且没有已知精确改写。默认 `false` 不提供精确性证明。
 

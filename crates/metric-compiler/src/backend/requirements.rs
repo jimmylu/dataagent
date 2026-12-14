@@ -170,20 +170,18 @@ impl Walker<'_> {
                 left.columns.into_iter().chain(right.columns).collect()
             }
             LogicalPlan::Filter(filter) => {
+                let phase = if matches!(filter.input.as_ref(), LogicalPlan::Aggregate(_)) {
+                    Phase::PostAggregate
+                } else {
+                    Phase::Row
+                };
                 demand(filter.input.schema(), &filter.predicate, &all, &mut outputs);
                 let input = Input {
                     schema: filter.input.schema(),
                     columns: self.child(0, &filter.input, outputs),
                 };
-                self.expression(
-                    &filter.predicate,
-                    &input,
-                    &all,
-                    Phase::Row,
-                    &mut vec![0],
-                    None,
-                );
-                let mut detail = Detail::new(Phase::Row, Operation::Filter);
+                self.expression(&filter.predicate, &input, &all, phase, &mut vec![0], None);
+                let mut detail = Detail::new(phase, Operation::Filter);
                 input.resolve(&filter.predicate, &mut detail);
                 detail.result = input.value(&filter.predicate, &mut detail);
                 detail.inputs.extend(detail.result.clone());
@@ -191,7 +189,11 @@ impl Walker<'_> {
                 input.columns
             }
             LogicalPlan::Projection(project) => {
-                let phase = if matches!(project.input.as_ref(), LogicalPlan::Aggregate(_)) {
+                let input = match project.input.as_ref() {
+                    LogicalPlan::Filter(filter) => filter.input.as_ref(),
+                    plan => plan,
+                };
+                let phase = if matches!(input, LogicalPlan::Aggregate(_)) {
                     Phase::PostAggregate
                 } else {
                     Phase::Source
