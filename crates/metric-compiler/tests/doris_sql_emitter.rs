@@ -33,6 +33,7 @@ fn emits_without_execution() -> TestResult {
         "source_cte",
         "source_union",
         "temporal_types",
+        "temporal_filter",
         "time_grain",
         "computed_dimension",
         "scalar_dimension",
@@ -75,6 +76,48 @@ fn emits_without_execution() -> TestResult {
             }
             nodes.extend(node.inputs());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn emits_temporal_filter() -> TestResult {
+    let compiled = compile(&request("temporal_filter")?)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert!(!candidate.sql.contains("2024-"));
+    assert!(candidate.sql.contains(">= CAST(? AS DATE)"));
+    assert_eq!(candidate.sql.matches("CAST(? AS DATETIME(6))").count(), 2);
+    assert_eq!(
+        candidate.params,
+        [
+            ScalarValue::Utf8(Some("America/New_York".into())),
+            ScalarValue::Date32(Some(19782)),
+            ScalarValue::TimestampMicrosecond(Some(1711944000000000), Some("UTC".into())),
+            ScalarValue::TimestampMicrosecond(Some(1711857600000000), Some("UTC".into())),
+        ]
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 0), false);
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("lost filter column")?
+                .reason,
+            Reason::DataLoss
+        );
+        snapshot.columns.clear();
+        snapshot.time_zone = Some("+08:00".into());
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("bad zone")?
+                .reason,
+            Reason::SettingMismatch
+        );
     }
     Ok(())
 }

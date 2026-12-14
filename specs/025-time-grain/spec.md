@@ -4,7 +4,7 @@
 
 粒度为单引号字符串，忽略 ASCII 大小写，仅接受 `day`、`week`、`month`、`quarter`、`year`。返回所在公历日、周一、月初、自然季度首日或 1 月 1 日。区间包含起点，不含下一个起点。跨年周仍取实际周一。`date` 返回 `date`，`timestamp` 按 UTC 计算并返回 UTC 零点的微秒时间点。NULL 传递且继承输入可空性。按地区分桶时先用 [024](../024-temporal-types/spec.md) 的 `CAST(ts AT TIME ZONE 'America/New_York' AS DATE)` 转成业务日期。超出可表示日历或结果范围的计算报执行错误。
 
-未知粒度、非时间类型和无类型 NULL 报 `TYPE_ERROR`，动态粒度、错误参数个数和修饰符报 `UNSUPPORTED_SYNTAX`，不可见列报 `UNKNOWN_FIELD`。阶段 `definition`，路径定位维度或度量的 `expr`，包括未使用的定义。来源 SQL、消费 SQL 不增加直接函数调用。小时、财年、自定义周起点和时间区间过滤不在范围内。
+未知粒度、非时间类型和无类型 NULL 报 `TYPE_ERROR`，动态粒度、错误参数个数和修饰符报 `UNSUPPORTED_SYNTAX`，不可见列报 `UNKNOWN_FIELD`。阶段 `definition`，路径定位维度或度量的 `expr`，包括未使用的定义。来源 SQL、消费 SQL 不增加直接函数调用。[026](../026-temporal-filter/spec.md) 支持时间区间过滤和定义层分桶条件。小时、财年、自定义周起点延后。
 
 - H2501 两类来源均保留输出类型和可空性。验证函数组合、跨年周、纳秒范围外日期及越界错误。
 - H2502 错误粒度、签名、隐藏列和不支持的位置按合同拒绝。

@@ -17,8 +17,8 @@ use datafusion::sql::sqlparser::keywords::Keyword;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
 
 use super::{
-    BoundColumn, Operand, ScalarType, Scope, bind_predicate, fold, is_plain_function,
-    numeric_literal, operand, single_ident,
+    BoundColumn, ScalarType, Scope, bind_predicate_with, fold, is_plain_function, literal,
+    numeric_literal, single_ident,
 };
 use crate::{CompileError, Stage};
 
@@ -153,6 +153,18 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
         .map(|arg| arg.unwrap_or_else(|| null.clone()))
         .collect();
     Ok((builtin.call(args), data_type))
+}
+
+pub(crate) fn bind_row_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+    bind_predicate_with(expr, scope, &mut |reference| match reference {
+        AstExpr::Cast { .. } => bind_date(reference, scope),
+        AstExpr::Function(function)
+            if single_ident(&function.name).is_some_and(|name| fold(name) == "date_trunc") =>
+        {
+            bind_function(reference, scope)
+        }
+        _ => scope.column(reference).map(BoundColumn::expression),
+    })
 }
 
 fn bind_date_trunc(
@@ -315,9 +327,9 @@ fn bind_result(
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
         AstExpr::Cast { .. } => bind_date(expr, scope)?,
-        _ => match operand(expr, &mut |reference| scope.column(reference))? {
-            Operand::Column(column, data_type) => (column, data_type),
-            Operand::Literal(literal) => literal.into_typed(scope, None)?,
+        _ => match literal(expr) {
+            Some(value) => value.into_typed(scope, None)?,
+            None => scope.column(expr)?.expression(),
         },
     };
     let expected = result_type.get_or_insert(data_type);
@@ -370,7 +382,7 @@ fn bind_case(
     let mut result_type = None;
     let mut branches = Vec::with_capacity(conditions.len());
     for branch in conditions {
-        let predicate = bind_predicate(&branch.condition, scope)?;
+        let predicate = bind_row_predicate(&branch.condition, scope)?;
         let value = bind_result(&branch.result, scope, &mut result_type)?;
         branches.push((predicate, value));
     }

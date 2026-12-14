@@ -4,6 +4,8 @@
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
+026 后按 **M4.5 Doris 端到端查询 → M6 高级分析指标 → M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。下一切片为 [027 Doris 只读执行](plans/2026-12-13-semantic-compile-roadmap.md#m45-doris-端到端查询)。先在本机验证从模型到结果的完整路径，再逐步开放独立的 CLI 和 API 查询入口。现有编译入口保持离线、零扫描。
+
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
@@ -30,10 +32,11 @@
 - [022 来源 CTE](../specs/022-sql-source-cte/spec.md) 允许顶层非递归 `WITH` 按声明顺序引用和复用明细。最多 8 个定义，引用和子查询合计最多 8 层，展开后仍限一次 JOIN。见[本地与 Doris 差分验收](../specs/022-sql-source-cte/evidence.md)。
 - [023 来源 UNION](../specs/023-sql-source-union/spec.md) 允许顶层合并两个 SELECT，每个分支展开后各限一次 JOIN。按位置对齐同类型列，ALL 保留重复行，UNION 和 UNION DISTINCT 按整行去重。见[本地与 Doris 差分验收](../specs/023-sql-source-union/evidence.md)。
 - [024 时间类型与时区](../specs/024-temporal-types/spec.md) 支持 `date` 日历日期和 `timestamp` UTC 微秒时间点，可在维度及聚合参数中按 UTC 或指定地区取日期。见[跨日和夏令时差分验收](../specs/024-temporal-types/evidence.md)。
-- [025 时间分桶](../specs/025-time-grain/spec.md) 允许 `DATE_TRUNC` 按日、周、月、自然季度和年取起点。每周从周一开始，保留日期或时间点类型。见[跨年、闰日和业务时区差分验收](../specs/025-time-grain/evidence.md)。时间范围过滤延后。
+- [025 时间分桶](../specs/025-time-grain/spec.md) 允许 `DATE_TRUNC` 按日、周、月、自然季度和年取起点。每周从周一开始，保留日期或时间点类型。见[跨年、闰日和业务时区差分验收](../specs/025-time-grain/evidence.md)。
+- [026 时间过滤](../specs/026-temporal-filter/spec.md) 支持日期、UTC 微秒与带偏移时间点的同类型比较。定义 filter 与行级 CASE 条件可按业务日期或日历分桶筛选，消费查询只用公开维度。见[区间端点与夏令时差分验收](../specs/026-temporal-filter/evidence.md)。
 - 当前不连接数据目录、不持久化模型。其他集合操作、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
-- 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。
+- 当前优先交付 Doris。Druid、PrestoDB 的适配、跨引擎差分与本地补偿延至 M7 验收后的 M5。PrestoDB 详细验证随实际适配开展。
 - Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。
 - 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。生产路径不扫描数据。生产查询执行与本地补偿后续另立切片。
 

@@ -165,6 +165,22 @@ measures:
 
 消费查询使用公开维度名。`2021-01-01` 的 `week_start` 为 `2020-12-28`。按纽约时间计算时，`2024-04-01T03:59:59.999999Z` 仍属于第一季度，再过一微秒进入第二季度。完整规则见[分桶合同](specs/025-time-grain/spec.md)。
 
+### 按业务时间过滤
+
+[时间过滤请求](crates/metric-cli/tests/fixtures/temporal_filter.json) 在来源 WHERE 按记录日期筛选，在定义 filter 和消费 WHERE 分别限定结束和开始时间。使用 `>=` 和 `<` 可以让相邻区间共享端点且不重复计数。
+
+对[纽约营业日模型](crates/metric-cli/tests/fixtures/temporal_types.json)，以下查询与 `WHERE business_day = DATE '2024-03-10'` 选中相同明细。当天进入夏令时，两个当地零点只相隔 23 小时。
+
+```sql
+SELECT business_day, MEASURE(instants) AS instants
+FROM sales_metrics
+WHERE instant >= TIMESTAMPTZ '2024-03-10 00:00:00-05:00'
+  AND instant < TIMESTAMPTZ '2024-03-11 00:00:00-04:00'
+GROUP BY business_day
+```
+
+`TIMESTAMP` 按 UTC 解释，`TIMESTAMPTZ` 要求 `Z` 或显式偏移。两者最多保留六位小数，超出精度会报错。普通字符串不会自动转成时间。定义 filter 和行级 CASE 的 WHEN 可直接使用 `CAST(... AS DATE)` 和 `DATE_TRUNC`，消费查询按公开维度过滤。详见[时间过滤合同](specs/026-temporal-filter/spec.md)。
+
 ## 枚举维度值
 
 [纯维度查询](specs/008-dimension-only-query/spec.md) 可列出出现过的地区和金额分组组合。定义仍须包含至少一个度量，查询可以省略 `MEASURE`。在 `GROUP BY` 中显式列出所选的全部公开维度，排序时使用输出名。
@@ -411,9 +427,9 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[70 个用例](specs/025-time-grain/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界与日历分桶。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[81 个用例](specs/026-temporal-filter/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶与时间过滤。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-本轮有 26 个用例的 Doris MySQL 协议缺少非空标记，其中 9 个为新增的分桶用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+本轮有 37 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为新增的时间过滤用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

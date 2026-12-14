@@ -46,6 +46,8 @@ mod measure_filtering;
 mod measure_inputs;
 #[path = "sql_source/scalar_dimensions.rs"]
 mod scalar_dimensions;
+#[path = "sql_source/temporal_filter.rs"]
+mod temporal_filter;
 #[path = "sql_source/temporal_types.rs"]
 mod temporal_types;
 #[path = "sql_source/time_grain.rs"]

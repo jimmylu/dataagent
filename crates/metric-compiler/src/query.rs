@@ -401,7 +401,8 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         .map(|predicate| {
             sql::bind_predicate_with(predicate, &scope, &mut |expr| match expr {
                 AstExpr::Function(function) if is_measure(function) => {
-                    Ok(&definition.measures[resolve_measure(function)?].value)
+                    let index = resolve_measure(function)?;
+                    Ok(definition.measures[index].value.expression())
                 }
                 _ if reference_parts(expr)
                     .is_some_and(|(_, ident)| measure_names.contains(&fold(ident))) =>

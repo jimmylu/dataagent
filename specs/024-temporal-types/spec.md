@@ -2,7 +2,7 @@
 
 状态为 `implemented`，见[验收记录](evidence.md)。两类来源均可声明 `date` 和 `timestamp`，输出沿用相同标签及来源可空性。`date` 表示无时区的日历日期，精确对应 Arrow Date32。`timestamp` 表示 UTC 时间点，精确对应 Timestamp(Microsecond, UTC)。provider 必须匹配单位与时区。沿用既有语义 profile、能力标识、请求字段和 CLI。
 
-定义的行表达式接受 `CAST(ts AS DATE)` 和 `CAST(ts AT TIME ZONE 'America/New_York' AS DATE)`。输入为来源的 timestamp 列，省略时区按 UTC 取日。显式时区仅接受单引号 UTC 或 Arrow 可解析的带斜线 IANA 名称。按时间点应用当时的偏移量，NULL 仍为 NULL。结果为 date。允许原列及转换结果分组、排序、空值判断、同类型 CASE 与 COALESCE、COUNT 和精确 COUNT DISTINCT。沿用数值聚合限制。分桶、时间字面量、范围过滤、通用 CAST 和无时区时间戳留待后续。
+定义的行表达式接受 `CAST(ts AS DATE)` 和 `CAST(ts AT TIME ZONE 'America/New_York' AS DATE)`。输入为来源的 timestamp 列，省略时区按 UTC 取日。显式时区仅接受单引号 UTC 或 Arrow 可解析的带斜线 IANA 名称。按时间点应用当时的偏移量，NULL 仍为 NULL。结果为 date。允许原列及转换结果分组、排序、空值判断、同类型 CASE 与 COALESCE、COUNT 和精确 COUNT DISTINCT。沿用数值聚合限制。后续扩展见 [025 分桶](../025-time-grain/spec.md) 与 [026 时间过滤](../026-temporal-filter/spec.md)。通用 CAST 和无时区时间戳类型延后。
 
 非法标签报 `UNSUPPORTED_TYPE/catalog`，provider 不一致报 `INVALID_REQUEST/request`。错误类型、未知时区报 `TYPE_ERROR/definition`，动态时区、独立 AT TIME ZONE 等语法报 `UNSUPPORTED_SYNTAX/definition`。沿用 [001](../001-semantic-compile/spec.md) 错误路径。
 

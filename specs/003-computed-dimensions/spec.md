@@ -8,11 +8,11 @@
 
 维度可以直接引用来源列，或使用 `CASE WHEN 谓词 THEN 结果 [WHEN 谓词 THEN 结果 ...] [ELSE 结果] END`。
 
-- 条件沿用定义 filter 子集，允许列与同类型字面量比较、`IS [NOT] NULL`、`AND/OR/NOT` 和括号。按书写顺序选第一个 TRUE，跳过 FALSE 和 UNKNOWN。命中 NULL 结果后停止。
+- 条件沿用定义 filter 子集，允许列与同类型字面量比较、`IS [NOT] NULL`、`AND/OR/NOT` 和括号，包括 [026 时间过滤与日期函数](../026-temporal-filter/spec.md)。按书写顺序选第一个 TRUE，跳过 FALSE 和 UNKNOWN。命中 NULL 结果后停止。
 - 结果允许非限定来源列、单引号字符串、int64 整数、布尔值或 NULL。所有有类型的结果必须严格同型，无隐式转换。NULL 采用该类型，缺省 ELSE 等价于返回 NULL。全 NULL 无法定型。
 - 可空性沿用固定版本 DataFusion 对来源 schema 和 CASE 的推导。缺 ELSE 或 ELSE 可空时结果可空。可达的可空 THEN 也使结果可空，能证明返回列非空的保护条件如 `WHEN net IS NOT NULL THEN net ELSE 0` 产生非空输出。条件可空本身不使输出可空。
 - 每个条件和结果只看表列或 SQL 投影列，按定义顺序校验全部维度及分支，包括未选维度和运行时不会命中的分支。消费层通过公开名使用维度，遵循原有分组和输出别名规则。
-- THEN、ELSE 也允许 [004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)。[009](../009-decimal-semantics/spec.md) 允许 Decimal 条件比较及同型 Decimal 结果。简单 CASE、嵌套 CASE、CAST、其他函数、聚合、维度互引和日期时间不在范围内。[006](../006-measure-input-expressions/spec.md) 允许在聚合参数顶层使用搜索式 CASE。后端下推和执行留待后续切片。
+- THEN、ELSE 也允许 [004 标量函数](../004-scalar-dimensions/spec.md) 和 [005 整数算术](../005-arithmetic-dimensions/spec.md)。[009](../009-decimal-semantics/spec.md) 允许 Decimal 条件比较及同型 Decimal 结果。[024](../024-temporal-types/spec.md) 支持同型时间结果和业务日期转换。简单 CASE、嵌套 CASE、通用 CAST、其他函数、聚合和维度互引不在范围内。[006](../006-measure-input-expressions/spec.md) 允许在聚合参数顶层使用搜索式 CASE。后端下推和执行留待后续切片。
 
 失败返回 HTTP 422 或 CLI 退出 2 并写 stderr。路径为 `/metric_view/definition/dimensions/{索引}/expr`，默认阶段 `definition`。解析失败或尾随内容为 `SQL_PARSE_ERROR`，语法超出子集为 `UNSUPPORTED_SYNTAX`，未知列为 `UNKNOWN_FIELD`，条件或结果类型冲突、全 NULL、非法数字为 `TYPE_ERROR`。解码后超过 16 KiB 或 AST 深度超过 64（含 CASE、括号、运算符与叶节点）为 `RESOURCE_LIMIT/request`。
 

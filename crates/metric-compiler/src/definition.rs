@@ -372,12 +372,12 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     let filter = match &view.filter {
         Some(text) => {
             let path = format!("{}/filter", metric_view::PATH);
-            let ast = sql::parse_expression(text, Stage::Definition, &path)?;
+            let ast = sql::parse_field(text, &path)?;
             let scope = Scope {
                 path: &path,
                 ..scope
             };
-            Some(sql::bind_predicate(&ast, &scope)?)
+            Some(sql::bind_row_predicate(&ast, &scope)?)
         }
         None => None,
     };

@@ -217,17 +217,29 @@ impl Lab {
             .params
             .iter()
             .map(|value| match value {
-                ScalarValue::Int64(None) | ScalarValue::Decimal128(None, ..) => Ok(Value::NULL),
+                ScalarValue::Int64(None)
+                | ScalarValue::Decimal128(None, ..)
+                | ScalarValue::Date32(None)
+                | ScalarValue::TimestampMicrosecond(None, _) => Ok(Value::NULL),
                 ScalarValue::Int64(Some(number)) => Ok(Value::Int(*number)),
                 ScalarValue::Utf8(Some(zone)) => Ok(Value::Bytes(zone.as_bytes().to_vec())),
-                ScalarValue::Decimal128(Some(_), ..) => Ok(Value::Bytes(
-                    datafusion::arrow::util::display::array_value_to_string(
-                        value.to_array().map_err(|_| "decimal array")?.as_ref(),
-                        0,
-                    )
-                    .map_err(|_| "decimal parameter")?
-                    .into_bytes(),
-                )),
+                ScalarValue::Decimal128(Some(_), ..) | ScalarValue::Date32(Some(_)) => {
+                    let array = value.to_array().map_err(|_| "parameter array")?;
+                    let text = array_value_to_string(&array, 0).map_err(|_| "parameter")?;
+                    Ok(Value::Bytes(text.into_bytes()))
+                }
+                ScalarValue::TimestampMicrosecond(Some(micros), Some(zone))
+                    if zone.as_ref() == "UTC" =>
+                {
+                    let time =
+                        datafusion::arrow::temporal_conversions::timestamp_us_to_datetime(*micros)
+                            .ok_or("timestamp parameter")?;
+                    Ok(Value::Bytes(
+                        time.format("%Y-%m-%d %H:%M:%S%.6f")
+                            .to_string()
+                            .into_bytes(),
+                    ))
+                }
                 _ => Err("unexpected parameter"),
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;

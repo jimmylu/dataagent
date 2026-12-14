@@ -16,6 +16,8 @@
 
 [025 日历分桶](../025-time-grain/spec.md) 使用 `DATE_TRUNC(value, 'unit')`。粒度由已绑定的封闭枚举生成，时区仍按参数位置传递。
 
+[026 时间过滤](../026-temporal-filter/spec.md) 将日期和 UTC 微秒分别绑定为 Date32 和 TimestampMicrosecond(UTC)，使用 `CAST(? AS DATE)` 和 `CAST(? AS DATETIME(6))` 比较。
+
 ## 可观察验收
 
 - H1301 两类来源的 12 个请求稳定生成，输出顺序、类型、可空性和 012 报告一致，原计划和响应不变，生产扫描次数为零。

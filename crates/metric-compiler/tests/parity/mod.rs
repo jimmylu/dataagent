@@ -18,7 +18,7 @@ mod business;
 mod calendar;
 mod lab;
 pub use business::business_cases;
-pub use calendar::time_grain;
+pub use calendar::{temporal_filter, time_grain};
 pub use lab::Lab;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;

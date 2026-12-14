@@ -451,6 +451,27 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_temporal_filter() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/temporal_filter.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"local_quarter","type":"date","nullable":true},
+            {"name":"events","type":"int64","nullable":false}
+        ])
+    );
+    input.query = input.query.replace("-04:00", "-04:60");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "plan");
+    assert_eq!(result["error"]["path"], "/query");
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_time_grain() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/time_grain.json"))?;

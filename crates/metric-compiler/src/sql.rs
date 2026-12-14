@@ -23,7 +23,10 @@ use crate::{CompileError, ErrorCode, Stage};
 
 pub(crate) mod grain;
 mod row;
-pub(crate) use row::{CheckedOp, bind_row, parse_field, round_type, typed_null};
+mod temporal;
+pub(crate) use row::{
+    CheckedOp, bind_row, bind_row_predicate, parse_field, round_type, typed_null,
+};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
@@ -163,15 +166,6 @@ fn checked_statements(
         check_depth(statement, path)?;
     }
     Ok(statements)
-}
-
-/// 解析恰好一个表达式，不允许尾随内容。
-pub(crate) fn parse_expression(
-    sql: &str,
-    stage: Stage,
-    path: &str,
-) -> Result<AstExpr, CompileError> {
-    parse_expression_with_dialect(sql, stage, path, &PostgreSqlDialect {})
 }
 
 fn parse_expression_with_dialect(
@@ -483,6 +477,12 @@ pub(crate) struct BoundColumn {
     pub nullable: bool,
 }
 
+impl BoundColumn {
+    pub(crate) fn expression(&self) -> (Expr, ScalarType) {
+        (self.expr.clone(), self.data_type)
+    }
+}
+
 pub(crate) struct Relation<'a> {
     pub qualifier: Option<&'a str>,
     pub columns: &'a BTreeMap<String, BoundColumn>,
@@ -583,6 +583,7 @@ enum Literal<'a> {
     Number(Cow<'a, str>),
     Str(String),
     Bool(bool),
+    Temporal(temporal::TemporalLiteral<'a>),
 }
 
 impl Literal<'_> {
@@ -610,6 +611,9 @@ impl Literal<'_> {
             }
             Self::Str(text) => (lit(text), ScalarType::Utf8),
             Self::Bool(flag) => (lit(flag), ScalarType::Boolean),
+            Self::Temporal(value) => value
+                .bind()
+                .ok_or_else(|| scope.type_error("日期、时间、微秒精度或时区偏移无效".into()))?,
         })
     }
 }
@@ -717,6 +721,13 @@ pub(crate) fn comparison_operator(op: &BinaryOperator) -> Option<Operator> {
     }
 }
 
+fn predicate_literal(expr: &AstExpr) -> Option<Literal<'_>> {
+    match expr {
+        AstExpr::TypedString(value) => temporal::TemporalLiteral::new(value).map(Literal::Temporal),
+        _ => literal(expr),
+    }
+}
+
 pub(crate) fn supported_source_predicate(expr: &AstExpr) -> bool {
     match expr {
         AstExpr::Nested(inner)
@@ -730,23 +741,23 @@ pub(crate) fn supported_source_predicate(expr: &AstExpr) -> bool {
             right,
         } => supported_source_predicate(left) && supported_source_predicate(right),
         AstExpr::BinaryOp { left, op, right } if comparison_operator(op).is_some() => {
-            source_reference(left).is_some() && literal(right).is_some()
-                || literal(left).is_some() && source_reference(right).is_some()
+            source_reference(left).is_some() && predicate_literal(right).is_some()
+                || predicate_literal(left).is_some() && source_reference(right).is_some()
         }
         AstExpr::IsNull(inner) | AstExpr::IsNotNull(inner) => source_reference(inner).is_some(),
         _ => false,
     }
 }
 
-fn operand<'expr, 'column>(
+fn operand<'expr>(
     expr: &'expr AstExpr,
-    resolve: &mut impl FnMut(&AstExpr) -> Result<&'column BoundColumn, CompileError>,
+    resolve: &mut impl FnMut(&AstExpr) -> Result<(Expr, ScalarType), CompileError>,
 ) -> Result<Operand<'expr>, CompileError> {
-    if let Some(value) = literal(expr) {
+    if let Some(value) = predicate_literal(expr) {
         return Ok(Operand::Literal(value));
     }
-    let column = resolve(expr)?;
-    Ok(Operand::Column(column.expr.clone(), column.data_type))
+    let (column, kind) = resolve(expr)?;
+    Ok(Operand::Column(column, kind))
 }
 
 fn comparison(
@@ -789,13 +800,15 @@ fn comparison(
 
 /// 绑定谓词子集：列与同类型字面量比较、IS [NOT] NULL、AND/OR/NOT和括号。
 pub(crate) fn bind_predicate(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
-    bind_predicate_with(expr, scope, &mut |reference| scope.column(reference))
+    bind_predicate_with(expr, scope, &mut |reference| {
+        scope.column(reference).map(BoundColumn::expression)
+    })
 }
 
-pub(crate) fn bind_predicate_with<'column>(
+pub(crate) fn bind_predicate_with(
     expr: &AstExpr,
     scope: &Scope<'_>,
-    resolve: &mut impl FnMut(&AstExpr) -> Result<&'column BoundColumn, CompileError>,
+    resolve: &mut impl FnMut(&AstExpr) -> Result<(Expr, ScalarType), CompileError>,
 ) -> Result<Expr, CompileError> {
     match expr {
         AstExpr::Nested(inner) => bind_predicate_with(inner, scope, resolve),
@@ -826,8 +839,8 @@ pub(crate) fn bind_predicate_with<'column>(
                 )
             }
         },
-        AstExpr::IsNull(inner) => Ok(is_null(resolve(inner)?.expr.clone())),
-        AstExpr::IsNotNull(inner) => Ok(is_not_null(resolve(inner)?.expr.clone())),
+        AstExpr::IsNull(inner) => Ok(is_null(resolve(inner)?.0)),
+        AstExpr::IsNotNull(inner) => Ok(is_not_null(resolve(inner)?.0)),
         _ => Err(scope.unsupported(expr)),
     }
 }
