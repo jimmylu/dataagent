@@ -180,6 +180,17 @@ async fn period_queries() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires Docker and the local Doris 4.1.3 image"]
+async fn rolling_queries() -> TestResult {
+    let cases = oracle::rolling::cases().await?;
+    let mut lab = Lab::new()?;
+    lab.load("rolling_events", oracle::rolling::events()?)?;
+    let request = std::str::from_utf8(oracle::rolling::REQUEST)?;
+    reject_range(&mut lab, request, "2024-03-09", "2024-03-08")?;
+    compare_entries(&lab, cases)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
 async fn to_date_queries() -> TestResult {
     let cases = oracle::to_date::cases().await?;
     let mut lab = Lab::new()?;

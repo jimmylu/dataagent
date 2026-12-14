@@ -177,13 +177,44 @@ impl SourceContext<'_> {
     }
 }
 
-fn aggregate_source(aggregate: &Aggregate, tables: &[String]) -> Result<Source, Reason> {
+fn aggregate_source(
+    query: &CompiledQuery,
+    aggregate: &Aggregate,
+    tables: &[String],
+) -> Result<Source, Reason> {
     let mut context = SourceContext {
         tables: tables.iter().enumerate(),
         required: BTreeSet::new(),
     };
     for expr in aggregate.group_expr.iter().chain(&aggregate.aggr_expr) {
         context.require(expr);
+    }
+    if let LogicalPlan::Join(join) = aggregate.input.as_ref()
+        && let LogicalPlan::Aggregate(days) = join.left.as_ref()
+        && let Some(predicate) = &join.filter
+        && join.join_type == JoinType::Inner
+        && join.on.is_empty()
+        && days.group_expr.len() == 1
+        && days.aggr_expr.is_empty()
+        && tables.len() == 1
+    {
+        let mut display = grouped(query, tables, days)?;
+        context.require(predicate);
+        let mut history = source(&join.right, &mut context)?;
+        history.columns.insert(0, "days.g0".into());
+        let scope = Scope {
+            schema: aggregate.input.schema(),
+            columns: &history.columns,
+            phase: Phase::Row,
+        };
+        let condition = scope.render(predicate, &mut display.params)?;
+        history.from = format!(
+            "({}) AS days INNER JOIN {} ON {condition}",
+            display.from, history.from
+        );
+        display.params.extend(history.params);
+        history.params = display.params;
+        return Ok(history);
     }
     source(&aggregate.input, &mut context)
 }
@@ -499,7 +530,7 @@ fn grouped(
     tables: &[String],
     aggregate: &Aggregate,
 ) -> Result<Grouped, Reason> {
-    let input = aggregate_source(aggregate, tables)?;
+    let input = aggregate_source(query, aggregate, tables)?;
     let row = Scope {
         schema: aggregate.input.schema(),
         columns: &input.columns,

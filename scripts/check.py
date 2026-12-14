@@ -27,7 +27,16 @@ def main():
     output = ROOT / '.artifacts'
     output.mkdir(exist_ok=True)
     env = {**os.environ, 'RUSTDOCFLAGS': '-D warnings', 'CARGO_TERM_COLOR': 'never'}
+    if env.get('GITHUB_ACTIONS') == 'true':
+        env.update(CARGO_INCREMENTAL='0', CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0')
     with (output / 'check.log').open('w') as log:
+        def record_disk():
+            usage = f'disk_free_bytes={shutil.disk_usage(ROOT).free}'
+            print(usage, flush=True)
+            log.write(usage + '\n')
+            log.flush()
+
+        record_disk()
         for command in commands:
             title = '$ ' + ' '.join(command)
             print(title, flush=True)
@@ -38,7 +47,7 @@ def main():
                     log.write(line)
                 code = process.wait()
             log.write(f'exit={code}\n')
-            log.flush()
+            record_disk()
             if code:
                 return code
     return 0

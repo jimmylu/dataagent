@@ -87,6 +87,7 @@ pub enum Operation {
     BusinessDate,
     DateTrunc(TimeGrain),
     PeriodShift(TimeGrain),
+    DaysBefore(i32),
     RunningSum(TimeGrain),
     Round,
     Add,

@@ -6,6 +6,7 @@ mod definition;
 mod metric_view;
 mod period;
 mod query;
+mod rolling;
 mod source;
 mod sql;
 mod sql_source;
@@ -328,7 +329,16 @@ fn build(
             .map_err(CompileError::planner)?;
     }
     let mut aggregates = Aggregates::default();
-    if let Some(start) = to_date::requested(&query) {
+    if let Some(days) = rolling::longest(&query) {
+        frame = rolling::build(
+            frame,
+            &definition,
+            &query,
+            days,
+            &mut tables,
+            &mut aggregates,
+        )?;
+    } else if let Some(start) = to_date::requested(&query) {
         frame = to_date::build(frame, &definition, &query, start, &mut aggregates)?;
     } else if let Some(measure) = period::compared_measure(&query) {
         frame = period::build(

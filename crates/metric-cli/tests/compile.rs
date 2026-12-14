@@ -120,6 +120,46 @@ async fn compile_sql_source(
 }
 
 #[tokio::test]
+async fn rolling_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/rolling_events.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(result["output_schema"][2]["type"], "decimal(22,2)");
+    assert_eq!(result["output_schema"][4]["nullable"], false);
+    let original = request.query.clone();
+    for (from, to, code) in [
+        ("ROLLING_7D(gmv)", "ROLLING_7D(1)", "INVALID_MEASURE"),
+        ("ROLLING_7D(gmv)", "MTD(gmv)", "INVALID_QUERY"),
+        ("ROLLING_7D(gmv)", "YEAR_AGO(gmv)", "INVALID_QUERY"),
+        ("2024-03-13", "2024-03-09", "INVALID_QUERY"),
+        ("2024-03-09", "0001-01-01", "INVALID_QUERY"),
+        (" AS sales_7d", "", "INVALID_QUERY"),
+        (" AND business_day < DATE '2024-03-13'", "", "INVALID_QUERY"),
+        (
+            "GROUP BY business_day",
+            "GROUP BY business_day HAVING MEASURE(gmv) > 0",
+            "INVALID_QUERY",
+        ),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    request.query = original;
+    request.metric_view.definition = request
+        .metric_view
+        .definition
+        .replace("COUNT(DISTINCT user_id)", "COUNT(user_id)");
+    let result = compile_sql_source(&app, &request, 422).await?;
+    assert_eq!(result["error"]["code"], "INVALID_QUERY");
+    Ok(())
+}
+
+#[tokio::test]
 async fn to_date_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let mut request = CompileRequest::from_json(include_bytes!(

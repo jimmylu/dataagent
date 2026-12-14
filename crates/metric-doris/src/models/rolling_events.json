@@ -1,0 +1,19 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "rolling_metrics",
+    "definition": "version: 0.1\nsource: rolling_events\nfilter: approved = 1\ndimensions:\n  - name: business_day\n    expr: CAST(occurred_at AT TIME ZONE 'America/New_York' AS DATE)\nmeasures:\n  - name: gmv\n    expr: SUM(amount)\n  - name: active_users\n    expr: COUNT(DISTINCT user_id)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "rolling_events", "columns": [
+        {"name": "occurred_at", "type": "timestamp", "nullable": true},
+        {"name": "approved", "type": "int64", "nullable": false},
+        {"name": "amount", "type": "decimal(12,2)", "nullable": true},
+        {"name": "user_id", "type": "int64", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT business_day, MEASURE(gmv) AS daily, ROLLING_7D(gmv) AS sales_7d, ROLLING_30D(gmv) AS sales_30d, ROLLING_7D(active_users) AS users_7d, ROLLING_30D(active_users) AS users_30d FROM rolling_metrics WHERE business_day >= DATE '2024-03-09' AND business_day < DATE '2024-03-13' GROUP BY business_day ORDER BY business_day"
+}

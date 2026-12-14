@@ -1,5 +1,7 @@
 # 工程验证与CI
 
+GitHub Actions 的 `quality` 在共享入口内设置 `CARGO_INCREMENTAL=0`、`CARGO_PROFILE_DEV_DEBUG=0` 和 `CARGO_PROFILE_TEST_DEBUG=0`，减少冷构建缓存和多个 DataFusion 测试程序的调试信息。保留调试断言、溢出检查和原有测试范围。本地默认沿用开发配置。门禁开始及每步结束时记录 `disk_free_bytes`，可在 `quality-evidence` 的 `check.log` 中对照各阶段工作区剩余空间。
+
 `python3 scripts/check.py`是本地与CI共用入口：规格映射检查、cargo fmt、clippy、tests、rustdoc。每步退出码必须成功；输出保存到.artifacts/check.log（忽略提交）。
 
 CI在push/PR运行Linux门禁；只读contents权限、固定Action提交、不使用pull_request_target、不自动发布。失败时保留日志。远端分支保护需要仓库管理员在创建remote后将`quality`设为必需检查；本地配置不等于已启用远端保护。

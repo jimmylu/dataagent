@@ -4,7 +4,7 @@
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
-M4.5 Doris 端到端查询已完成本机业务验收。后续按 **M6 高级分析指标 → M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。下一切片为 [034 滚动窗口](plans/2026-12-13-semantic-compile-roadmap.md#m6-高级分析指标)。现有编译入口保持离线、零扫描。
+M4.5 Doris 端到端查询已完成本机业务验收。后续按 **M6 高级分析指标 → M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。下一切片为 [035 排名与 Top N](plans/2026-12-13-semantic-compile-roadmap.md#m6-高级分析指标)。现有编译入口保持离线、零扫描。
 
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
@@ -41,6 +41,7 @@ M4.5 Doris 端到端查询已完成本机业务验收。后续按 **M6 高级分
 - [031 Doris 业务验收](../specs/031-doris-business-e2e/spec.md) 通过部署配置 `model` 选择单表，默认沿用 `items`。另验证订单、广告及两张时间表的 23 个固定计划，覆盖 17 个指标、日期与 UTC 微秒参数、会话复用和故障恢复。见[双入口实测](../specs/031-doris-business-e2e/evidence.md)。
 - [032 同比与环比](../specs/032-period-comparison/spec.md) 支持单表 Decimal SUM 按日或月查询上期值、去年同期值及增长率。`period_sales` 四个固定计划通过[本机 Doris 与双入口验收](../specs/032-period-comparison/evidence.md)。
 - [033 月初至今与年初至今](../specs/033-period-to-date/spec.md) 支持单表按业务日累计 SUM 及重算派生比例，读取历史后只展示指定区间。`activity_events` 四个固定计划通过[本机 Doris 与双入口验收](../specs/033-period-to-date/evidence.md)。
+- [034 滚动窗口](../specs/034-rolling-window/spec.md) 支持近 7 和 30 个业务日的销售额与精确去重人数。`rolling_events` 四个固定计划通过[本机 Doris 与双入口验收](../specs/034-rolling-window/evidence.md)。
 - 当前不连接数据目录、不持久化模型。其他集合操作、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 当前优先交付 Doris。Druid、PrestoDB 的适配、跨引擎差分与本地补偿延至 M7 验收后的 M5。PrestoDB 详细验证随实际适配开展。

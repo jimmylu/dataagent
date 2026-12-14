@@ -1,5 +1,7 @@
 # 031 Doris 业务端到端验收
 
+[034](../034-rolling-window/spec.md) 增加 `rolling_events` 的固定滚动查询。
+
 [033](../033-period-to-date/spec.md) 新增 `activity_events` 的月初及年初至今查询计划。
 
 状态为 `implemented`。见[验收记录](evidence.md)和[实测响应](results.jsonl)。

@@ -2,9 +2,13 @@
 import contextlib
 import importlib.util
 import io
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import check
 
 
 def load_checker():
@@ -15,6 +19,30 @@ def load_checker():
 
 
 class HarnessTests(unittest.TestCase):
+    def test_gate_build_environment(self):
+        keys = ['CARGO_INCREMENTAL', 'CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG']
+        for actions in ['true', 'false']:
+            with self.subTest(actions=actions), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = dict.fromkeys(keys, '1')
+                env['GITHUB_ACTIONS'] = actions
+                with (patch.object(check, 'ROOT', root), patch.dict(os.environ, env),
+                      patch.object(check.subprocess, 'Popen') as popen,
+                      contextlib.redirect_stdout(io.StringIO())):
+                    process = popen.return_value.__enter__.return_value
+                    process.stdout = []
+                    process.wait.side_effect = [0, 0, 0, 0, 101]
+                    self.assertEqual(check.main(), 101)
+                    self.assertEqual(popen.call_count, 5)
+                    command = popen.call_args
+                    self.assertEqual(command.args[0], ['cargo', 'test', '--workspace', '--all-features', '--locked'])
+                    for key in keys:
+                        self.assertEqual(command.kwargs['env'][key], '0' if actions == 'true' else '1')
+                        self.assertEqual(os.environ[key], '1')
+                log = (root / '.artifacts' / 'check.log').read_text()
+                self.assertIn('exit=101', log)
+                self.assertIn('disk_free_bytes=', log)
+
     def check_mapping(self, status, pending, test_file='tests/future.rs', exists=False,
                       declared='H101', mapped='H101'):
         with tempfile.TemporaryDirectory() as directory:

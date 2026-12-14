@@ -3,6 +3,81 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_rolling() -> Result<()> {
+    use datafusion::arrow::compute::kernels::cast_utils::Parser;
+    use datafusion::arrow::datatypes::Date32Type;
+    use datafusion::common::ScalarValue;
+    use datafusion::datasource::MemTable;
+    use metric_compiler::backend::Operation;
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, rolling, rows};
+    use std::sync::Arc;
+
+    assert_eq!(rolling::cases().await?.len(), 4);
+    let batch = rolling::events()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(rolling::REQUEST)?;
+    request.query = "SELECT business_day, ROLLING_7D(gmv) AS total, ROLLING_7D(gmv) AS repeated \
+        FROM rolling_metrics WHERE business_day >= DATE '2024-03-10' AND business_day < DATE '2024-03-12' \
+        GROUP BY business_day ORDER BY total DESC LIMIT 1".into();
+    let expected = rows("2024-03-11 18.00 18.00");
+    let case = check_case("rolling_short", &request, table, expected).await?;
+    assert_eq!(case.candidate.sql.matches("SUM(").count(), 1);
+    assert!(case.candidate.sql.contains("INTERVAL 6 DAY"));
+    assert!(!case.candidate.sql.contains("INTERVAL 29 DAY"));
+    let dates = case
+        .candidate
+        .params
+        .iter()
+        .filter(|value| matches!(value, ScalarValue::Date32(_)));
+    let expected = ["2024-03-10", "2024-03-12", "2024-03-04", "2024-03-11"]
+        .map(|day| ScalarValue::Date32(Date32Type::parse(day)));
+    assert!(dates.eq(&expected));
+    let shift = case
+        .candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::DaysBefore(6))
+        .ok_or("missing rolling bound")?;
+    assert_eq!(shift.sources, [(0, 0)]);
+    Ok(())
+}
+
+#[test]
+fn rolling_candidates() -> Result<()> {
+    use metric_compiler::backend::{BackendTarget, Conclusion, Engine, Policy, Reason};
+    use metric_compiler::contract::CompileRequest;
+
+    let request = CompileRequest::from_json(parity::oracle::rolling::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(parity::oracle::BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "rolling_events", "lab.actual")?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 2);
+    assert_eq!(candidate.sql.matches("COUNT(DISTINCT").count(), 2);
+    assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+    assert!(candidate.sql.contains("INTERVAL 29 DAY"));
+    assert!(!candidate.sql.contains("2024-"));
+    for index in 0..4 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    target.approximate_distinct_only = true;
+    assert_eq!(
+        compiled.emit_doris(&target).err().ok_or("approx")?.reason,
+        Reason::LossyOperation
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_to_date() -> Result<()> {
     assert_eq!(parity::oracle::to_date::cases().await?.len(), 4);
     Ok(())
@@ -339,6 +414,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::temporal_filter().await?);
     cases.extend(parity::period::comparisons().await?);
     cases.extend(parity::oracle::to_date::cases().await?);
+    cases.extend(parity::oracle::rolling::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

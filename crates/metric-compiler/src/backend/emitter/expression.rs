@@ -115,6 +115,9 @@ impl Scope<'_> {
                 "SUM({value}) OVER (PARTITION BY DATE_TRUNC({day}, '{}') ORDER BY {day} ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
                 unit.unit()
             ),
+            (Operation::DaysBefore(days), [arg]) => {
+                format!("CAST(DATE_SUB({arg}, INTERVAL {days} DAY) AS DATE)")
+            }
             (Operation::PeriodShift(unit), [arg]) => {
                 format!(
                     "CAST(DATE_SUB({arg}, INTERVAL 1 {}) AS DATE)",
@@ -139,6 +142,9 @@ impl Scope<'_> {
                     params.push(ScalarValue::Utf8(Some(zone.to_string())));
                     format!("CAST(CONVERT_TZ({arg}, '+00:00', ?) AS DATE)")
                 }
+            }
+            (Operation::Case, [condition, value]) => {
+                format!("CASE WHEN {condition} THEN {value} END")
             }
             (Operation::Case, [branches @ .., fallback]) if branches.len() % 2 == 0 => {
                 let mut sql = "CASE".to_owned();

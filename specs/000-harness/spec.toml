@@ -25,3 +25,7 @@ test_name = "invalid_bind_address_is_rejected"
 id = "H006"
 test_file = "scripts/test_harness.py"
 test_name = "test_gate_rejects_missing_specifications"
+[[acceptance]]
+id = "H007"
+test_file = "scripts/test_harness.py"
+test_name = "test_gate_build_environment"

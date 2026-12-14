@@ -16,6 +16,8 @@ pub mod business;
 pub mod calendar;
 #[path = "oracle/period.rs"]
 pub mod period;
+#[path = "oracle/rolling.rs"]
+pub mod rolling;
 #[path = "oracle/to_date.rs"]
 pub mod to_date;
 

@@ -194,6 +194,9 @@ impl Walker<'_> {
                         _ => Operation::Unknown,
                     },
                 );
+                if let Some(predicate) = &join.filter {
+                    demand(plan.schema(), predicate, &all, &mut outputs);
+                }
                 let mut right = outputs.split_off(join.left.schema().fields().len());
                 for (left_key, right_key) in &join.on {
                     demand(join.left.schema(), left_key, &all, &mut outputs);
@@ -226,6 +229,23 @@ impl Walker<'_> {
                             detail.inputs.push(value);
                         }
                     }
+                }
+                if let Some(predicate) = &join.filter
+                    && join.on.is_empty()
+                    && join.join_type == JoinType::Inner
+                    && matches!(join.left.as_ref(), LogicalPlan::Aggregate(_))
+                {
+                    let input = Input {
+                        schema: plan.schema(),
+                        columns: left.columns.into_iter().chain(right.columns).collect(),
+                    };
+                    self.expression(predicate, &input, &all, Phase::Row, &mut vec![0], None);
+                    input.resolve(predicate, &mut detail);
+                    if let Some(value) = input.value(predicate, &mut detail) {
+                        detail.inputs.push(value);
+                    }
+                    self.emit(detail, &all);
+                    return input.columns;
                 }
                 detail.sources = keys.into_iter().collect();
                 if join.filter.is_some() || join.on.len() != 1 {

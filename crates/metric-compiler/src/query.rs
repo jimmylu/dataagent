@@ -24,6 +24,7 @@ pub(crate) enum MeasureMode {
     Plain,
     Compare(Comparison),
     ToDate(TimeGrain),
+    Rolling(i32),
 }
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
@@ -89,6 +90,8 @@ fn measure_mode(function: &Function) -> Option<MeasureMode> {
         "yoy_growth" => MeasureMode::Compare(Comparison::YearGrowth),
         "mtd" => MeasureMode::ToDate(TimeGrain::Month),
         "ytd" => MeasureMode::ToDate(TimeGrain::Year),
+        "rolling_7d" => MeasureMode::Rolling(7),
+        "rolling_30d" => MeasureMode::Rolling(30),
         _ => return None,
     })
 }

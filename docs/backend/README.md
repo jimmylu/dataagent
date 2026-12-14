@@ -494,6 +494,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 | `temporal_events` | [纽约春秋时间区间、业务日和重复小时](crates/test-support/oracle/calendar.rs)，共五个计划 |
 | `period_sales` | [纽约业务日 GMV](crates/metric-doris/src/models/period_sales.json)、月度、单日和空集，共四个同比环比计划 |
 | `activity_events` | [月初与年初至今](crates/metric-doris/src/models/activity_events.json)、跨年、单日和空集，共四个累计计划 |
+| `rolling_events` | [近 7 日与 30 日销售额和活跃用户](crates/metric-doris/src/models/rolling_events.json)，覆盖春秋夏令时、全 NULL 和空集，共四个计划 |
 
 以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
 
@@ -554,6 +555,29 @@ export METRIC_DORIS_CONFIG='{"model":"activity_events","port":9030,"table":"deta
 target/debug/metric query --source local --request crates/metric-doris/src/models/activity_events.json
 ```
 
+### 近 7 日与 30 日销售额和活跃用户
+
+[034](specs/034-rolling-window/spec.md) 的 `ROLLING_7D` 和 `ROLLING_30D` 以展示日为最后一天，分别包含此前 6 和 29 个业务日。展示日期可以只选一天，模型过滤仍约束整个窗口。缺日不补行。
+
+```sql
+SELECT business_day, MEASURE(gmv) AS daily,
+       ROLLING_7D(gmv) AS sales_7d, ROLLING_30D(gmv) AS sales_30d,
+       ROLLING_7D(active_users) AS users_7d, ROLLING_30D(active_users) AS users_30d
+FROM rolling_metrics
+WHERE business_day >= DATE '2024-03-09' AND business_day < DATE '2024-03-13'
+GROUP BY business_day ORDER BY business_day
+```
+
+[纽约样本](crates/test-support/oracle/rolling.rs) 中，3 月 10 日的近 7 日销售额为 `15.00`。用户 1 在 3 月 4 日和 10 日都有交易，窗口内只计一次，活跃用户共 2 人。近 30 日销售额为 `28.00`，活跃用户共 4 人。
+
+第一条命令可离线编译。执行前需配置本机凭据并核实表中 `occurred_at` 为 UTC 微秒 DATETIME(6)，`approved` 为非空 BIGINT，`amount` 和 `user_id` 分别为可空 DECIMAL(12,2) 和 BIGINT。
+
+```sh
+target/debug/metric compile --request crates/metric-doris/src/models/rolling_events.json
+export METRIC_DORIS_CONFIG='{"model":"rolling_events","port":9030,"table":"detail_rolling_events","grain":true,"columns":{"occurred_at":true,"approved":true,"amount":true,"user_id":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/models/rolling_events.json
+```
+
 ### 在本机对照 Doris 与 DataFusion
 
 [014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
@@ -563,9 +587,9 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[89 个用例](specs/033-period-to-date/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比和月度年度累计。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[93 个用例](specs/034-rolling-window/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计和滚动窗口。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-本轮有 37 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为时间过滤用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+本轮有 41 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为时间过滤用例，4 个为滚动窗口用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

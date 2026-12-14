@@ -42,6 +42,11 @@ fn wait_ready(options: &OptsBuilder, expected_build: &str) -> Result<Conn> {
         if let Ok(mut connection) = Conn::new(options.clone())
             && let Ok(Some(backend)) = connection.query_first::<Row, _>("SHOW BACKENDS")
             && text(&backend, "Alive")? == "true"
+            && text(&backend, "TotalCapacity")?
+                .split_whitespace()
+                .next()
+                .and_then(|capacity| capacity.parse::<f64>().ok())
+                .is_some_and(|capacity| capacity > 0.0)
         {
             let build = text(&backend, "Version")?;
             assert_eq!(build, expected_build);

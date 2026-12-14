@@ -19,7 +19,10 @@ impl Operation {
             Self::Add | Self::Subtract | Self::Multiply => &[PreserveNulls, OverflowError],
             Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
             Self::Round => &[PreserveNulls, HalfAwayFromZero],
-            Self::BusinessDate | Self::DateTrunc(_) | Self::PeriodShift(_) => &[PreserveNulls],
+            Self::BusinessDate
+            | Self::DateTrunc(_)
+            | Self::PeriodShift(_)
+            | Self::DaysBefore(_) => &[PreserveNulls],
             Self::Sum | Self::RunningSum(_) => {
                 &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError]
             }
@@ -214,6 +217,17 @@ pub(in crate::backend) fn classify<'expr>(
             } else {
                 Operation::Unknown
             }
+        }
+        Expr::BinaryExpr(binary)
+            if phase == Phase::Row
+                && binary.op == Operator::Minus
+                && let Expr::Literal(value, _) = binary.right.as_ref()
+                && let Some(days) = [6, 29]
+                    .into_iter()
+                    .find(|days| ScalarValue::new_interval_dt(*days, 0) == *value) =>
+        {
+            children = vec![&binary.left];
+            Operation::DaysBefore(days)
         }
         Expr::BinaryExpr(binary)
             if binary.op == Operator::Minus
