@@ -1,0 +1,170 @@
+use std::time::Duration;
+
+use datafusion::common::ScalarValue;
+use metric_compiler::CompiledQuery;
+use metric_compiler::backend::{BackendTarget, Policy, Reason};
+use metric_compiler::contract::Column;
+use mysql::prelude::Queryable;
+use mysql::{Conn, OptsBuilder};
+
+mod numeric;
+use numeric::{Output, parameters, wire_column};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub rows: usize,
+    pub bytes: usize,
+    pub timeout_secs: u16,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct QueryResult {
+    pub wire: Vec<Column>,
+    pub schema: Vec<Column>,
+    pub rows: Vec<Vec<Option<ScalarValue>>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Configuration,
+    Rejected(Reason),
+    Connection,
+    Session,
+    UnsupportedType,
+    Query,
+    Timeout,
+    Overflow,
+    DivideByZero,
+    Schema,
+    Value,
+    RowLimit,
+    ByteLimit,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Doris 只读执行失败 {self:?}")
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn query_error(error: mysql::Error) -> Error {
+    match error {
+        mysql::Error::MySqlError(server) if server.code == 1105 => {
+            let message = server.message.as_str();
+            if message.contains("query timeout") {
+                Error::Timeout
+            } else if message.contains("[E-255]Arithmetic overflow")
+                || message.contains("[INVALID_ARGUMENT]")
+                    && message.ends_with(" out of range for type bigint")
+            {
+                Error::Overflow
+            } else if message.ends_with("metric divide by zero") {
+                Error::DivideByZero
+            } else {
+                Error::Query
+            }
+        }
+        mysql::Error::IoError(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ) =>
+        {
+            Error::Timeout
+        }
+        mysql::Error::IoError(_) => Error::Connection,
+        _ => Error::Query,
+    }
+}
+
+pub struct LocalReader {
+    options: OptsBuilder,
+    limits: Limits,
+}
+
+impl LocalReader {
+    pub fn new(port: u16, password: &str, limits: Limits) -> Result<Self, Error> {
+        if port == 0
+            || password.is_empty()
+            || limits.rows == 0
+            || limits.bytes == 0
+            || limits.timeout_secs == 0
+        {
+            return Err(Error::Configuration);
+        }
+        let options = OptsBuilder::new()
+            .ip_or_hostname(Some("127.0.0.1"))
+            .tcp_port(port)
+            .prefer_socket(false)
+            .user(Some("metric_reader"))
+            .pass(Some(password))
+            .db_name(Some("readonly_lab"))
+            .tcp_connect_timeout(Some(Duration::from_secs(2)))
+            .read_timeout(Some(Duration::from_secs(
+                u64::from(limits.timeout_secs) + 5,
+            )))
+            .write_timeout(Some(Duration::from_secs(5)));
+        Ok(Self { options, limits })
+    }
+
+    fn connect(&self) -> Result<Conn, Error> {
+        let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
+        let timeout = self.limits.timeout_secs;
+        connection
+            .query_drop("SET time_zone = '+00:00'")
+            .map_err(|_| Error::Session)?;
+        connection
+            .query_drop(format!("SET query_timeout = {timeout}"))
+            .map_err(|_| Error::Session)?;
+        let settings = connection
+            .query_first_opt::<(String, u16), _>("SELECT @@time_zone, @@query_timeout")
+            .map_err(|_| Error::Session)?
+            .ok_or(Error::Session)?
+            .map_err(|_| Error::Session)?;
+        if settings.0 != "+00:00" || settings.1 != timeout {
+            return Err(Error::Session);
+        }
+        Ok(connection)
+    }
+
+    pub fn execute(
+        &self,
+        plan: &CompiledQuery,
+        target: &BackendTarget,
+    ) -> Result<QueryResult, Error> {
+        if target.policy != Policy::RemoteOnly {
+            return Err(Error::Configuration);
+        }
+        let candidate = plan
+            .emit_doris(target)
+            .map_err(|error| Error::Rejected(error.reason))?;
+        let mut output = Output::new(plan, self.limits)?;
+        let params = parameters(&candidate.params)?;
+        let mut connection = self.connect()?;
+        let mut result = connection
+            .exec_iter(&candidate.sql, params)
+            .map_err(query_error)?;
+        let wire = result
+            .columns()
+            .as_ref()
+            .iter()
+            .map(wire_column)
+            .collect::<Result<Vec<_>, _>>()?;
+        candidate
+            .validate_result::<ScalarValue>(&wire, &[])
+            .map_err(|_| Error::Schema)?;
+        for row in result.iter().ok_or(Error::Schema)? {
+            let row = row.map_err(query_error)?;
+            output.push((0..row.len()).map(|index| row.as_ref(index)))?;
+        }
+        if result.iter().is_some() {
+            return Err(Error::Schema);
+        }
+        output.finish(&candidate, wire)
+    }
+}

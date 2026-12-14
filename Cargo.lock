@@ -2084,6 +2084,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "metric-doris"
+version = "0.1.0"
+dependencies = [
+ "datafusion",
+ "metric-compiler",
+ "mysql",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"

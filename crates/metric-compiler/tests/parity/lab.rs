@@ -1,4 +1,3 @@
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -8,61 +7,16 @@ use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder, Row, Value};
 
 use super::{
-    BUILD, Budget, Case, Column, DataType, Outcome, RecordBatch, Result, Rows,
-    array_value_to_string, business, items, temporal_events,
+    BUILD, Budget, Case, Column, Outcome, Result, Rows, array_value_to_string, business, cluster,
+    items, temporal_events,
 };
 
-fn docker(args: &[&str]) -> Result<String> {
-    let output = Command::new("docker").args(args).output()?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
-    }
-    Ok(String::from_utf8(output.stdout)?.trim().into())
-}
-
-struct Container(String);
-
-impl Drop for Container {
-    fn drop(&mut self) {
-        if let Err(error) = docker(&["rm", "-f", "-v", &self.0]) {
-            eprintln!("container cleanup failed: {error}");
-        }
-    }
-}
+use cluster::{Container, load_table, text};
 
 pub struct Lab {
     connection: Conn,
     options: OptsBuilder,
     _container: Container,
-}
-
-fn text(row: &Row, name: &str) -> Result<String> {
-    Ok(row
-        .get_opt(name)
-        .ok_or_else(|| format!("missing {name}"))??)
-}
-
-fn wait_ready(options: &OptsBuilder) -> Result<Conn> {
-    let deadline = Instant::now() + Duration::from_secs(150);
-    while Instant::now() < deadline {
-        if let Ok(mut connection) = Conn::new(options.clone())
-            && let Ok(Some(backend)) = connection.query_first::<Row, _>("SHOW BACKENDS")
-            && text(&backend, "Alive")? == "true"
-        {
-            let build = text(&backend, "Version")?;
-            assert_eq!(build, BUILD);
-            connection.query_drop("SET time_zone = '+00:00'")?;
-            connection.query_drop("SET query_timeout = 15")?;
-            let settings: (String, u64) = connection
-                .query_first("SELECT @@time_zone, @@query_timeout")?
-                .ok_or("settings")?;
-            assert_eq!(settings, ("+00:00".into(), 15));
-            println!("backend={build} settings={settings:?}");
-            return Ok(connection);
-        }
-        thread::sleep(Duration::from_secs(2));
-    }
-    Err("Doris readiness deadline exceeded".into())
 }
 
 fn schema(columns: &[mysql::Column]) -> Result<Vec<Column>> {
@@ -117,82 +71,9 @@ fn cell(value: &Value, data_type: &str) -> Result<Option<String>> {
     }
 }
 
-fn load_table(connection: &mut Conn, name: &str, batch: RecordBatch) -> Result<()> {
-    let schema = batch.schema();
-    let key = schema.field(0).name();
-    let mut columns = Vec::new();
-    for field in schema.fields() {
-        let data_type = match field.data_type() {
-            DataType::Int64 => "BIGINT".to_owned(),
-            DataType::Date32 => "DATE".into(),
-            DataType::Timestamp(super::TimeUnit::Microsecond, Some(zone))
-                if zone.as_ref() == "UTC" =>
-            {
-                "DATETIME(6)".into()
-            }
-            DataType::Decimal128(precision, scale) => format!("DECIMAL({precision},{scale})"),
-            _ => return Err("unsupported fixture type".into()),
-        };
-        let nullable = if field.is_nullable() {
-            "NULL"
-        } else {
-            "NOT NULL"
-        };
-        columns.push(format!("`{}` {data_type} {nullable}", field.name()));
-    }
-    connection.query_drop(format!(
-        "CREATE TABLE `{name}` ({}) DUPLICATE KEY(`{key}`) DISTRIBUTED BY HASH(`{key}`) BUCKETS 1 PROPERTIES ('replication_num'='1')",
-        columns.join(", ")
-    ))?;
-    let mut values = Vec::new();
-    for index in 0..batch.num_rows() {
-        let mut fields = Vec::new();
-        for column in batch.columns() {
-            fields.push(if column.is_null(index) {
-                "NULL".to_owned()
-            } else if matches!(
-                column.data_type(),
-                DataType::Date32 | DataType::Timestamp(..)
-            ) {
-                let text = array_value_to_string(column, index)?;
-                format!("'{}'", text.trim_end_matches('Z').replace('T', " "))
-            } else {
-                array_value_to_string(column, index)?
-            });
-        }
-        values.push(format!("({})", fields.join(", ")));
-    }
-    connection.query_drop(format!("INSERT INTO `{name}` VALUES {}", values.join(", ")))?;
-    let count: Option<usize> = connection.query_first(format!("SELECT COUNT(*) FROM `{name}`"))?;
-    assert_eq!(count, Some(batch.num_rows()));
-    Ok(())
-}
-
 impl Lab {
     pub fn start() -> Result<Self> {
-        let container = Container(docker(&[
-            "run",
-            "--pull=never",
-            "--rm",
-            "-d",
-            "-p",
-            "127.0.0.1::9030",
-            "apache/doris:all-in-one-4.1.3",
-        ])?);
-        let address = docker(&["port", &container.0, "9030/tcp"])?;
-        let port = address
-            .strip_prefix("127.0.0.1:")
-            .ok_or("expected loopback")?
-            .parse()?;
-        let options = OptsBuilder::new()
-            .ip_or_hostname(Some("127.0.0.1"))
-            .tcp_port(port)
-            .prefer_socket(false)
-            .user(Some("root"))
-            .tcp_connect_timeout(Some(Duration::from_secs(2)))
-            .read_timeout(Some(Duration::from_secs(20)))
-            .write_timeout(Some(Duration::from_secs(5)));
-        let mut connection = wait_ready(&options)?;
+        let (container, options, mut connection) = cluster::start(BUILD)?;
         connection.query_drop("CREATE DATABASE parity")?;
         connection.query_drop("USE parity")?;
         load_table(&mut connection, "items", items()?)?;

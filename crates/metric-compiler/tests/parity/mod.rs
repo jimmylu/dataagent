@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use datafusion::arrow::array::{
-    Date32Array, Decimal128Array, Int64Array, TimestampMicrosecondArray,
-};
+use datafusion::arrow::array::{Date32Array, TimestampMicrosecondArray};
 use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::display::array_value_to_string;
@@ -16,44 +14,17 @@ use metric_compiler::{CompiledQuery, compile_with_source, compile_with_sources};
 
 mod business;
 mod calendar;
+#[path = "../../../test-support/doris.rs"]
+mod cluster;
 mod lab;
 pub use business::business_cases;
 pub use calendar::{temporal_filter, time_grain};
+use cluster::items;
 pub use lab::Lab;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
 type Rows = Vec<Vec<Option<String>>>;
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
-const DATA: [[Option<i64>; 6]; 5] = [
-    [Some(1), Some(10), Some(1), Some(4), Some(7), Some(1005)],
-    [Some(1), Some(20), Some(2), Some(9), Some(7), Some(2006)],
-    [Some(2), Some(5), Some(7), Some(10), Some(7), None],
-    [None, Some(-5), Some(0), Some(0), Some(8), Some(-1005)],
-    [
-        Some(2),
-        Some(100),
-        Some(10),
-        Some(-1),
-        Some(9),
-        Some(100000),
-    ],
-];
-
-fn items() -> Result<RecordBatch> {
-    let integers = |index: usize| Arc::new(Int64Array::from_iter(DATA.map(|row| row[index])));
-    let amounts = Decimal128Array::from_iter(DATA.map(|row| row[5].map(i128::from)))
-        .with_precision_and_scale(12, 3)?;
-    let batch = RecordBatch::try_from_iter_with_nullable([
-        ("bucket", integers(0) as _, true),
-        ("price", integers(1) as _, true),
-        ("quantity", integers(2) as _, true),
-        ("cost", integers(3) as _, false),
-        ("buyer", integers(4) as _, true),
-        ("amount", Arc::new(amounts) as _, true),
-    ])?;
-    Ok(batch)
-}
-
 #[derive(Debug)]
 pub enum Outcome {
     Rows(Rows),

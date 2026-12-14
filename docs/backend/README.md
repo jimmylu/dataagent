@@ -418,6 +418,18 @@ assert_eq!(candidate.report, report);
 
 `candidate.sql` 是单条 SELECT，`candidate.params` 按占位符顺序提供类型化值。使用绑定协议传值，避免直接替换字符串。构建或时区不匹配、已知数据损失、精确去重只能降级为近似等情形返回 `DorisError`。生成成功仍须检查报告中的未验证条件，尤其是除零、溢出、宽累加和定点舍入。见 [013 合同](specs/013-doris-sql-emitter/spec.md)与[本地测试](specs/013-doris-sql-emitter/evidence.md)。
 
+### 在本机验证 Doris 只读执行
+
+[027 只读执行](specs/027-doris-readonly-execution/spec.md) 使用独立的 `metric-doris` 库。测试需要本机 Docker 和已存在的 `apache/doris:all-in-one-4.1.3` 镜像。运行以下命令会启动临时容器，在 `readonly_lab` 装载合成明细，授予临时账号查询权限，结束后删除容器。
+
+```bash
+cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
+```
+
+[示例请求](crates/metric-doris/src/items.json) 经编译、参数绑定和只读执行，返回加权单价 `8.5000`、金额合计 `2.006` 和去重人数 `2`。测试还检查分组、空集、写入拒绝、超时、结果预算及错误后的重新查询。见[验收记录](specs/027-doris-readonly-execution/evidence.md)。
+
+这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。API 与 CLI 保持离线编译。受信数据源绑定和生产执行许可留给 028。
+
 ### 在本机对照 Doris 与 DataFusion
 
 [014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
