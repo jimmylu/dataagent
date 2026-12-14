@@ -78,6 +78,7 @@ impl Lab {
         connection.query_drop("USE parity")?;
         load_table(&mut connection, "items", items()?)?;
         load_table(&mut connection, "order_lines", business::order_lines()?)?;
+        load_table(&mut connection, "period_sales", super::period::sales()?)?;
         load_table(&mut connection, "ad_events", business::ad_events()?)?;
         load_table(&mut connection, "temporal_events", temporal_events()?)?;
         load_table(

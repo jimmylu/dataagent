@@ -181,8 +181,13 @@ impl Walker<'_> {
             }
             LogicalPlan::SubqueryAlias(alias) => self.child(0, &alias.input, outputs),
             LogicalPlan::Join(join) => {
+                let phase = if matches!(join.right.as_ref(), LogicalPlan::Aggregate(_)) {
+                    Phase::PostAggregate
+                } else {
+                    Phase::Source
+                };
                 let mut detail = Detail::new(
-                    Phase::Source,
+                    phase,
                     match join.join_type {
                         JoinType::Left => Operation::LeftJoin,
                         JoinType::Inner => Operation::InnerJoin,
@@ -204,6 +209,16 @@ impl Walker<'_> {
                 };
                 let mut keys = Sources::new();
                 for (left_key, right_key) in &join.on {
+                    if phase == Phase::PostAggregate {
+                        self.expression(
+                            left_key,
+                            &left,
+                            &all,
+                            Phase::PostAggregate,
+                            &mut vec![0],
+                            None,
+                        );
+                    }
                     for (input, key) in [(&left, left_key), (&right, right_key)] {
                         input.resolve(key, &mut detail);
                         keys.extend(detail.sources.drain(..));
@@ -244,7 +259,9 @@ impl Walker<'_> {
                     LogicalPlan::Filter(filter) => filter.input.as_ref(),
                     plan => plan,
                 };
-                let phase = if matches!(input, LogicalPlan::Aggregate(_)) {
+                let phase = if matches!(input, LogicalPlan::Aggregate(_))
+                    || matches!(input, LogicalPlan::Join(join) if matches!(join.right.as_ref(), LogicalPlan::Aggregate(_)))
+                {
                     Phase::PostAggregate
                 } else {
                     Phase::Source

@@ -3,6 +3,109 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_period_comparison() -> Result<()> {
+    let cases = parity::period::comparisons().await?;
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        assert_eq!(
+            case.candidate.report.conclusion,
+            metric_compiler::backend::Conclusion::Unverified
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn period_candidates() -> Result<()> {
+    use metric_compiler::backend::{BackendTarget, Engine, Policy, Reason};
+    use metric_compiler::contract::CompileRequest;
+    let request = CompileRequest::from_json(parity::period::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some("doris-4.1.3-rc02-7126cf65d96".into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "period_sales", "lab.actual")?;
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 3);
+    assert_eq!(candidate.sql.matches("LEFT JOIN").count(), 2);
+    assert_eq!(candidate.sql.matches("SUM(").count(), 3);
+    assert!(candidate.sql.contains("INTERVAL 1 DAY") && candidate.sql.contains("INTERVAL 1 YEAR"));
+    assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+    assert!(!candidate.sql.contains("2024-"));
+    for index in 0..3 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn period_single_offset() -> Result<()> {
+    use datafusion::arrow::compute::kernels::cast_utils::Parser;
+    use datafusion::arrow::datatypes::Date32Type;
+    use datafusion::common::ScalarValue;
+    use datafusion::datasource::MemTable;
+    use metric_compiler::backend::{Operation, Phase, TimeGrain};
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, rows};
+    use std::sync::Arc;
+
+    let batch = parity::period::sales()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(parity::period::REQUEST)?;
+    for (unit, projection, date, previous, expected) in [
+        (
+            TimeGrain::Year,
+            "YEAR_AGO(gmv) AS prior, YOY_GROWTH(gmv) AS growth",
+            "2024-02-29",
+            "2023-02-28",
+            "2024-02-29 10.00 0.500000",
+        ),
+        (
+            TimeGrain::Day,
+            "PREVIOUS_PERIOD(gmv) AS prior",
+            "2024-03-03",
+            "2024-03-02",
+            "2024-03-03 NULL",
+        ),
+    ] {
+        request.query = format!(
+            "SELECT business_day, {projection} FROM sales_metrics \
+             WHERE business_day = DATE '{date}' GROUP BY business_day ORDER BY prior DESC LIMIT 1"
+        );
+        let case = check_case("offset", &request, table.clone(), rows(expected)).await?;
+        let candidate = case.candidate;
+        assert_eq!(candidate.sql.matches("LEFT JOIN").count(), 1);
+        assert_eq!(candidate.sql.matches("`period_sales`").count(), 2);
+        assert_eq!(candidate.sql.matches("`paid`").count(), 2);
+        let sums = if unit == TimeGrain::Year { 2 } else { 1 };
+        assert_eq!(candidate.sql.matches("SUM(").count(), sums);
+        assert!(candidate.report.details.iter().any(|detail| {
+            detail.operation == Operation::LeftJoin && detail.phase == Phase::PostAggregate
+        }));
+        let shifts = candidate.report.details.iter().filter_map(|detail| {
+            if let Operation::PeriodShift(grain) = detail.operation {
+                Some(grain)
+            } else {
+                None
+            }
+        });
+        assert!(shifts.eq([unit]));
+        let dates = candidate
+            .params
+            .iter()
+            .filter(|param| matches!(param, ScalarValue::Date32(_)));
+        let expected =
+            [date, previous, previous].map(|day| ScalarValue::Date32(Date32Type::parse(day)));
+        assert!(dates.eq(&expected));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_temporal_filter() -> Result<()> {
     let cases = parity::temporal_filter().await?;
     assert_eq!(cases.len(), 11);
@@ -154,6 +257,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::temporal_types().await?);
     cases.extend(parity::time_grain().await?);
     cases.extend(parity::temporal_filter().await?);
+    cases.extend(parity::period::comparisons().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

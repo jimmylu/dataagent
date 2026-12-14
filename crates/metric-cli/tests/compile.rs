@@ -118,6 +118,46 @@ async fn compile_sql_source(
 }
 
 #[tokio::test]
+async fn period_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/period_sales.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(result["output_schema"][5]["type"], "decimal(38,6)");
+    let original = request.query.clone();
+    for (from, to, code) in [
+        ("business_day", "business_month", "INVALID_QUERY"),
+        ("2024-03-05", "2024-02-27", "INVALID_QUERY"),
+        ("2024-02-28", "0001-02-28", "INVALID_QUERY"),
+        (
+            "PREVIOUS_PERIOD(gmv)",
+            "PREVIOUS_PERIOD(1)",
+            "INVALID_MEASURE",
+        ),
+        (
+            "GROUP BY business_day",
+            "GROUP BY business_day HAVING MEASURE(gmv) > 0",
+            "INVALID_QUERY",
+        ),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    request.query = original;
+    request.metric_view.definition = request
+        .metric_view
+        .definition
+        .replace("SUM(amount)", "COUNT(*)");
+    let result = compile_sql_source(&app, &request, 422).await?;
+    assert_eq!(result["error"]["code"], "INVALID_QUERY");
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_sql_source_contract() -> TestResult {
     let app = metric_api::app()?;
     let fixture = || CompileRequest::from_json(include_bytes!("fixtures/sql_source.json"));

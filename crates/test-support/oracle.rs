@@ -14,6 +14,8 @@ use metric_compiler::{CompiledQuery, compile_with_source};
 pub mod business;
 #[path = "oracle/calendar.rs"]
 pub mod calendar;
+#[path = "oracle/period.rs"]
+pub mod period;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
 pub type Rows = Vec<Vec<Option<String>>>;

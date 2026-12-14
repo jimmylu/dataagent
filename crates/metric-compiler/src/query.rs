@@ -11,6 +11,7 @@ use datafusion::sql::sqlparser::ast::{
 };
 
 use crate::definition::{BoundDefinition, ExpansionBudget};
+use crate::period::Comparison;
 use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
@@ -19,8 +20,15 @@ const QUERY_PATH: &str = "/query";
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
 pub(crate) enum Output {
-    Dimension { dimension: usize, name: String },
-    Measure { measure: usize, name: String },
+    Dimension {
+        dimension: usize,
+        name: String,
+    },
+    Measure {
+        measure: usize,
+        name: String,
+        comparison: Option<Comparison>,
+    },
 }
 
 pub(crate) struct Order {
@@ -62,6 +70,16 @@ fn internal(message: &str) -> CompileError {
 
 fn is_measure(function: &Function) -> bool {
     single_ident(&function.name).is_some_and(|ident| fold(ident) == "measure")
+}
+
+fn comparison(function: &Function) -> Option<Comparison> {
+    match fold(single_ident(&function.name)?).as_str() {
+        "previous_period" => Some(Comparison::Previous),
+        "year_ago" => Some(Comparison::YearAgo),
+        "pop_growth" => Some(Comparison::PeriodGrowth),
+        "yoy_growth" => Some(Comparison::YearGrowth),
+        _ => None,
+    }
 }
 
 /// MEASURE参数只能是度量名，或带一个关系限定名的度量名。
@@ -113,7 +131,7 @@ fn check_measures(
     let mut malformed = false;
     let _ = sql::for_each_expression(query, |expr| {
         if let AstExpr::Function(function) = expr
-            && is_measure(function)
+            && (is_measure(function) || comparison(function).is_some())
         {
             total += 1;
             malformed |= !well_formed_measure(function);
@@ -124,7 +142,7 @@ fn check_measures(
         .projection
         .iter()
         .filter_map(projection_expr)
-        .filter(|expr| matches!(expr, AstExpr::Function(function) if is_measure(function)))
+        .filter(|expr| matches!(expr, AstExpr::Function(function) if is_measure(function) || comparison(function).is_some()))
         .count();
     // 仅被括号包裹的MEASURE形状合规，由通用白名单按不支持的SELECT项拒绝。
     let wrapped = select
@@ -185,7 +203,7 @@ fn check_shape(
     for item in &select.projection {
         let supported = projection_expr(item).is_some_and(|expr| {
             is_reference(expr)
-                || matches!(expr, AstExpr::Function(function) if is_measure(function))
+                || matches!(expr, AstExpr::Function(function) if is_measure(function) || comparison(function).is_some())
         });
         if !supported {
             return Err(unsupported("SELECT项"));
@@ -348,7 +366,11 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                         "MEASURE输出必须显式指定别名",
                     ));
                 };
-                Output::Measure { measure, name }
+                Output::Measure {
+                    measure,
+                    name,
+                    comparison: comparison(function),
+                }
             }
             _ => {
                 let dimension = public_dimension(expr)?;

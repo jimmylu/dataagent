@@ -492,6 +492,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 | `order_lines`、`ad_events` | [订单](crates/metric-doris/src/models/commerce_metrics.json)与[广告](crates/metric-doris/src/models/advertising_metrics.json)各六个计划，含分组、空集及溢出 |
 | `calendar_events` | [季度过滤](crates/metric-doris/src/models/temporal_filter.json)、闰日、纪元前一微秒及空集，共六个计划 |
 | `temporal_events` | [纽约春秋时间区间、业务日和重复小时](crates/test-support/oracle/calendar.rs)，共五个计划 |
+| `period_sales` | [纽约业务日 GMV](crates/metric-doris/src/models/period_sales.json)、月度、单日和空集，共四个同比环比计划 |
 
 以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
 
@@ -506,6 +507,29 @@ target/debug/metric query --source local --request crates/metric-doris/src/model
 cargo test --workspace --all-features --locked --test query -- --include-ignored http::business --test-threads=1 --nocapture
 ```
 
+### GMV 同比与环比
+
+[032](specs/032-period-comparison/spec.md) 支持对单表的一个 Decimal SUM 按日或月比较。下面的消费查询只展示 3 月 1 日，编译器按业务日读取前一天和上一年同期。各期都应用模型中的 `paid = 1`。
+
+```sql
+SELECT business_day, MEASURE(gmv) AS gmv,
+       PREVIOUS_PERIOD(gmv) AS prior, YEAR_AGO(gmv) AS last_year,
+       POP_GROWTH(gmv) AS pop, YOY_GROWTH(gmv) AS yoy
+FROM sales_metrics
+WHERE business_day = DATE '2024-03-01'
+GROUP BY business_day ORDER BY business_day
+```
+
+[合成明细](crates/test-support/oracle/period.rs) 的本期、前日和去年同期 GMV 分别为 `20.00`、`15.00` 和 `25.00`。增长率 `0.333333`、`-0.200000` 为小数，基数缺失或为零时返回 NULL。缺日不向前补值，闰日同比取上一年 2 月 28 日。区间使用 `>=` 与 `<`，月粒度端点取月初。
+
+以下完整请求按日展示 2 月 28 日至 3 月 4 日。首条命令可离线运行。查询要求已配置本机凭据，`detail_period_sales` 已装载并核实 `ordered_at DATETIME(6)` 存储 UTC 微秒、`paid BIGINT NOT NULL`、`amount DECIMAL(12,2)`。CLI 和 HTTP 仅放行四个固定计划，含日期常量。
+
+```sh
+target/debug/metric compile --request crates/metric-doris/src/models/period_sales.json
+export METRIC_DORIS_CONFIG='{"model":"period_sales","port":9030,"table":"detail_period_sales","grain":true,"columns":{"ordered_at":true,"paid":true,"amount":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/models/period_sales.json
+```
+
 ### 在本机对照 Doris 与 DataFusion
 
 [014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
@@ -515,9 +539,9 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[81 个用例](specs/026-temporal-filter/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶与时间过滤。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[85 个用例](specs/032-period-comparison/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤及同比环比。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-本轮有 37 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为新增的时间过滤用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+本轮有 37 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为时间过滤用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

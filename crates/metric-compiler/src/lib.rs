@@ -4,6 +4,7 @@ pub mod backend;
 pub mod contract;
 mod definition;
 mod metric_view;
+mod period;
 mod query;
 mod source;
 mod sql;
@@ -309,17 +310,65 @@ fn build(
     provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
 ) -> Result<CompiledQuery, CompileError> {
     let definition = definition::bind(request)?;
-    let (mut frame, tables) = source_frame(request, &definition, provider)?;
+    let (mut frame, mut tables) = source_frame(request, &definition, provider)?;
+    let table_names = tables
+        .iter()
+        .map(|index| request.catalog.tables[*index].name.clone())
+        .collect();
     let capability_set = if matches!(definition.input.plan, sql_source::SourcePlan::Table(_)) {
         contract::CAPABILITY_SET
     } else {
         contract::SQL_SOURCE_CAPABILITY_SET
     };
     let mut query = query::bind(&definition, &request.query)?;
-    for predicate in [definition.filter.as_ref(), query.filter.as_ref()]
-        .into_iter()
-        .flatten()
-    {
+    if let Some(predicate) = &definition.filter {
+        frame = frame
+            .filter(predicate.clone())
+            .map_err(CompileError::planner)?;
+    }
+    let mut aggregates = Aggregates::default();
+    if let Some(measure) = period::compared_measure(&query) {
+        frame = period::build(
+            frame,
+            &definition,
+            &query,
+            measure,
+            &mut tables,
+            &mut aggregates,
+        )?;
+    } else {
+        frame = project(frame, &definition, &mut query, &mut aggregates)?;
+    }
+    if !query.order_by.is_empty() {
+        let sorts = query
+            .order_by
+            .iter()
+            .map(|order| exact_column(order.name.clone()).sort(order.ascending, order.nulls_first))
+            .collect();
+        frame = frame.sort(sorts).map_err(CompileError::planner)?;
+    }
+    if let Some(limit) = query.limit {
+        frame = frame.limit(0, Some(limit)).map_err(CompileError::planner)?;
+    }
+    let plan = frame.into_unoptimized_plan();
+    let output_schema = output_columns(&plan, &definition, &query)?;
+    Ok(CompiledQuery {
+        table_names,
+        plan,
+        output_schema,
+        capability_set,
+        tables,
+        aggregate_results: aggregates.results,
+    })
+}
+
+fn project(
+    mut frame: DataFrame,
+    definition: &definition::BoundDefinition,
+    query: &mut query::BoundQuery,
+    aggregates: &mut Aggregates,
+) -> Result<DataFrame, CompileError> {
+    if let Some(predicate) = &query.filter {
         frame = frame
             .filter(predicate.clone())
             .map_err(CompileError::planner)?;
@@ -335,14 +384,13 @@ fn build(
                 .alias(group_name(*dimension))
         })
         .collect();
-    let mut aggregates = Aggregates::default();
     let mut outputs = Vec::with_capacity(query.outputs.len());
     for output in &query.outputs {
         let (expr, name) = match output {
             query::Output::Dimension { dimension, name } => {
                 (exact_column(group_name(*dimension)), name)
             }
-            query::Output::Measure { measure, name } => {
+            query::Output::Measure { measure, name, .. } => {
                 let expr = definition.measures[*measure].value.expr.clone();
                 (aggregates.project(expr)?, name)
             }
@@ -355,36 +403,12 @@ fn build(
         .map(|predicate| aggregates.project(predicate))
         .transpose()?;
     frame = frame
-        .aggregate(groups, aggregates.expressions)
+        .aggregate(groups, std::mem::take(&mut aggregates.expressions))
         .map_err(CompileError::planner)?;
     if let Some(predicate) = having {
         frame = frame.filter(predicate).map_err(CompileError::planner)?;
     }
-    frame = frame.select(outputs).map_err(CompileError::planner)?;
-    if !query.order_by.is_empty() {
-        let sorts = query
-            .order_by
-            .iter()
-            .map(|order| exact_column(order.name.clone()).sort(order.ascending, order.nulls_first))
-            .collect();
-        frame = frame.sort(sorts).map_err(CompileError::planner)?;
-    }
-    if let Some(limit) = query.limit {
-        frame = frame.limit(0, Some(limit)).map_err(CompileError::planner)?;
-    }
-    let plan = frame.logical_plan().clone();
-    let output_schema = output_columns(&plan, &definition, &query)?;
-    Ok(CompiledQuery {
-        table_names: tables
-            .iter()
-            .map(|index| request.catalog.tables[*index].name.clone())
-            .collect(),
-        plan,
-        output_schema,
-        capability_set,
-        tables,
-        aggregate_results: aggregates.results,
-    })
+    frame.select(outputs).map_err(CompileError::planner)
 }
 
 /// 从实际计划提取输出合同，并核对名称顺序与SELECT一致。
@@ -401,21 +425,28 @@ fn output_columns(
         .iter()
         .zip(&query.outputs)
         .map(|(field, output)| {
-            let (expected, bound) = match output {
+            let (expected, kind, nullable) = match output {
                 query::Output::Dimension { dimension, name } => {
-                    (name, &definition.dimensions[*dimension].value)
+                    let bound = &definition.dimensions[*dimension].value;
+                    (name, bound.data_type, bound.nullable)
                 }
-                query::Output::Measure { measure, name } => {
-                    (name, &definition.measures[*measure].value)
+                query::Output::Measure {
+                    measure,
+                    name,
+                    comparison,
+                } => {
+                    let bound = &definition.measures[*measure].value;
+                    if comparison.is_some_and(period::Comparison::growth) {
+                        (name, ScalarType::Decimal(38, 6), true)
+                    } else {
+                        (name, bound.data_type, bound.nullable)
+                    }
                 }
             };
             let data_type = ScalarType::from_data_type(field.data_type()).ok_or_else(|| {
                 CompileError::internal(format!("计划输出类型不受支持: {:?}", field.data_type()))
             })?;
-            if field.name() != expected
-                || data_type != bound.data_type
-                || field.is_nullable() != bound.nullable
-            {
+            if field.name() != expected || data_type != kind || field.is_nullable() != nullable {
                 return Err(CompileError::internal("计划输出与合同不一致"));
             }
             Ok(Column {

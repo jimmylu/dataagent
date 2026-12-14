@@ -317,6 +317,55 @@ fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, 
         .ok_or(Reason::UnknownLineage)
 }
 
+struct Grouped {
+    from: String,
+    columns: Vec<String>,
+    params: Vec<ScalarValue>,
+    counts: BTreeSet<usize>,
+}
+
+fn period_join(
+    query: &CompiledQuery,
+    tables: &[String],
+    plan: &LogicalPlan,
+    position: &mut usize,
+) -> Result<Grouped, Reason> {
+    match plan {
+        LogicalPlan::Aggregate(aggregate) if tables.len() == 1 => {
+            let alias = format!("period{position}");
+            *position += 1;
+            let mut branch = grouped(query, tables, aggregate)?;
+            branch.from = format!("({}) AS {alias}", branch.from);
+            for name in &mut branch.columns {
+                *name = format!("{alias}.{name}");
+            }
+            Ok(branch)
+        }
+        LogicalPlan::Join(join) if join.join_type == JoinType::Left && join.filter.is_none() => {
+            let [(lookup, key)] = join.on.as_slice() else {
+                return Err(Reason::UnknownOperator);
+            };
+            let mut left = period_join(query, tables, &join.left, position)?;
+            let right = period_join(query, tables, &join.right, position)?;
+            left.params.extend(right.params);
+            let scope = Scope {
+                schema: join.left.schema(),
+                columns: &left.columns,
+                phase: Phase::PostAggregate,
+            };
+            let shifted = scope.render(lookup, &mut left.params)?;
+            let target = column(join.right.schema(), &right.columns, key)?;
+            left.from.push_str(&format!(
+                " LEFT JOIN {} ON {shifted} = {target}",
+                right.from
+            ));
+            left.columns.extend(right.columns);
+            Ok(left)
+        }
+        _ => Err(Reason::UnknownOperator),
+    }
+}
+
 fn render(
     query: &CompiledQuery,
     tables: &[String],
@@ -350,9 +399,73 @@ fn render(
         LogicalPlan::Filter(filter) => (filter.input.as_ref(), Some(&filter.predicate)),
         input => (input, None),
     };
-    let LogicalPlan::Aggregate(aggregate) = input else {
-        return Err(Reason::UnknownOperator);
+    let Grouped {
+        from,
+        columns,
+        params,
+        counts,
+    } = match input {
+        LogicalPlan::Aggregate(aggregate) => {
+            let mut result = grouped(query, tables, aggregate)?;
+            result.from = format!("({}) AS agg", result.from);
+            result
+        }
+        LogicalPlan::Join(_) => period_join(query, tables, input, &mut 0)?,
+        _ => return Err(Reason::UnknownOperator),
     };
+    let post = Scope {
+        schema: project.input.schema(),
+        columns: &columns,
+        phase: Phase::PostAggregate,
+    };
+    let mut ordered = Vec::new();
+    let mut outputs = Vec::new();
+    for (expr, field) in project.expr.iter().zip(&query.output_schema) {
+        let direct_count = unalias(expr)
+            .try_as_col()
+            .and_then(|key| post.schema.index_of_column(key).ok())
+            .is_some_and(|index| counts.contains(&index));
+        let fallback = matches!(unalias(expr), Expr::ScalarFunction(function)
+        if function.name() == "coalesce"
+            && matches!(function.args.last(), Some(Expr::Literal(
+                ScalarValue::Int64(Some(_)) | ScalarValue::Decimal128(Some(_), ..), _
+            ))));
+        if !field.nullable && (direct_count || fallback) {
+            non_null_outputs.push(outputs.len());
+        }
+        let value = post.render(expr, &mut ordered)?;
+        outputs.push(format!("{value} AS {}", quote(&field.name)));
+    }
+    ordered.extend(params);
+    if let Some(predicate) = having {
+        let predicate = post.render(predicate, &mut ordered)?;
+        suffix = format!(" WHERE {predicate}{suffix}");
+    }
+    let settings = if report.details.iter().any(|detail| {
+        detail.operation == Operation::Ratio
+            && detail
+                .inputs
+                .get(1)
+                .is_some_and(|input| input.data_type.is_decimal())
+    }) {
+        "enable_strict_cast=true, enable_decimal256=true"
+    } else {
+        "enable_strict_cast=true"
+    };
+    Ok((
+        format!(
+            "SELECT /*+ SET_VAR({settings}) */ {} FROM {from}{suffix}",
+            outputs.join(", ")
+        ),
+        ordered,
+    ))
+}
+
+fn grouped(
+    query: &CompiledQuery,
+    tables: &[String],
+    aggregate: &Aggregate,
+) -> Result<Grouped, Reason> {
     let input = aggregate_source(aggregate, tables)?;
     let row = Scope {
         schema: aggregate.input.schema(),
@@ -401,50 +514,10 @@ fn render(
     if !groups.is_empty() {
         grouped.push_str(&format!(" GROUP BY {}", groups.join(", ")));
     }
-    let post = Scope {
-        schema: project.input.schema(),
-        columns: &columns,
-        phase: Phase::PostAggregate,
-    };
-    let mut ordered = Vec::new();
-    let mut outputs = Vec::new();
-    for (expr, field) in project.expr.iter().zip(&query.output_schema) {
-        let direct_count = unalias(expr)
-            .try_as_col()
-            .and_then(|key| post.schema.index_of_column(key).ok())
-            .is_some_and(|index| counts.contains(&index));
-        let fallback = matches!(unalias(expr), Expr::ScalarFunction(function)
-        if function.name() == "coalesce"
-            && matches!(function.args.last(), Some(Expr::Literal(
-                ScalarValue::Int64(Some(_)) | ScalarValue::Decimal128(Some(_), ..), _
-            ))));
-        if !field.nullable && (direct_count || fallback) {
-            non_null_outputs.push(outputs.len());
-        }
-        let value = post.render(expr, &mut ordered)?;
-        outputs.push(format!("{value} AS {}", quote(&field.name)));
-    }
-    ordered.extend(params);
-    if let Some(predicate) = having {
-        let predicate = post.render(predicate, &mut ordered)?;
-        suffix = format!(" WHERE {predicate}{suffix}");
-    }
-    let settings = if report.details.iter().any(|detail| {
-        detail.operation == Operation::Ratio
-            && detail
-                .inputs
-                .get(1)
-                .is_some_and(|input| input.data_type.is_decimal())
-    }) {
-        "enable_strict_cast=true, enable_decimal256=true"
-    } else {
-        "enable_strict_cast=true"
-    };
-    Ok((
-        format!(
-            "SELECT /*+ SET_VAR({settings}) */ {} FROM ({grouped}) AS agg{suffix}",
-            outputs.join(", ")
-        ),
-        ordered,
-    ))
+    Ok(Grouped {
+        from: grouped,
+        columns,
+        params,
+        counts,
+    })
 }

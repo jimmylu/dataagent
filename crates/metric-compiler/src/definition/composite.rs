@@ -10,6 +10,13 @@ use crate::{CompileError, ErrorCode};
 
 mod decimal_ratio;
 
+pub(crate) fn growth(current: Expr, baseline: Expr, precision: u8, scale: i8) -> Expr {
+    let wide = DataType::Decimal256(precision, scale);
+    let difference = cast(current, wide.clone()) - cast(baseline.clone(), wide);
+    let result = DataType::Decimal128((precision + 1).min(38), scale);
+    decimal_ratio::bind(cast(difference, result), scale, baseline, scale).expr
+}
+
 fn ratio(left: BoundColumn, denominator: Expr, precision: u8, scale: i8) -> BoundColumn {
     let data_type = quotient_type(precision, scale);
     let numerator = cast(left.expr, DataType::Decimal256(76, scale + 1));

@@ -86,6 +86,7 @@ pub enum Operation {
     Coalesce,
     BusinessDate,
     DateTrunc(TimeGrain),
+    PeriodShift(TimeGrain),
     Round,
     Add,
     Subtract,

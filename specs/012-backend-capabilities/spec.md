@@ -1,5 +1,7 @@
 # 012 后端能力判断
 
+[032](../032-period-comparison/spec.md) 增加聚合后 `PeriodShift`，保留每期扫描和日历对齐键的血缘。
+
 [024](../024-temporal-types/spec.md) 的 `Operation::BusinessDate` 保留输入时间点、带目标时区的 `intermediate`、日期输出及 `PreserveNulls` 条件。
 
 [025](../025-time-grain/spec.md) 的行级 `Operation::DateTrunc(TimeGrain)` 记录日历粒度、输入和结果类型、列血缘及 `PreserveNulls`。业务日期转换单独保留。

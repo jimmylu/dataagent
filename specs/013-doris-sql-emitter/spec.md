@@ -1,5 +1,7 @@
 # 013 生成 Doris SQL
 
+[032](../032-period-comparison/spec.md) 对同一逻辑表的分期聚合使用相同物理绑定，按日、月或年偏移日期键执行左连接。每期独立绑定参数。
+
 状态为 `implemented`。见[计划](plan.md)、[决策](decision.md)和[验收记录](evidence.md)。
 
 `CompiledQuery::emit_doris(&BackendTarget) -> Result<DorisCandidate, DorisError>` 只读生成供差分使用的单条 SELECT。成功包含 `sql`、按问号出现顺序的 `params: Vec<ScalarValue>`、预期 `output_schema` 和原始 `report`。失败包含 `reason` 和同一报告，不返回部分 SQL。结果类型位于 `metric_compiler::backend`。不执行、不回退、不提升证据，不改 HTTP、CLI 或编译错误。

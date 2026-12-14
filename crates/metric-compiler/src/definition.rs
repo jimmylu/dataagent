@@ -22,6 +22,7 @@ mod composite;
 mod derived;
 mod scalar;
 
+pub(crate) use composite::growth;
 pub(crate) use derived::ExpansionBudget;
 
 pub(crate) const MAX_COLUMNS: usize = 128;

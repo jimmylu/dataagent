@@ -164,6 +164,32 @@ async fn business_end_to_end() -> TestResult {
     lab.load("ad_events", oracle::business::ad_events()?)?;
     lab.load("calendar_events", oracle::calendar::calendar_events()?)?;
     lab.load("temporal_events", oracle::temporal_events()?)?;
+    compare_entries(&lab, cases)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
+async fn period_queries() -> TestResult {
+    let cases = oracle::period::comparisons().await?;
+    let mut lab = Lab::new()?;
+    lab.load("period_sales", oracle::period::sales()?)?;
+    let request = std::str::from_utf8(oracle::period::REQUEST)?;
+    let config = source(lab.port, request)?;
+    let changed = request.replace("2024-02-28", "2024-02-27");
+    failure(
+        run(query(&config, &lab.password).args(STDIN), &changed)?,
+        2,
+        "UNVERIFIED_COMBINATION",
+        "policy",
+    )?;
+    let server = serve(&config, &lab.password, true)?;
+    let error = response(server.post(Uuid::new_v4(), &changed)?, 422)?;
+    assert_eq!(error["error"]["code"], "UNVERIFIED_COMBINATION");
+    assert!(lab.sessions()?.is_empty());
+    compare_entries(&lab, cases)
+}
+
+fn compare_entries(lab: &Lab, cases: Vec<oracle::Case>) -> TestResult {
     let mut servers = std::collections::HashMap::new();
     for case in cases {
         println!("checking {}", case.name);

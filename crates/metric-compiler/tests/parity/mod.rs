@@ -11,10 +11,11 @@ use metric_compiler::contract::{Column, CompileRequest};
 mod cluster;
 mod lab;
 #[path = "../../../test-support/oracle.rs"]
-mod oracle;
+pub(super) mod oracle;
 use cluster::items;
 pub use lab::Lab;
 use oracle::calendar::calendar_events;
+pub use oracle::period;
 use oracle::{BUILD, Rows, business, check_case, check_compiled, rows, temporal_events};
 pub use oracle::{Case, Outcome, Result, business::business_cases, calendar::temporal_filter};
 

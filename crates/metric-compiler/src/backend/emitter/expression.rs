@@ -111,6 +111,12 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (Operation::PeriodShift(unit), [arg]) => {
+                format!(
+                    "CAST(DATE_SUB({arg}, INTERVAL 1 {}) AS DATE)",
+                    unit.unit().to_ascii_uppercase()
+                )
+            }
             (Operation::DateTrunc(grain), [arg]) => {
                 let result = sql_type(
                     &expr

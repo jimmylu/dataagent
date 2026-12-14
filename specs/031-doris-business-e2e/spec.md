@@ -2,6 +2,8 @@
 
 状态为 `implemented`。见[验收记录](evidence.md)和[实测响应](results.jsonl)。
 
+[032](../032-period-comparison/spec.md) 扩展了 `model` 的可选值，新增 `period_sales` 的四个同比与环比计划。
+
 沿用 [028](../028-doris-execution-policy/spec.md) 的受信绑定、[029](../029-doris-query-cli/spec.md) 和 [030](../030-doris-query-api/spec.md) 的传输合同。部署方可在 `METRIC_DORIS_CONFIG` 增加 `model`，值为逻辑表名 `items`（缺省）、`order_lines`、`ad_events`、`calendar_events` 或 `temporal_events`。每个进程仅绑定一个模型和一张物理表。未知模型报 `SOURCE_CONFIGURATION`。请求不能指定许可、物理表或连接。
 
 只增加 [020](../020-business-metric-parity/plan.md) 的 12 个计划和 [026](../026-temporal-filter/plan.md) 的 11 个计划。完整绑定计划含常量、排序和输出。保留列保真与明细前提。时间表使用 DATE 和存放 UTC 微秒的 DATETIME(6)，日期结果按 `YYYY-MM-DD` 计 10 字节。通用后端仍为 `Unverified`。不开放任意时间区间、时间戳输出、远端部署或自动回退。

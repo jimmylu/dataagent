@@ -5,7 +5,7 @@ use datafusion::logical_expr::{Expr, Operator};
 
 use super::{Detail, Input, Operation, Outputs, Phase, Reason, Walker};
 use crate::backend::Condition;
-use crate::sql::grain::DateTrunc;
+use crate::sql::grain::{DateTrunc, TimeGrain};
 
 impl Operation {
     pub(in crate::backend) fn conditions(self) -> &'static [Condition] {
@@ -19,7 +19,7 @@ impl Operation {
             Self::Add | Self::Subtract | Self::Multiply => &[PreserveNulls, OverflowError],
             Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
             Self::Round => &[PreserveNulls, HalfAwayFromZero],
-            Self::BusinessDate | Self::DateTrunc(_) => &[PreserveNulls],
+            Self::BusinessDate | Self::DateTrunc(_) | Self::PeriodShift(_) => &[PreserveNulls],
             Self::Sum => &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError],
             Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
             Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
@@ -180,6 +180,17 @@ pub(in crate::backend) fn classify<'expr>(
             } else {
                 Operation::Unknown
             }
+        }
+        Expr::BinaryExpr(binary)
+            if binary.op == Operator::Minus
+                && phase == Phase::PostAggregate
+                && let Expr::Literal(value, _) = binary.right.as_ref()
+                && let Some(unit) = [TimeGrain::Day, TimeGrain::Month, TimeGrain::Year]
+                    .into_iter()
+                    .find(|unit| crate::period::interval(*unit).as_ref() == Some(value)) =>
+        {
+            children = vec![&binary.left];
+            Operation::PeriodShift(unit)
         }
         Expr::BinaryExpr(binary) => match binary.op {
             Operator::Eq
