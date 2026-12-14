@@ -7,6 +7,8 @@ use super::{error, quotient_type};
 use crate::sql::{BoundColumn, CheckedOp, ScalarType};
 use crate::{CompileError, ErrorCode};
 
+mod decimal_ratio;
+
 fn ratio(numerator: Expr, denominator: Expr, precision: u8, scale: i8) -> BoundColumn {
     let data_type = quotient_type(precision, scale);
     let numerator = cast(numerator, DataType::Decimal256(76, scale + 1));
@@ -35,6 +37,12 @@ pub(super) fn combine(
         (Int64, Divide, Int64) => return Ok(ratio(left.expr, right.expr, 19, 0)),
         (Decimal(precision, scale), Divide, Int64) => {
             return Ok(ratio(left.expr, right.expr, precision, scale));
+        }
+        (Int64, Divide, Decimal(_, scale)) => {
+            return Ok(decimal_ratio::bind(left.expr, 0, right.expr, scale));
+        }
+        (Decimal(_, first), Divide, Decimal(_, second)) => {
+            return Ok(decimal_ratio::bind(left.expr, first, right.expr, second));
         }
         (Decimal(first, scale), Plus | Minus, Decimal(second, other)) if scale == other => {
             let result = Decimal((first.max(second) + 1).min(38), scale);

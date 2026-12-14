@@ -116,6 +116,19 @@ pub(in crate::backend) fn classify<'expr>(
             }
         }
         Expr::ScalarFunction(function) => match function.name() {
+            "checked_decimal_ratio" if phase == Phase::PostAggregate => {
+                let [first, second] = function.args.as_slice() else {
+                    return children;
+                };
+                let (Some((left, wide)), Some((right, _))) =
+                    (wide_input(first), wide_input(second))
+                else {
+                    return children;
+                };
+                children = vec![left, right];
+                detail.intermediate = Some(wide);
+                Operation::Ratio
+            }
             "checked_add" => Operation::Add,
             "checked_sub" => Operation::Subtract,
             "checked_mul" => Operation::Multiply,

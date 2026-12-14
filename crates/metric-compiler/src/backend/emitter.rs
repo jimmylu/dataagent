@@ -98,7 +98,7 @@ impl CompiledQuery {
         let mut count_outputs = Vec::new();
         let result = match blocked {
             Some(reason) => Err(reason),
-            None => render(self, &mut count_outputs),
+            None => render(self, &report, &mut count_outputs),
         };
         match result {
             Ok((sql, params)) => Ok(DorisCandidate {
@@ -204,6 +204,7 @@ fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, 
 
 fn render(
     query: &CompiledQuery,
+    report: &CapabilityReport,
     count_outputs: &mut Vec<usize>,
 ) -> Result<(String, Vec<ScalarValue>), Reason> {
     let mut plan = &query.plan;
@@ -301,9 +302,20 @@ fn render(
         outputs.push(format!("{value} AS {}", quote(&field.name)));
     }
     ordered.extend(params);
+    let settings = if report.details.iter().any(|detail| {
+        detail.operation == Operation::Ratio
+            && detail
+                .inputs
+                .get(1)
+                .is_some_and(|input| input.data_type.is_decimal())
+    }) {
+        "enable_strict_cast=true, enable_decimal256=true"
+    } else {
+        "enable_strict_cast=true"
+    };
     Ok((
         format!(
-            "SELECT /*+ SET_VAR(enable_strict_cast=true) */ {} FROM ({grouped}) AS agg{suffix}",
+            "SELECT /*+ SET_VAR({settings}) */ {} FROM ({grouped}) AS agg{suffix}",
             outputs.join(", ")
         ),
         ordered,

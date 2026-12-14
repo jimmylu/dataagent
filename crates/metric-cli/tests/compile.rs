@@ -451,6 +451,33 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_decimal_ratios() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/decimal_ratios.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"category","type":"int64","nullable":false},
+            {"name":"margin","type":"decimal(38,6)","nullable":true}
+        ])
+    );
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("SUM(cost)", "SUM(cost / amount)");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(
+        result["error"]["path"],
+        "/metric_view/definition/measures/0/expr"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_average_measures() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/average_measures.json"))?;
@@ -499,9 +526,15 @@ async fn api_and_cli_share_composite_measures() -> TestResult {
         ])
     );
     let original = input.metric_view.definition.clone();
+    input.metric_view.definition = original.replace("SUM(quantity)", "AVG(quantity)");
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(
+        result["output_schema"][2],
+        json!({"name":"price","type":"decimal(38,6)","nullable":true})
+    );
     for (operand, code) in [
         ("quantity", "UNSUPPORTED_SYNTAX"),
-        ("AVG(quantity)", "TYPE_ERROR"),
+        ("(AVG(quantity) + COUNT(*))", "TYPE_ERROR"),
         ("SUM(hidden)", "UNKNOWN_FIELD"),
     ] {
         input.metric_view.definition = original.replace("SUM(quantity)", operand);

@@ -292,7 +292,7 @@ fn enforces_composite_scope_and_limits() -> TestResult {
             ErrorCode::TypeError,
             &[
                 "AVG(amount) + COUNT(*)",
-                "SUM(amount) / AVG(amount)",
+                "SUM(amount) - AVG(amount)",
                 "AVG(amount) * COUNT(*)",
             ],
         ),

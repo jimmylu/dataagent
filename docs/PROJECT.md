@@ -16,11 +16,12 @@
 - [008 纯维度查询](../specs/008-dimension-only-query/spec.md) 状态为 `implemented`。H801—H806 已通过[本地验收](../specs/008-dimension-only-query/evidence.md)。消费查询可显式按一个或多个公开维度分组并省略 MEASURE。定义仍须包含至少一个度量。明细查询、SELECT DISTINCT 和序号分组延后。
 - [009 固定精度 Decimal](../specs/009-decimal-semantics/spec.md) 状态为 `implemented`。H901—H907 已通过[本地验收](../specs/009-decimal-semantics/evidence.md)。两类来源支持最高 38 位的 `decimal(p,s)`，可精确过滤、分组、排序、求和、取极值和计数。`ROUND` 在中点向远离零的方向舍入。过滤值必须能精确表示。`SUM` 扩展精度，执行时检查最终范围。
 - [010 AVG 平均值](../specs/010-average-measures/spec.md) 状态为 `implemented`。H1001—H1007 已通过[本地验收](../specs/010-average-measures/evidence.md)。AVG 按非空行数求均值，合并分区后舍入。int64 返回 `decimal(23,4)`，Decimal 保留整数位并最多增加 4 位小数。全 NULL 或全局空集返回 NULL。
-- [011 多聚合组合度量](../specs/011-composite-measures/spec.md) 状态为 `implemented`。H1101—H1107 已通过[本地验收](../specs/011-composite-measures/evidence.md)。度量按查询粒度聚合后计算利润、价差和加权单价，相同聚合只计算一次。支持 int64 加减乘和相同小数位的 Decimal 加减。组合除法仅接受 int64 分母，结果沿用 AVG 的定点精度规则，分母为零时返回 NULL。
+- [011 多聚合组合度量](../specs/011-composite-measures/spec.md) 状态为 `implemented`。H1101—H1107 已通过[本地验收](../specs/011-composite-measures/evidence.md)。度量按查询粒度聚合后计算利润、价差和加权单价，相同聚合只计算一次。支持 int64 加减乘和相同小数位的 Decimal 加减。组合除法以 int64 为分母时沿用 AVG 的定点精度规则，分母为零时返回 NULL。
 - [012 后端能力判断](../specs/012-backend-capabilities/spec.md) 状态为 `implemented`。H1201—H1208 已通过[本地验收](../specs/012-backend-capabilities/evidence.md)。Rust 调用方可用 `CompiledQuery::assess_backend` 只读检查计划依赖、Doris 改写候选、证据缺口、策略限制和已知数据损失。历史探针只提供提示，目前没有已验证的远端执行路径。HTTP 与 CLI 继续只提供编译能力。
 - [013 生成 Doris SQL](../specs/013-doris-sql-emitter/spec.md) 提供 `CompiledQuery::emit_doris`，返回参数化 SELECT、类型化参数、预期 schema 与未提升证据等级的报告。仅供差分验证，见[验收记录](../specs/013-doris-sql-emitter/evidence.md)。
 - [014 Doris 执行差分](../specs/014-doris-execution-parity/spec.md) 提供显式启用的本机单节点集成测试。[13 个用例](../specs/014-doris-execution-parity/evidence.md) 的适配后结果与错误均符合预期。Doris 协议缺少直接计数列非空标记，按绑定位置和实际值核验。保留 `Unverified`，未开放生产下推。
 - [015 Decimal 行级加减乘](../specs/015-decimal-arithmetic/spec.md) 已通过[本地与 Doris 差分验收](../specs/015-decimal-arithmetic/evidence.md)。维度及聚合参数支持金额乘数量、折扣及成本扣减。每步保留小数位并检查范围。Decimal 行级除法和取余仍拒绝。
+- [016 聚合后 Decimal 比例](../specs/016-decimal-ratios/spec.md) 支持毛利率等金额比例。Decimal 分母的商固定为可空 `decimal(38,6)`，中点远离零，分母为零返回 NULL，溢出报错。见[本地与 Doris 差分验收](../specs/016-decimal-ratios/evidence.md)。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

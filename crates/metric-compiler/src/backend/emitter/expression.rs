@@ -121,11 +121,19 @@ impl Scope<'_> {
                 format!("CAST(ROUND({arg}, {scale}) AS {result})")
             }
             (Operation::Ratio, [left, right]) => {
-                let Expr::Cast(cast) = expr else {
-                    return Err(Reason::UnknownOperator);
+                let result = sql_type(
+                    &expr
+                        .get_type(self.schema)
+                        .map_err(|_| Reason::UnknownLineage)?,
+                )?;
+                let numerator = match (expr, detail.intermediate) {
+                    (Expr::Cast(_), _) => result.clone(),
+                    (Expr::ScalarFunction(_), Some(DataType::Decimal256(_, scale))) => {
+                        format!("DECIMAL(44,{})", scale.max(6))
+                    }
+                    _ => return Err(Reason::UnknownOperator),
                 };
-                let result = sql_type(cast.field.data_type())?;
-                format!("CAST((CAST({left} AS {result}) / NULLIF({right}, 0)) AS {result})")
+                format!("CAST((CAST({left} AS {numerator}) / NULLIF({right}, 0)) AS {result})")
             }
             (Operation::Predicate(operator), [left, right]) => {
                 let symbol = match operator {

@@ -210,6 +210,14 @@ FROM sales_metrics GROUP BY category ORDER BY price DESC
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/composite_measures.json
 ```
 
+### 计算毛利率
+
+[毛利率请求](crates/metric-cli/tests/fixtures/decimal_ratios.json) 使用小数位相同的销售额与成本，按查询粒度计算 `(SUM(amount) - SUM(cost)) / SUM(amount)`。全局毛利率用全局汇总值相除。Decimal 分母的商为可空 `decimal(38,6)`，中点远离零，分母为零时返回 NULL。超过 32 个整数位会在执行时报错。详见 [016 比例合同](specs/016-decimal-ratios/spec.md)。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_ratios.json
+```
+
 ### 评估后端能力
 
 Rust 调用方可在同一份编译结果上评估不同目标。下面使用历史 Doris 探针的构建号和时区。`request` 为已有的 `CompileRequest`。
@@ -250,7 +258,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[16 个用例](specs/015-decimal-arithmetic/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣与溢出和聚合后零分母。生成 SQL 中的 `SET_VAR(enable_strict_cast=true)` 必须随语句保留。
+集成测试始终严格核对适配后的结果和错误。[19 个用例](specs/016-decimal-ratios/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、溢出和聚合后零分母。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议仍缺少计数列的非空标记。`candidate.validate_result(&wire_schema, &rows)` 根据直接计数列的位置和逐行检查恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。用 `DORIS_STRICT_WIRE=1` 额外核对原始协议时，四个含计数的用例会失败。详见[实测记录](specs/014-doris-execution-parity/evidence.md)。生产编译仍不连接数据库。
 

@@ -14,7 +14,7 @@
 | `+ -` | 两个小数位相同的 Decimal | `decimal(min(38,max(p1,p2)+1),s)`，检查最终精度 |
 | `/` | int64 或 Decimal 分子，int64 分母 | 可空 Decimal，按分子套用 [010 AVG](../010-average-measures/spec.md) 精度规则，最近值舍入，中点远离零 |
 
-任一操作数 NULL 时结果 NULL。加减乘的可空性取两侧并集。组合除法的分母为零时返回 NULL。各聚合保留原有输出范围，行级整数除法仍向零截断，除零和溢出在执行时报告。全局空集各叶子遵循原规则，分组空集无行。暂不扩展行级 Decimal 算术、Decimal 分母、隐式混型、任意 SQL 或后端执行。
+任一操作数 NULL 时结果 NULL。加减乘的可空性取两侧并集。组合除法的分母为零时返回 NULL。各聚合保留原有输出范围，行级整数除法仍向零截断，除零和溢出在执行时报告。全局空集各叶子遵循原规则，分组空集无行。[015](../015-decimal-arithmetic/spec.md) 扩展行级 Decimal 加减乘，[016](../016-decimal-ratios/spec.md) 扩展聚合后 Decimal 分母。
 
 定义中不支持的形状返回 `UNSUPPORTED_SYNTAX`，不兼容的操作数返回 `TYPE_ERROR`，聚合内的未知列返回 `UNKNOWN_FIELD`。阶段 `definition`，路径 `/metric_view/definition/measures/{索引}/expr`。仍校验未选字段，整棵表达式沿用 16 KiB 和 64 层预算。消费查询直接写组合表达式仍拒绝。语义错误 HTTP 422，CLI 退出 2。
 

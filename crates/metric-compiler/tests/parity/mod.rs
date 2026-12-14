@@ -166,6 +166,9 @@ pub async fn cases() -> Result<Vec<Case>> {
         ("decimal_totals", "bucket", "SELECT category, MEASURE(gross) AS gross, MEASURE(discounted) AS discounted FROM sales_metrics GROUP BY category ORDER BY category".into(), rows("1 5.017 4.26445\n2 NULL NULL\nNULL 0.000 0.00000")),
         ("decimal_difference", "amount + 0.01 - quantity", enumerate.into(), rows("-0.995\n0.015\n0.016\nNULL")),
         ("decimal_overflow", "amount * 9223372036854775807 * 9223372036854775807", enumerate.into(), Outcome::Error("overflow")),
+        ("ratio_groups", "bucket", "SELECT category, MEASURE(margin) AS margin, MEASURE(units) AS units FROM sales_metrics GROUP BY category ORDER BY category".into(), rows("1 0.399841 0.597967\n2 NULL NULL\nNULL NULL NULL")),
+        ("ratio_global", "bucket", "SELECT MEASURE(margin) AS margin, MEASURE(units) AS units, MEASURE(halfway) AS halfway, MEASURE(below_half) AS below_half FROM sales_metrics".into(), rows("0.600159 1.993223 -0.000001 0.000000")),
+        ("ratio_overflow", "bucket", "SELECT MEASURE(huge) AS huge FROM sales_metrics".into(), Outcome::Error("overflow")),
     ] {
         let mut request = CompileRequest::from_json(include_bytes!(
             "../../../metric-cli/tests/fixtures/composite_measures.json"
@@ -202,6 +205,16 @@ measures:
     expr: SUM(amount * quantity)
   - name: discounted
     expr: SUM(quantity * amount * 0.85)
+  - name: margin
+    expr: (SUM(amount * quantity) - SUM(amount)) / SUM(amount * quantity)
+  - name: units
+    expr: SUM(quantity) / SUM(amount * quantity)
+  - name: halfway
+    expr: MIN(amount) / MAX(-amount * 2000000)
+  - name: below_half
+    expr: MAX(amount) / MAX(amount * 2000001)
+  - name: huge
+    expr: MAX(amount * 9223372036854775807 * 20000000000000) / MAX(amount)
 "
         );
         request.query = query;

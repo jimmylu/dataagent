@@ -36,6 +36,7 @@ fn emits_without_execution() -> TestResult {
         "dimension_only",
         "decimal_semantics",
         "decimal_arithmetic",
+        "decimal_ratios",
         "average_measures",
         "composite_measures",
     ] {
@@ -198,6 +199,40 @@ fn keeps_decimal_types() -> TestResult {
     assert_eq!(average.sql.matches("AVG(").count(), 2);
     assert!(average.sql.contains("DECIMAL(26,7)"));
     assert!(average.sql.contains("DECIMAL(23,4)"));
+    Ok(())
+}
+
+#[test]
+fn emits_decimal_ratios() -> TestResult {
+    use datafusion::arrow::datatypes::DataType;
+    let candidate = compile(&request("decimal_ratios")?)?.emit_doris(&target())?;
+    let ratio = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::Ratio)
+        .ok_or("缺失比例")?;
+    assert_eq!(ratio.phase, Phase::PostAggregate);
+    assert_eq!(ratio.inputs[0].data_type, DataType::Decimal128(23, 3));
+    assert_eq!(ratio.inputs[1].data_type, DataType::Decimal128(22, 3));
+    assert_eq!(ratio.intermediate, Some(DataType::Decimal256(76, 3)));
+    assert_eq!(
+        ratio.result.as_ref().ok_or("结果")?.data_type,
+        DataType::Decimal128(38, 6)
+    );
+    for condition in [
+        Condition::PreserveNulls,
+        Condition::ZeroNull,
+        Condition::HalfAwayFromZero,
+        Condition::OverflowError,
+    ] {
+        assert!(ratio.conditions.contains(&condition));
+    }
+    assert_eq!(candidate.sql.matches("SUM(").count(), 2);
+    assert!(candidate.sql.contains("enable_decimal256=true"));
+    assert!(candidate.sql.contains("DECIMAL(44,6)"));
+    assert!(candidate.sql.contains("NULLIF("));
+    assert!(candidate.sql.contains("DECIMAL(38,6)"));
     Ok(())
 }
 

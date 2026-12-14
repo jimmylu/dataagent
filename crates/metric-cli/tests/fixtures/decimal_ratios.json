@@ -1,0 +1,18 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: SELECT bucket, amount, cost FROM sales\ndimensions:\n  - name: category\n    expr: bucket\nmeasures:\n  - name: margin\n    expr: (SUM(amount) - SUM(cost)) / SUM(amount)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "sales", "columns": [
+        {"name": "bucket", "type": "int64", "nullable": false},
+        {"name": "amount", "type": "decimal(12,3)", "nullable": true},
+        {"name": "cost", "type": "decimal(12,3)", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT category, MEASURE(margin) AS margin FROM sales_metrics GROUP BY category ORDER BY category"
+}

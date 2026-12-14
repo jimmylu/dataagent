@@ -287,6 +287,13 @@ impl Lab {
 }
 
 fn arithmetic_error(message: &str) -> Option<&'static str> {
+    if let Some((_, detail)) =
+        message.split_once("[E-255]Arithmetic overflow when converting value ")
+        && detail.contains(" from type decimal(")
+        && detail.trim_end().ends_with(") to decimal(38, 6)")
+    {
+        return Some("overflow");
+    }
     if let Some((_, detail)) = message.split_once("[E-255]Arithmetic overflow: ")
         && detail.contains(" multiply ")
         && detail.trim_end().ends_with(", result type: Decimal(38, 3)")
