@@ -11,12 +11,15 @@ use datafusion::sql::sqlparser::ast::{
 };
 
 use crate::definition::{BoundDefinition, ExpansionBudget};
-use crate::period::Comparison;
 use crate::sql::grain::TimeGrain;
 use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
+mod analysis;
 mod ranking;
+
+pub(crate) use analysis::{Analysis, Comparison, Periods, RollingWindow};
+pub(crate) use ranking::Ranking;
 
 const MAX_LIMIT: usize = 10_000;
 const QUERY_PATH: &str = "/query";
@@ -26,8 +29,8 @@ pub(crate) enum MeasureMode {
     Plain,
     Compare(Comparison),
     ToDate(TimeGrain),
-    Rolling(i32),
-    Rank(ranking::Ranking),
+    Rolling(RollingWindow),
+    Rank(Ranking),
 }
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
@@ -56,7 +59,7 @@ pub(crate) struct BoundQuery {
     /// 公开维度上的消费过滤，聚合之前生效。
     pub filter: Option<Expr>,
     pub having: Option<Expr>,
-    pub top_n: Option<i64>,
+    pub analysis: Analysis,
     pub order_by: Vec<Order>,
     pub limit: Option<usize>,
 }
@@ -94,8 +97,8 @@ fn measure_mode(function: &Function) -> Option<MeasureMode> {
         "yoy_growth" => MeasureMode::Compare(Comparison::YearGrowth),
         "mtd" => MeasureMode::ToDate(TimeGrain::Month),
         "ytd" => MeasureMode::ToDate(TimeGrain::Year),
-        "rolling_7d" => MeasureMode::Rolling(7),
-        "rolling_30d" => MeasureMode::Rolling(30),
+        "rolling_7d" => MeasureMode::Rolling(RollingWindow::SevenDays),
+        "rolling_30d" => MeasureMode::Rolling(RollingWindow::ThirtyDays),
         _ => return None,
     })
 }
@@ -490,13 +493,13 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         }
     }
 
-    let top_n = ranking::finish(&outputs, &group, select.qualify.as_ref(), &mut order_by)?;
+    let analysis = Analysis::bind(&outputs, &group, select.qualify.as_ref(), &mut order_by)?;
     Ok(BoundQuery {
         outputs,
         group,
         filter,
         having,
-        top_n,
+        analysis,
         order_by,
         limit,
     })

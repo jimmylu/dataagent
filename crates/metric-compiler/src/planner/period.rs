@@ -1,42 +1,15 @@
 use datafusion::arrow::compute::kernels::cast_utils::Parser;
 use datafusion::arrow::datatypes::Date32Type;
 use datafusion::common::{JoinType, ScalarValue};
-use datafusion::logical_expr::{Expr, LogicalPlanBuilder, Operator, expr_fn::cast, lit};
+use datafusion::logical_expr::{Expr, LogicalPlanBuilder, expr_fn::cast, lit};
 use datafusion::prelude::DataFrame;
 
+use super::{Aggregates, calendar, exact_column};
 use crate::definition::{self, BoundDefinition};
-use crate::query::{BoundQuery, MeasureMode, Output};
-use crate::sql::grain::{DateTrunc, TimeGrain};
-use crate::{Aggregates, CompileError, ErrorCode, ScalarType, Stage, exact_column, sql_source};
-
-#[derive(Clone, Copy)]
-pub(crate) enum Comparison {
-    Previous,
-    YearAgo,
-    PeriodGrowth,
-    YearGrowth,
-}
-
-impl Comparison {
-    pub(crate) fn growth(self) -> bool {
-        matches!(self, Self::PeriodGrowth | Self::YearGrowth)
-    }
-
-    fn annual(self) -> bool {
-        matches!(self, Self::YearAgo | Self::YearGrowth)
-    }
-}
-
-pub(crate) fn compared_measure(query: &BoundQuery) -> Option<usize> {
-    query.outputs.iter().find_map(|output| match output {
-        Output::Measure {
-            measure,
-            mode: MeasureMode::Compare(_),
-            ..
-        } => Some(*measure),
-        _ => None,
-    })
-}
+use crate::query::{BoundQuery, MeasureMode, Output, Periods};
+use crate::sql::ScalarType;
+use crate::sql::grain::TimeGrain;
+use crate::{CompileError, ErrorCode, Stage, sql_source};
 
 fn invalid() -> CompileError {
     CompileError::new(
@@ -45,64 +18,6 @@ fn invalid() -> CompileError {
         "/query",
         "同期比较需要单表、一个 Decimal SUM、一个日或月维度和有效日期范围",
     )
-}
-
-pub(crate) fn grain(expr: &Expr) -> Result<TimeGrain, CompileError> {
-    match expr {
-        Expr::Column(_) | Expr::Cast(_) => Ok(TimeGrain::Day),
-        Expr::ScalarFunction(function)
-            if let Some(trunc) = function.func.inner().downcast_ref::<DateTrunc>()
-                && matches!(trunc.grain, TimeGrain::Day | TimeGrain::Month)
-                && let [input] = function.args.as_slice()
-                && matches!(input, Expr::Column(_) | Expr::Cast(_)) =>
-        {
-            Ok(trunc.grain)
-        }
-        _ => Err(invalid()),
-    }
-}
-
-pub(crate) fn bounds(
-    filter: &Expr,
-    key: &Expr,
-    unit: TimeGrain,
-) -> Result<(i32, i32), CompileError> {
-    let endpoint = |expr: &Expr, operator| {
-        if let Expr::BinaryExpr(binary) = expr
-            && binary.op == operator
-            && binary.left.as_ref() == key
-            && let Expr::Literal(ScalarValue::Date32(Some(day)), _) = binary.right.as_ref()
-            && (unit == TimeGrain::Day
-                || Date32Type::to_naive_date_opt(*day)?
-                    .to_string()
-                    .ends_with("-01"))
-        {
-            Some(*day)
-        } else {
-            None
-        }
-    };
-    if let Some(day) = endpoint(filter, Operator::Eq) {
-        return Ok((day, day));
-    }
-    if let Expr::BinaryExpr(binary) = filter
-        && binary.op == Operator::And
-    {
-        for (lower, upper) in [(&binary.left, &binary.right), (&binary.right, &binary.left)] {
-            if let Some(first) = endpoint(lower, Operator::GtEq)
-                && let Some(end) = endpoint(upper, Operator::Lt)
-                && first < end
-            {
-                let last = if unit == TimeGrain::Day {
-                    end - 1
-                } else {
-                    Date32Type::subtract_year_months_opt(end, 1).ok_or_else(invalid)?
-                };
-                return Ok((first, last));
-            }
-        }
-    }
-    Err(invalid())
 }
 
 fn shift(day: i32, unit: TimeGrain) -> Result<i32, CompileError> {
@@ -116,20 +31,11 @@ fn shift(day: i32, unit: TimeGrain) -> Result<i32, CompileError> {
     result.filter(|date| *date >= minimum).ok_or_else(invalid)
 }
 
-pub(crate) fn interval(unit: TimeGrain) -> Option<ScalarValue> {
-    match unit {
-        TimeGrain::Day => Some(ScalarValue::new_interval_dt(1, 0)),
-        TimeGrain::Month => Some(ScalarValue::new_interval_ym(0, 1)),
-        TimeGrain::Year => Some(ScalarValue::new_interval_ym(1, 0)),
-        _ => None,
-    }
-}
-
-pub(crate) fn build(
+pub(super) fn build(
     frame: DataFrame,
     definition: &BoundDefinition,
     query: &BoundQuery,
-    measure: usize,
+    periods: Periods,
     tables: &mut Vec<usize>,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
@@ -137,7 +43,7 @@ pub(crate) fn build(
         return Err(invalid());
     };
     let period = &definition.dimensions[*dimension].value;
-    let value = &definition.measures[measure].value;
+    let value = &definition.measures[periods.measure].value;
     let ScalarType::Decimal(precision, scale) = value.data_type else {
         return Err(invalid());
     };
@@ -151,22 +57,15 @@ pub(crate) fn build(
         || period.data_type != ScalarType::Date
         || query.having.is_some()
         || query.outputs.iter().any(
-            |output| matches!(output, Output::Measure { measure: other, .. } if *other != measure),
+            |output| matches!(output, Output::Measure { measure, .. } if *measure != periods.measure),
         )
     {
         return Err(invalid());
     }
     let key = &period.expr;
-    let unit = grain(key)?;
+    let unit = calendar::grain(key).ok_or_else(invalid)?;
     let filter = query.filter.as_ref().ok_or_else(invalid)?;
-    let (first, last) = bounds(filter, key, unit)?;
-    let needs_current = query.outputs.iter().any(|output| match output {
-        Output::Measure { mode, .. } => match mode {
-            MeasureMode::Compare(kind) => kind.growth(),
-            _ => true,
-        },
-        Output::Dimension { .. } => false,
-    });
+    let (first, last) = calendar::bounds(filter, key, unit).ok_or_else(invalid)?;
     let grouped = |predicate: Expr, name: &str, include_sum: bool| {
         let sum = include_sum.then(|| total.expr.as_ref().clone().alias(name));
         frame.clone().filter(predicate)?.aggregate(
@@ -175,14 +74,14 @@ pub(crate) fn build(
         )
     };
     let current =
-        grouped(filter.clone(), "current_value", needs_current).map_err(CompileError::planner)?;
+        grouped(filter.clone(), "current_value", periods.current).map_err(CompileError::planner)?;
     let (state, plan) = current.into_parts();
     let mut joined = LogicalPlanBuilder::from(plan);
-    for (annual, offset, name) in [
-        (false, unit, "previous_value"),
-        (true, TimeGrain::Year, "annual_value"),
+    for (needed, offset, name) in [
+        (periods.previous, unit, "previous_value"),
+        (periods.annual, TimeGrain::Year, "annual_value"),
     ] {
-        if !query.outputs.iter().any(|output| matches!(output, Output::Measure { mode: MeasureMode::Compare(kind), .. } if kind.annual() == annual)) {
+        if !needed {
             continue;
         }
         let date = |day| lit(ScalarValue::Date32(Some(day)));
@@ -191,8 +90,8 @@ pub(crate) fn build(
             .gt_eq(date(shift(first, offset)?))
             .and(key.clone().lt_eq(date(shift(last, offset)?)));
         let history = grouped(range, name, true).map_err(CompileError::planner)?;
-        let lookup =
-            exact_column("current_value_date") - lit(interval(offset).ok_or_else(invalid)?);
+        let lookup = exact_column("current_value_date")
+            - lit(offset.period_interval().ok_or_else(invalid)?);
         joined = joined
             .join_with_expr_keys(
                 history.into_unoptimized_plan(),

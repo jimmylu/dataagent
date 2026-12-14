@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use datafusion::common::{DFSchema, JoinType, ScalarValue};
-use datafusion::logical_expr::{Aggregate, Expr, ExprSchemable, LogicalPlan, Union};
+use datafusion::logical_expr::{Aggregate, Expr, LogicalPlan, Union};
 
 use super::{
     BackendTarget, CapabilityReport, CompiledQuery, Detail, Operation, Phase, Reason, requirements,
@@ -353,6 +353,7 @@ struct Grouped {
     columns: Vec<String>,
     params: Vec<ScalarValue>,
     counts: BTreeSet<usize>,
+    rank: Option<usize>,
 }
 
 fn period_join(
@@ -438,7 +439,11 @@ fn aggregate_input(
             let mut columns = result.columns.clone();
             for expr in &window.window_expr {
                 let name = format!("w{}", columns.len());
-                fields.push(format!("{} AS {name}", scope.render(expr, &mut params)?));
+                let (sql, operation) = scope.render_operation(unalias(expr), &mut params)?;
+                if matches!(operation, Operation::Rank { .. }) {
+                    result.rank = Some(columns.len());
+                }
+                fields.push(format!("{sql} AS {name}"));
                 columns.push(name);
             }
             params.extend(result.params);
@@ -493,6 +498,7 @@ fn render(
         columns,
         params,
         counts,
+        rank,
     } = aggregate_input(query, tables, input)?;
     let post = Scope {
         schema: project.input.schema(),
@@ -511,11 +517,9 @@ fn render(
             && matches!(function.args.last(), Some(Expr::Literal(
                 ScalarValue::Int64(Some(_)) | ScalarValue::Decimal128(Some(_), ..), _
             ))));
-        let rank = matches!(unalias(expr), Expr::Cast(cast)
-            if matches!(input, LogicalPlan::Window(_))
-                && cast.expr.try_as_col().is_some()
-                && matches!(cast.expr.get_type(post.schema), Ok(datafusion::arrow::datatypes::DataType::UInt64)));
-        if !field.nullable && (direct_count || rank || fallback) {
+        let direct_rank = matches!((rank, unalias(expr)), (Some(index), Expr::Cast(cast))
+            if cast.expr.try_as_col().and_then(|key| post.schema.index_of_column(key).ok()) == Some(index));
+        if !field.nullable && (direct_count || direct_rank || fallback) {
             non_null_outputs.push(outputs.len());
         }
         let value = post.render(expr, &mut ordered)?;
@@ -604,5 +608,6 @@ fn grouped(
         columns,
         params,
         counts,
+        rank: None,
     })
 }

@@ -5,6 +5,7 @@ use datafusion::logical_expr::{Expr, Operator, WindowFrame};
 
 use super::{Detail, Input, Operation, Outputs, Phase, Reason, Walker};
 use crate::backend::Condition;
+use crate::query::RollingWindow;
 use crate::sql::grain::{DateTrunc, TimeGrain};
 
 impl Operation {
@@ -239,12 +240,10 @@ pub(in crate::backend) fn classify<'expr>(
             if phase == Phase::Row
                 && binary.op == Operator::Minus
                 && let Expr::Literal(value, _) = binary.right.as_ref()
-                && let Some(days) = [6, 29]
-                    .into_iter()
-                    .find(|days| ScalarValue::new_interval_dt(*days, 0) == *value) =>
+                && let Some(width) = RollingWindow::from_interval(value) =>
         {
             children = vec![&binary.left];
-            Operation::DaysBefore(days)
+            Operation::DaysBefore(width.offset())
         }
         Expr::BinaryExpr(binary)
             if binary.op == Operator::Minus
@@ -252,7 +251,7 @@ pub(in crate::backend) fn classify<'expr>(
                 && let Expr::Literal(value, _) = binary.right.as_ref()
                 && let Some(unit) = [TimeGrain::Day, TimeGrain::Month, TimeGrain::Year]
                     .into_iter()
-                    .find(|unit| crate::period::interval(*unit).as_ref() == Some(value)) =>
+                    .find(|unit| unit.period_interval().as_ref() == Some(value)) =>
         {
             children = vec![&binary.left];
             Operation::PeriodShift(unit)

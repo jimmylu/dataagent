@@ -81,6 +81,14 @@ impl Scope<'_> {
             }
             _ => {}
         }
+        self.render_operation(expr, params).map(|(sql, _)| sql)
+    }
+
+    pub(super) fn render_operation(
+        &self,
+        expr: &Expr,
+        params: &mut Vec<ScalarValue>,
+    ) -> Result<(String, Operation), Reason> {
         let mut detail = Detail::new(self.phase, Operation::Unknown);
         let children = requirements::classify(expr, self.phase, &mut detail);
         let decimal_arithmetic = detail.intermediate.is_some()
@@ -234,6 +242,6 @@ impl Scope<'_> {
             }
             _ => return Err(Reason::UnknownOperator),
         };
-        Ok(sql)
+        Ok((sql, detail.operation))
     }
 }

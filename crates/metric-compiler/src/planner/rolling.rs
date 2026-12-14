@@ -4,26 +4,10 @@ use datafusion::common::{JoinType, ScalarValue};
 use datafusion::logical_expr::{Expr, expr_fn::when, lit};
 use datafusion::prelude::DataFrame;
 
+use super::{Aggregates, calendar::BusinessDays, exact_column};
 use crate::definition::BoundDefinition;
-use crate::query::{BoundQuery, MeasureMode, Output};
-use crate::sql::grain::TimeGrain;
-use crate::{
-    Aggregates, CompileError, ErrorCode, ScalarType, Stage, exact_column, period, sql_source,
-};
-
-pub(crate) fn longest(query: &BoundQuery) -> Option<i32> {
-    query
-        .outputs
-        .iter()
-        .filter_map(|output| match output {
-            Output::Measure {
-                mode: MeasureMode::Rolling(days),
-                ..
-            } => Some(*days),
-            _ => None,
-        })
-        .max()
-}
+use crate::query::{BoundQuery, MeasureMode, Output, RollingWindow};
+use crate::{CompileError, ErrorCode, Stage};
 
 fn invalid() -> CompileError {
     CompileError::new(
@@ -34,8 +18,8 @@ fn invalid() -> CompileError {
     )
 }
 
-fn start(day: &Expr, days: i32) -> Expr {
-    day.clone() - lit(ScalarValue::new_interval_dt(days - 1, 0))
+fn start(day: &Expr, width: RollingWindow) -> Expr {
+    day.clone() - lit(width.interval())
 }
 
 fn conditional(mut expr: Expr, predicate: Option<Expr>) -> Result<Expr, CompileError> {
@@ -65,31 +49,22 @@ fn conditional(mut expr: Expr, predicate: Option<Expr>) -> Result<Expr, CompileE
     Ok(expr)
 }
 
-pub(crate) fn build(
+pub(super) fn build(
     frame: DataFrame,
     definition: &BoundDefinition,
     query: &BoundQuery,
-    longest: i32,
+    longest: RollingWindow,
     tables: &mut Vec<usize>,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
-    let [dimension] = query.group.as_slice() else {
-        return Err(invalid());
-    };
-    let sql_source::SourcePlan::Table(table) = definition.input.plan else {
-        return Err(invalid());
-    };
-    let date = &definition.dimensions[*dimension].value;
-    let key = &date.expr;
-    if date.data_type != ScalarType::Date
-        || period::grain(key).ok() != Some(TimeGrain::Day)
-        || query.having.is_some()
-    {
-        return Err(invalid());
-    }
-    let filter = query.filter.as_ref().ok_or_else(invalid)?;
-    let (first, last) = period::bounds(filter, key, TimeGrain::Day).map_err(|_| invalid())?;
-    let lower = first.checked_sub(longest - 1).ok_or_else(invalid)?;
+    let BusinessDays {
+        table,
+        key,
+        filter,
+        first,
+        last,
+    } = BusinessDays::bind(definition, query).ok_or_else(invalid)?;
+    let lower = first.checked_sub(longest.offset()).ok_or_else(invalid)?;
     if lower < Date32Type::parse("0001-01-01").ok_or_else(invalid)? {
         return Err(invalid());
     }

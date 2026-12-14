@@ -1,36 +1,16 @@
-use datafusion::functions_window::rank::{dense_rank_udwf, rank_udwf};
-use datafusion::logical_expr::{WindowFrame, expr::WindowFunction};
 use datafusion::sql::sqlparser::ast::{BinaryOperator, OrderByExpr, WindowSpec, WindowType};
 
 use super::{
-    AstExpr, CompileError, ErrorCode, Expr, Function, FunctionArguments, MAX_LIMIT, MeasureMode,
-    Order, Output, Value, error, fold, is_measure, is_reference, single_ident, unsupported,
+    AstExpr, CompileError, ErrorCode, Function, FunctionArguments, MAX_LIMIT, Order, Output, Value,
+    error, fold, is_measure, is_reference, single_ident,
 };
-use crate::{exact_column, group_name};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Ranking {
-    dense: bool,
-    partition: Option<usize>,
-    ascending: bool,
-    nulls_first: bool,
-}
-
-impl Ranking {
-    pub(crate) fn window(self, value: Expr) -> Expr {
-        let function = if self.dense {
-            dense_rank_udwf()
-        } else {
-            rank_udwf()
-        };
-        let mut window = WindowFunction::new(function, vec![]);
-        if let Some(index) = self.partition {
-            window.params.partition_by = vec![exact_column(group_name(index))];
-        }
-        window.params.order_by = vec![value.sort(self.ascending, self.nulls_first)];
-        window.params.window_frame = WindowFrame::new(Some(false));
-        Expr::WindowFunction(Box::new(window))
-    }
+    pub(crate) dense: bool,
+    pub(crate) partition: Option<usize>,
+    pub(crate) ascending: bool,
+    pub(crate) nulls_first: bool,
 }
 
 fn invalid() -> CompileError {
@@ -89,34 +69,14 @@ pub(super) fn bind(
 }
 
 pub(super) fn finish(
+    name: &str,
+    ranking: Ranking,
     outputs: &[Output],
     groups: &[usize],
     qualify: Option<&AstExpr>,
     order: &mut Vec<Order>,
 ) -> Result<Option<i64>, CompileError> {
-    let mut ranks = outputs.iter().filter_map(|output| match output {
-        Output::Measure {
-            name,
-            mode: MeasureMode::Rank(ranking),
-            ..
-        } => Some((name, ranking)),
-        _ => None,
-    });
-    let Some((name, ranking)) = ranks.next() else {
-        return if qualify.is_some() {
-            Err(unsupported("QUALIFY 仅用于排名"))
-        } else {
-            Ok(None)
-        };
-    };
-    if groups.is_empty()
-        || ranks.next().is_some()
-        || ranking.partition.is_some_and(|key| !groups.contains(&key))
-        || outputs.iter().any(|output| {
-            matches!(output, Output::Measure { mode, .. }
-                if !matches!(mode, MeasureMode::Plain | MeasureMode::Rank(_)))
-        })
-    {
+    if groups.is_empty() || ranking.partition.is_some_and(|key| !groups.contains(&key)) {
         return Err(invalid());
     }
     let default_order = order.is_empty();
@@ -153,7 +113,7 @@ pub(super) fn finish(
         right,
     } = predicate
         && let AstExpr::Identifier(alias) = left.as_ref()
-        && fold(alias) == *name
+        && fold(alias) == name
         && let AstExpr::Value(value) = right.as_ref()
         && let Value::Number(text, false) = &value.value
         && let Ok(limit) = text.parse::<usize>()

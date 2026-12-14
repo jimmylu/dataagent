@@ -24,6 +24,15 @@ pub enum TimeGrain {
 }
 
 impl TimeGrain {
+    pub(crate) fn period_interval(self) -> Option<ScalarValue> {
+        match self {
+            TimeGrain::Day => Some(ScalarValue::new_interval_dt(1, 0)),
+            TimeGrain::Month => Some(ScalarValue::new_interval_ym(0, 1)),
+            TimeGrain::Year => Some(ScalarValue::new_interval_ym(1, 0)),
+            _ => None,
+        }
+    }
+
     pub(super) fn parse(unit: &str) -> Option<Self> {
         [
             Self::Day,

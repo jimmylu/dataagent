@@ -8,29 +8,11 @@ use datafusion::functions_aggregate::sum::sum_udaf;
 use datafusion::logical_expr::{Expr, WindowFrame, expr::WindowFunction, lit};
 use datafusion::prelude::DataFrame;
 
+use super::{Aggregates, calendar::BusinessDays, exact_column};
 use crate::definition::BoundDefinition;
 use crate::query::{BoundQuery, MeasureMode, Output};
 use crate::sql::grain::TimeGrain;
-use crate::{
-    Aggregates, CompileError, ErrorCode, ScalarType, Stage, exact_column, period, sql_source,
-};
-
-pub(crate) fn requested(query: &BoundQuery) -> Option<TimeGrain> {
-    let mut start = None;
-    for output in &query.outputs {
-        if let Output::Measure {
-            mode: MeasureMode::ToDate(unit),
-            ..
-        } = output
-        {
-            if *unit == TimeGrain::Year {
-                return Some(*unit);
-            }
-            start = Some(*unit);
-        }
-    }
-    start
-}
+use crate::{CompileError, ErrorCode, Stage};
 
 fn invalid() -> CompileError {
     CompileError::new(
@@ -49,27 +31,16 @@ fn running_sum(day: &Expr, input: Expr, unit: TimeGrain) -> Expr {
     Expr::WindowFunction(Box::new(window))
 }
 
-pub(crate) fn build(
+pub(super) fn build(
     frame: DataFrame,
     definition: &BoundDefinition,
     query: &BoundQuery,
     start: TimeGrain,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
-    let [dimension] = query.group.as_slice() else {
-        return Err(invalid());
-    };
-    let date = &definition.dimensions[*dimension].value;
-    if !matches!(definition.input.plan, sql_source::SourcePlan::Table(_))
-        || date.data_type != ScalarType::Date
-        || period::grain(&date.expr).ok() != Some(TimeGrain::Day)
-        || query.having.is_some()
-    {
-        return Err(invalid());
-    }
-    let predicate = query.filter.as_ref().ok_or_else(invalid)?;
-    let (first, last) =
-        period::bounds(predicate, &date.expr, TimeGrain::Day).map_err(|_| invalid())?;
+    let BusinessDays {
+        key, first, last, ..
+    } = BusinessDays::bind(definition, query).ok_or_else(invalid)?;
     let lower = start
         .start(&Date32Array::from(vec![first]))
         .map_err(CompileError::planner)?
@@ -129,10 +100,10 @@ pub(crate) fn build(
             .and(key.lt_eq(lit(ScalarValue::Date32(Some(last)))))
     };
     let mut frame = frame
-        .filter(range(date.expr.clone(), lower))
+        .filter(range(key.clone(), lower))
         .and_then(|frame| {
             frame.aggregate(
-                vec![date.expr.clone().alias("METRIC_DAY")],
+                vec![key.clone().alias("METRIC_DAY")],
                 std::mem::take(&mut aggregates.expressions),
             )
         })
