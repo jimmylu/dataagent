@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 #[path = "../../test-support/doris.rs"]
 mod cluster;
+#[path = "query/http.rs"]
+mod http;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const ITEMS: &str = include_str!("../../metric-doris/src/items.json");

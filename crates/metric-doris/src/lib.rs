@@ -9,11 +9,14 @@ use metric_compiler::contract::Column;
 use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder};
 
+mod control;
+pub use control::{CancelHandle, Control, control};
 mod numeric;
 use numeric::{Output, parameters, wire_column};
 mod policy;
 pub use policy::{BoundReader, ItemsBinding};
 mod text;
+pub use text::QueryResponse;
 
 #[cfg(test)]
 mod tests;
@@ -48,6 +51,8 @@ pub enum Error {
     Value,
     RowLimit,
     ByteLimit,
+    Cancelled,
+    CancelUnconfirmed,
 }
 
 impl std::fmt::Display for Error {
@@ -117,8 +122,14 @@ impl LocalReader {
         Ok(Self { options, limits })
     }
 
+    #[cfg(test)]
     fn connect(&self) -> Result<Conn, Error> {
         let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
+        self.configure(&mut connection)?;
+        Ok(connection)
+    }
+
+    fn configure(&self, connection: &mut Conn) -> Result<(), Error> {
         connection
             .query_drop("USE readonly_lab")
             .map_err(|_| Error::Rejected(Reason::ReadBlocked))?;
@@ -133,12 +144,11 @@ impl LocalReader {
             .query_drop("SET enable_materialized_view_rewrite=false, rewrite_count_distinct_to_bitmap_hll=false, enable_decimal256=false")
             .map_err(|_| Error::Session)?;
         let settings = connection
-            .query_first_opt("SELECT @@time_zone, @@query_timeout, @@enable_materialized_view_rewrite, @@rewrite_count_distinct_to_bitmap_hll, @@enable_decimal256")
+            .query_first_opt("SELECT @@time_zone, @@query_timeout, @@enable_materialized_view_rewrite, @@rewrite_count_distinct_to_bitmap_hll, @@enable_decimal256, @@sql_select_limit, @@default_order_by_limit")
             .map_err(|_| Error::Session)?
             .ok_or(Error::Session)?
             .map_err(|_| Error::Session)?;
-        policy::check_session(settings, timeout)?;
-        Ok(connection)
+        policy::check_session(settings, timeout)
     }
 
     #[cfg(test)]
@@ -149,19 +159,39 @@ impl LocalReader {
         let candidate = plan
             .emit_doris(target)
             .map_err(|error| Error::Rejected(error.reason))?;
-        self.run(plan, candidate, |_| Ok(()))
+        self.run(plan, candidate, None, |_| Ok(()))
     }
 
     fn run(
         &self,
         plan: &CompiledQuery,
         candidate: DorisCandidate,
+        control: Option<Control>,
         verify: impl FnOnce(&mut Conn) -> Result<(), Error>,
     ) -> Result<QueryResult, Error> {
-        let mut output = Output::new(plan, self.limits)?;
+        if let Some(control) = &control {
+            control.check()?;
+        }
+        let output = Output::new(plan, self.limits)?;
         let params = parameters(&candidate.params)?;
-        let mut connection = self.connect()?;
-        verify(&mut connection)?;
+        let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
+        let execute = |connection: &mut Conn| {
+            self.configure(connection)?;
+            verify(connection)?;
+            Self::read(connection, output, candidate, params)
+        };
+        match control {
+            Some(control) => control.run(self, &mut connection, execute),
+            None => execute(&mut connection),
+        }
+    }
+
+    fn read(
+        connection: &mut Conn,
+        mut output: Output<'_>,
+        candidate: DorisCandidate,
+        params: Vec<mysql::Value>,
+    ) -> Result<QueryResult, Error> {
         let mut result = connection
             .exec_iter(&candidate.sql, params)
             .map_err(query_error)?;

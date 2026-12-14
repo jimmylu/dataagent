@@ -4,7 +4,7 @@
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
-026 后按 **M4.5 Doris 端到端查询 → M6 高级分析指标 → M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。下一切片为 [030 Doris 查询 API 与执行控制](plans/2026-12-13-semantic-compile-roadmap.md#m45-doris-端到端查询)。CLI 已支持受限的本机查询，现有编译入口保持离线、零扫描。
+026 后按 **M4.5 Doris 端到端查询 → M6 高级分析指标 → M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。下一切片为 [031 Doris 业务端到端验收](plans/2026-12-13-semantic-compile-roadmap.md#m45-doris-端到端查询)。CLI 和可选 HTTP 接口支持受限的本机查询，现有编译入口保持离线、零扫描。
 
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
@@ -36,7 +36,8 @@
 - [026 时间过滤](../specs/026-temporal-filter/spec.md) 支持日期、UTC 微秒与带偏移时间点的同类型比较。定义 filter 与行级 CASE 条件可按业务日期或日历分桶筛选，消费查询只用公开维度。见[区间端点与夏令时差分验收](../specs/026-temporal-filter/evidence.md)。
 - [027 Doris 只读执行](../specs/027-doris-readonly-execution/spec.md) 已在本机独立测试库用只读身份完成整数与 Decimal 查询，覆盖参数绑定、完整结果校验、错误、超时与预算。见[执行证据](../specs/027-doris-readonly-execution/evidence.md)。生产判断仍为 `Unverified`。
 - [028 Doris 数据源绑定与执行许可](../specs/028-doris-execution-policy/spec.md) 只在 `BoundReader` 开放本机 `items` 的三个已验证计划。执行前检查部署侧保真依据、单节点构建、会话、表模型及实际列合同。通用后端评估保持 `Unverified`，详见[验证记录](../specs/028-doris-execution-policy/evidence.md)。
-- [029 Doris 查询 CLI](../specs/029-doris-query-cli/spec.md) 提供 `metric query --source local`，复用编译输入和 028 许可。返回查询标识、有序 schema、数字字符串和 JSON null。见[本机验收](../specs/029-doris-query-cli/evidence.md)。时间值只验证传输编码，HTTP 仍只提供编译及健康检查。
+- [029 Doris 查询 CLI](../specs/029-doris-query-cli/spec.md) 提供 `metric query --source local`，复用编译输入和 028 许可。返回查询标识、有序 schema、数字字符串和 JSON null。见[本机验收](../specs/029-doris-query-cli/evidence.md)。时间值只验证传输编码。
+- [030 Doris 查询 API](../specs/030-doris-query-api/spec.md) 通过 `metric serve --enable-query` 显式启用回环查询。单一 Bearer 身份可提交和取消 `local` 查询，工作并发上限为二。CLI 与 HTTP 均拒绝可能截断结果的会话。见[执行控制验证](../specs/030-doris-query-api/evidence.md)。
 - 当前不连接数据目录、不持久化模型。其他集合操作、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 当前优先交付 Doris。Druid、PrestoDB 的适配、跨引擎差分与本地补偿延至 M7 验收后的 M5。PrestoDB 详细验证随实际适配开展。

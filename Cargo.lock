@@ -2052,9 +2052,12 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "metric-compiler",
+ "metric-doris",
  "serde_json",
+ "sha2",
  "tokio",
  "tower",
+ "uuid",
 ]
 
 [[package]]
@@ -2095,6 +2098,7 @@ dependencies = [
  "datafusion",
  "metric-compiler",
  "mysql",
+ "serde",
 ]
 
 [[package]]

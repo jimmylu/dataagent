@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。独立的 [Doris 查询 CLI](#doris-查询-cli) 可在已配置的本机只读库执行三个已验证计划。
+Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行三个已验证计划。
 
 ## 开始
 
@@ -460,6 +460,27 @@ target/debug/metric query --source local --request crates/metric-doris/src/items
 ```sh
 cargo test --workspace --all-features --locked --test query -- --include-ignored --nocapture
 ```
+
+### Doris 查询 HTTP API
+
+默认 `metric serve` 只提供编译和探活。使用与 CLI 相同的只读部署配置，另行注入 `METRIC_QUERY_TOKEN`，推荐用 `openssl rand -hex 32` 生成，避免记录到日志。仅限可信回环环境。一个令牌代表一个身份，持有者可以查询 `local` 并取消该身份的活动请求。`/readyz` 只检查离线编译。
+
+```sh
+target/debug/metric serve --enable-query --bind 127.0.0.1:8080
+```
+
+客户端每次生成新的 UUID v4。以下示例要求客户端环境已注入同一令牌。使用标准输入传递认证头，避免将令牌写入 curl 参数。
+
+```sh
+id=$(python3 -c 'import uuid; print(uuid.uuid4())')
+url="http://127.0.0.1:8080/v1/query/local/$id"
+printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
+  curl -sS -H @- -H 'Content-Type: application/json' --data-binary @crates/metric-doris/src/items.json "$url"
+```
+
+提交期间可从另一个终端对同一个 URL 发送带相同认证头的 `DELETE`。202 只表示已受理，原 POST 返回 409 `CANCELLED` 才表示取消完成。两个工作名额独立于编译接口。`timeout_secs` 同时约束整个 HTTP 查询，504 后清理可能仍在进行。若返回 `CANCEL_UNCONFIRMED`，需核查后端会话、控制权限和连接状态，确认清理完成后重启服务。详见 [030 查询合同](specs/030-doris-query-api/spec.md)。
+
+为避免静默截断，CLI 和 HTTP 都要求 Doris 会话保留 `sql_select_limit=9223372036854775807` 与 `default_order_by_limit=-1`。其他设置会返回 `SESSION_FAILED`，应用不会覆盖部署方的行数限制。
 
 ### 在本机对照 Doris 与 DataFusion
 

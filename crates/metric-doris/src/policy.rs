@@ -6,7 +6,7 @@ use metric_compiler::{CompiledQuery, compile};
 use mysql::prelude::Queryable;
 use mysql::{Conn, Row};
 
-use super::{Error, LocalReader, QueryResult};
+use super::{Control, Error, LocalReader, QueryResult};
 
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
 const DENIED: Error = Error::Rejected(Reason::ReadBlocked);
@@ -76,10 +76,31 @@ impl LocalReader {
 }
 
 impl BoundReader {
+    pub fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.reader.limits.timeout_secs.into())
+    }
+
     pub fn execute(&self, request: &CompileRequest) -> Result<QueryResult, Error> {
+        self.run(request, None)
+    }
+
+    pub fn execute_controlled(
+        &self,
+        request: &CompileRequest,
+        control: Control,
+    ) -> Result<QueryResult, Error> {
+        self.run(request, Some(control))
+    }
+
+    fn run(
+        &self,
+        request: &CompileRequest,
+        control: Option<Control>,
+    ) -> Result<QueryResult, Error> {
         let (plan, candidate) = self.prepare(request)?;
-        self.reader
-            .run(&plan, candidate, |connection| self.verify(connection))
+        self.reader.run(&plan, candidate, control, |connection| {
+            self.verify(connection)
+        })
     }
 
     pub(super) fn prepare(
@@ -171,11 +192,16 @@ fn describe(row: &Row) -> Result<Column, Error> {
     })
 }
 
+type Settings = (String, u16, u8, u8, u8, i64, i64);
+
 pub(super) fn check_session(
-    (zone, timeout, views, sketches, decimal256): (String, u16, u8, u8, u8),
+    (zone, timeout, views, sketches, decimal256, rows, ordered): Settings,
     expected_timeout: u16,
 ) -> Result<(), Error> {
-    if zone != "+00:00" || timeout != expected_timeout || (views, sketches, decimal256) != (0, 0, 0)
+    if zone != "+00:00"
+        || timeout != expected_timeout
+        || (views, sketches, decimal256) != (0, 0, 0)
+        || (rows, ordered) != (i64::MAX, -1)
     {
         return Err(Error::Session);
     }

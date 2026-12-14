@@ -19,6 +19,57 @@ const LIMITS: Limits = Limits {
 };
 
 #[test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
+fn cancels_only_owned_connection() -> TestResult {
+    use std::thread;
+    use std::time::Instant;
+
+    let (_container, options, mut admin) = cluster::start(BUILD)?;
+    admin.query_drop("CREATE DATABASE readonly_lab")?;
+    let password: String = admin.query_first("SELECT UUID()")?.ok_or("uuid")?;
+    admin.query_drop(format!(
+        "CREATE USER 'metric_reader'@'%' IDENTIFIED BY '{password}'"
+    ))?;
+    admin.query_drop("GRANT SELECT_PRIV ON readonly_lab.* TO 'metric_reader'@'%'")?;
+    let reader = LocalReader::new(Opts::from(options).get_tcp_port(), &password, LIMITS)?;
+    let mut other = reader.connect()?;
+    let mut worker = reader.connect()?;
+    let id = worker.connection_id().to_string();
+    let (cancel, control) = control();
+    thread::scope(|scope| -> TestResult {
+        let start = Instant::now();
+        let task = scope.spawn(move || {
+            control.run(&reader, &mut worker, |connection| {
+                connection
+                    .query_drop("SELECT SLEEP(8)")
+                    .map_err(query_error)
+            })
+        });
+        loop {
+            let rows = other.query::<mysql::Row, _>("SHOW PROCESSLIST")?;
+            if rows.iter().any(|row| {
+                row.get::<String, _>("Id").as_ref() == Some(&id)
+                    && row
+                        .get::<String, _>("Info")
+                        .is_some_and(|info| info.contains("SLEEP(8)"))
+            }) {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(4));
+            thread::sleep(Duration::from_millis(25));
+        }
+        cancel.cancel();
+        assert_eq!(task.join().map_err(|_| "worker")?, Err(Error::Cancelled));
+        assert!(start.elapsed() < Duration::from_secs(6));
+        for row in other.query::<mysql::Row, _>("SHOW PROCESSLIST")? {
+            assert_ne!(cluster::text(&row, "Id")?, id);
+        }
+        assert_eq!(other.query_first::<u32, _>("SELECT 1")?, Some(1));
+        Ok(())
+    })
+}
+
+#[test]
 fn encodes_lossless_rows() -> TestResult {
     let encode = |kind: &str, value: ScalarValue| {
         QueryResult {
@@ -241,9 +292,11 @@ fn checks_runtime_facts() -> TestResult {
     }
     policy::check_node(&[live])?;
     for settings in [
-        ("+08:00".into(), 15, 0, 0, 0),
-        ("+00:00".into(), 30, 0, 0, 0),
-        ("+00:00".into(), 15, 0, 1, 0),
+        ("+08:00".into(), 15, 0, 0, 0, i64::MAX, -1),
+        ("+00:00".into(), 30, 0, 0, 0, i64::MAX, -1),
+        ("+00:00".into(), 15, 0, 1, 0, i64::MAX, -1),
+        ("+00:00".into(), 15, 0, 0, 0, 1, -1),
+        ("+00:00".into(), 15, 0, 0, 0, i64::MAX, 1),
     ] {
         assert_eq!(policy::check_session(settings, 15), Err(Error::Session));
     }

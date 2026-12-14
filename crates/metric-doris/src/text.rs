@@ -1,9 +1,60 @@
 use datafusion::arrow::temporal_conversions::{date32_to_datetime, timestamp_us_to_datetime};
 use datafusion::arrow::util::display::array_value_to_string;
+use metric_compiler::backend::Reason;
 
 use super::{Column, Error, QueryResult, ScalarValue};
 
+#[derive(serde::Serialize)]
+pub struct QueryResponse<'id> {
+    query_id: &'id str,
+    schema: Vec<Column>,
+    rows: Vec<Vec<Option<String>>>,
+}
+
+impl Error {
+    pub fn classification(&self) -> (&'static str, &'static str) {
+        let code = match self {
+            Error::Configuration => return ("SOURCE_CONFIGURATION", "source"),
+            Error::InvalidRequest => return ("INVALID_REQUEST", "compile"),
+            Error::Rejected(reason) => {
+                let code = match reason {
+                    Reason::DataLoss => "DATA_LOSS",
+                    Reason::MissingSourceFact => "MISSING_SOURCE_FACT",
+                    Reason::ReadBlocked => "READ_BLOCKED",
+                    Reason::UnknownBuild => "UNKNOWN_BUILD",
+                    Reason::UnverifiedCombination => "UNVERIFIED_COMBINATION",
+                    _ => "POLICY_BLOCKED",
+                };
+                return (code, "policy");
+            }
+            Error::Connection => "CONNECTION_FAILED",
+            Error::Session => "SESSION_FAILED",
+            Error::UnsupportedType => "UNSUPPORTED_TYPE",
+            Error::Query => "QUERY_FAILED",
+            Error::Timeout => "TIMEOUT",
+            Error::Overflow => "OVERFLOW",
+            Error::DivideByZero => "DIVIDE_BY_ZERO",
+            Error::Schema => "SCHEMA_MISMATCH",
+            Error::Value => "INVALID_VALUE",
+            Error::RowLimit => "ROW_LIMIT",
+            Error::ByteLimit => "BYTE_LIMIT",
+            Error::Cancelled => "CANCELLED",
+            Error::CancelUnconfirmed => "CANCEL_UNCONFIRMED",
+        };
+        (code, "execute")
+    }
+}
+
 impl QueryResult {
+    pub fn response(self, query_id: &str) -> Result<QueryResponse<'_>, Error> {
+        let rows = self.text_rows()?;
+        Ok(QueryResponse {
+            query_id,
+            schema: self.schema,
+            rows,
+        })
+    }
+
     pub fn text_rows(&self) -> Result<Vec<Vec<Option<String>>>, Error> {
         self.rows
             .iter()

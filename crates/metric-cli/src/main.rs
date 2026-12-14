@@ -26,6 +26,8 @@ enum Commands {
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
         bind: SocketAddr,
+        #[arg(long, help = "在回环地址启用需认证的 Doris 查询接口")]
+        enable_query: bool,
     },
 }
 
@@ -44,8 +46,15 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     match cli.command {
         Commands::Compile(inputs) => return Ok(compile::run(inputs)?),
         Commands::Query(inputs) => return Ok(query::run(inputs)?),
-        Commands::Serve { bind } => {
-            let app = metric_api::app()?;
+        Commands::Serve { bind, enable_query } => {
+            let mut app = metric_api::app()?;
+            if enable_query {
+                if !bind.ip().is_loopback() {
+                    return Err("查询只允许回环监听".into());
+                }
+                let token = std::env::var("METRIC_QUERY_TOKEN").map_err(|_| "缺少查询令牌")?;
+                app = app.merge(metric_api::query_routes(query::reader()?, &token)?);
+            }
             let listener = tokio::net::TcpListener::bind(bind).await?;
             eprintln!("metric listening on {}", listener.local_addr()?);
             axum::serve(listener, app)

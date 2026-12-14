@@ -1,0 +1,3 @@
+{"query_id":"2aee02f4-44c9-4352-84f6-2558d54e8d35","rows":[["8.5000","2.006","2"]],"schema":[{"name":"price","nullable":true,"type":"decimal(23,4)"},{"name":"total","nullable":true,"type":"decimal(22,3)"},{"name":"buyers","nullable":false,"type":"int64"}]}
+{"query_id":"a0e8373d-a4e1-400e-a225-d5299188303d","rows":[[null,null,"0"]],"schema":[{"name":"price","nullable":true,"type":"decimal(23,4)"},{"name":"total","nullable":true,"type":"decimal(22,3)"},{"name":"buyers","nullable":false,"type":"int64"}]}
+{"query_id":"cc34c9d6-35e9-41ff-b658-d15b011a7381","rows":[["1","16.6667"],["2","5.0000"],[null,null]],"schema":[{"name":"category","nullable":true,"type":"int64"},{"name":"price","nullable":true,"type":"decimal(23,4)"}]}

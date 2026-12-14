@@ -20,6 +20,9 @@ use tokio::sync::Semaphore;
 
 const COMPILER_CAPACITY: usize = 4;
 
+mod query;
+pub use query::query_routes;
+
 /// 在开放路由前验证本地绑定与规划路径，不访问任何后端。
 pub fn app() -> Result<Router, CompileError> {
     let probe = json!({
@@ -58,16 +61,20 @@ fn compile_json(bytes: &[u8]) -> Result<CompileResponse, CompileError> {
     Ok(metric_compiler::compile(&request)?.response())
 }
 
+fn is_json(headers: &HeaderMap) -> bool {
+    let media = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next());
+    media.is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
+}
+
 async fn compile(
     State(slots): State<Arc<Semaphore>>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let media = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next());
-    if !media.is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json")) {
+    if !is_json(&headers) {
         return failure(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             CompileError::new(

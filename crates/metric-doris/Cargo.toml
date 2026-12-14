@@ -9,6 +9,7 @@ publish.workspace = true
 datafusion = { version = "=55.2.0", default-features = false }
 metric-compiler = { path = "../metric-compiler" }
 mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }
+serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

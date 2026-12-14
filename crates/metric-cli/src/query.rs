@@ -4,10 +4,8 @@ use std::process::ExitCode;
 
 use clap::Args;
 use metric_compiler::ErrorCode;
-use metric_compiler::backend::Reason;
-use metric_compiler::contract::Column;
-use metric_doris::{BoundReader, Error, ItemsBinding, Limits, LocalReader};
-use serde::{Deserialize, Serialize};
+use metric_doris::{BoundReader, Error, ItemsBinding, Limits, LocalReader, QueryResponse};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::compile;
@@ -32,7 +30,7 @@ struct Source {
     timeout_secs: u16,
 }
 
-fn reader() -> Result<BoundReader, Error> {
+pub fn reader() -> Result<BoundReader, Error> {
     let config = std::env::var("METRIC_DORIS_CONFIG").map_err(|_| Error::Configuration)?;
     let source: Source = serde_json::from_str(&config).map_err(|_| Error::Configuration)?;
     let password = std::env::var("METRIC_DORIS_PASSWORD").map_err(|_| Error::Configuration)?;
@@ -46,13 +44,6 @@ fn reader() -> Result<BoundReader, Error> {
         grain: source.grain,
         columns: source.columns,
     })
-}
-
-#[derive(Serialize)]
-struct Response<'id> {
-    query_id: &'id str,
-    schema: Vec<Column>,
-    rows: Vec<Vec<Option<String>>>,
 }
 
 struct Failure {
@@ -90,37 +81,15 @@ impl Failure {
 
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
-        let code = match error {
-            Error::Configuration => return Self::failed("SOURCE_CONFIGURATION", "source"),
-            Error::InvalidRequest => return Self::rejected("INVALID_REQUEST", "compile"),
-            Error::Rejected(reason) => {
-                let code = match reason {
-                    Reason::DataLoss => "DATA_LOSS",
-                    Reason::MissingSourceFact => "MISSING_SOURCE_FACT",
-                    Reason::ReadBlocked => "READ_BLOCKED",
-                    Reason::UnknownBuild => "UNKNOWN_BUILD",
-                    Reason::UnverifiedCombination => "UNVERIFIED_COMBINATION",
-                    _ => "POLICY_BLOCKED",
-                };
-                return Self::rejected(code, "policy");
-            }
-            Error::Connection => "CONNECTION_FAILED",
-            Error::Session => "SESSION_FAILED",
-            Error::UnsupportedType => "UNSUPPORTED_TYPE",
-            Error::Query => "QUERY_FAILED",
-            Error::Timeout => "TIMEOUT",
-            Error::Overflow => "OVERFLOW",
-            Error::DivideByZero => "DIVIDE_BY_ZERO",
-            Error::Schema => "SCHEMA_MISMATCH",
-            Error::Value => "INVALID_VALUE",
-            Error::RowLimit => "ROW_LIMIT",
-            Error::ByteLimit => "BYTE_LIMIT",
-        };
-        Self::failed(code, "execute")
+        let (code, stage) = error.classification();
+        match error {
+            Error::InvalidRequest | Error::Rejected(_) => Self::rejected(code, stage),
+            _ => Self::failed(code, stage),
+        }
     }
 }
 
-fn execute(inputs: QueryArgs, id: &str) -> Result<Response<'_>, Failure> {
+fn execute(inputs: QueryArgs, id: &str) -> Result<QueryResponse<'_>, Failure> {
     if inputs.source != "local" {
         return Err(Failure::rejected("UNKNOWN_SOURCE", "source"));
     }
@@ -131,13 +100,7 @@ fn execute(inputs: QueryArgs, id: &str) -> Result<Response<'_>, Failure> {
             Failure::rejected(error.code.as_str(), error.stage.as_str())
         }
     })?;
-    let result = reader()?.execute(&request)?;
-    let rows = result.text_rows()?;
-    Ok(Response {
-        query_id: id,
-        schema: result.schema,
-        rows,
-    })
+    Ok(reader()?.execute(&request)?.response(id)?)
 }
 
 pub fn invalid_arguments() -> io::Result<ExitCode> {
