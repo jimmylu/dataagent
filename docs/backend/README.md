@@ -59,7 +59,7 @@ SELECT amount_band, MEASURE(revenue) AS revenue, MEASURE(orders) AS orders
 FROM sales_metrics GROUP BY amount_band ORDER BY amount_band
 ```
 
-表名来源也支持[搜索式 CASE](specs/003-computed-dimensions/spec.md)。`WHEN` 使用定义过滤条件的语法，按顺序取首个为真的分支。结果可以是来源列、字符串、整数、布尔值、NULL、标量函数或整数算术表达式。所有有类型的结果必须同型。省略 ELSE 时没有命中的行返回 NULL，全为裸 NULL 的表达式无法推导类型。
+表名来源也支持[搜索式 CASE](specs/003-computed-dimensions/spec.md)。`WHEN` 使用定义过滤条件的语法，按顺序取首个为真的分支。结果可以是来源列、字符串、整数、布尔值、NULL、标量函数或整数及 Decimal 算术表达式。所有有类型的结果必须同型。省略 ELSE 时没有命中的行返回 NULL，全为裸 NULL 的表达式无法推导类型。
 
 [地区归一化请求](crates/metric-cli/tests/fixtures/scalar_dimension.json) 把地区统一为大写，并将左连接未匹配的订单归到 `UNKNOWN` 组。
 
@@ -145,7 +145,7 @@ SELECT bucket, MEASURE(lowest) AS low, MEASURE(highest) AS high
 FROM sales_metrics GROUP BY bucket ORDER BY bucket
 ```
 
-`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。此例中 `net` 为 int64，若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。Decimal 列不能与整数 0 混用。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
+`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。此例中 `net` 为 int64，若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。COALESCE 中 Decimal 列不能与整数 0 混用。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_aggregates.json
@@ -165,6 +165,8 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_agg
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_semantics.json
 ```
+
+[Decimal 行级加减乘](specs/015-decimal-arithmetic/spec.md) 可用于维度及聚合参数。[折扣示例](crates/metric-cli/tests/fixtures/decimal_arithmetic.json) 按 `ROUND(amount * 0.85, 2)` 分组，用 `SUM(amount * quantity)` 汇总原价金额。`decimal(12,3)` 乘 int64 得 `decimal(31,3)`，SUM 返回 `decimal(38,3)`。加减对齐小数位，乘法保留两侧小数位之和。每步检查溢出，小数位超过 38 在编译时拒绝。
 
 ### 计算平均金额
 
@@ -248,7 +250,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。13 个用例已在固定构建上通过，覆盖行级除零、取余、每步整数溢出和聚合后零分母。生成 SQL 中的 `SET_VAR(enable_strict_cast=true)` 必须随语句保留。
+集成测试始终严格核对适配后的结果和错误。[16 个用例](specs/015-decimal-arithmetic/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣与溢出和聚合后零分母。生成 SQL 中的 `SET_VAR(enable_strict_cast=true)` 必须随语句保留。
 
 Doris 的 MySQL 协议仍缺少计数列的非空标记。`candidate.validate_result(&wire_schema, &rows)` 根据直接计数列的位置和逐行检查恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。用 `DORIS_STRICT_WIRE=1` 额外核对原始协议时，四个含计数的用例会失败。详见[实测记录](specs/014-doris-execution-parity/evidence.md)。生产编译仍不连接数据库。
 

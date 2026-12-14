@@ -163,6 +163,9 @@ pub async fn cases() -> Result<Vec<Case>> {
         ("min_div", "(-9223372036854775808 + (price - price)) / -1", enumerate.into(), Outcome::Error("overflow")),
         ("min_rem", "(-9223372036854775808 + (price - price)) % -1", enumerate.into(), rows("0")),
         ("counts", "bucket", "SELECT MEASURE(orders) AS n, MEASURE(priced) AS present_amounts, MEASURE(buyers) AS people FROM sales_metrics".into(), rows("4 3 2")),
+        ("decimal_totals", "bucket", "SELECT category, MEASURE(gross) AS gross, MEASURE(discounted) AS discounted FROM sales_metrics GROUP BY category ORDER BY category".into(), rows("1 5.017 4.26445\n2 NULL NULL\nNULL 0.000 0.00000")),
+        ("decimal_difference", "amount + 0.01 - quantity", enumerate.into(), rows("-0.995\n0.015\n0.016\nNULL")),
+        ("decimal_overflow", "amount * 9223372036854775807 * 9223372036854775807", enumerate.into(), Outcome::Error("overflow")),
     ] {
         let mut request = CompileRequest::from_json(include_bytes!(
             "../../../metric-cli/tests/fixtures/composite_measures.json"
@@ -195,6 +198,10 @@ measures:
     expr: COUNT(*)
   - name: priced
     expr: COUNT(amount)
+  - name: gross
+    expr: SUM(amount * quantity)
+  - name: discounted
+    expr: SUM(quantity * amount * 0.85)
 "
         );
         request.query = query;

@@ -426,6 +426,31 @@ async fn api_and_cli_share_decimal_semantics() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/decimal_arithmetic.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"discounted","type":"decimal(14,2)","nullable":true},
+            {"name":"gross","type":"decimal(38,3)","nullable":true},
+            {"name":"net","type":"decimal(38,3)","nullable":true}
+        ])
+    );
+    input.metric_view.definition = input.metric_view.definition.replace("* 0.85", "/ 0.85");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(
+        result["error"]["path"],
+        "/metric_view/definition/dimensions/0/expr"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_average_measures() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/average_measures.json"))?;

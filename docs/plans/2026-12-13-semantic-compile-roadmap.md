@@ -4,7 +4,7 @@
 
 ## 迭代顺序
 
-下一规划切片为 **015 Decimal 行级加减乘**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
+下一规划切片为 **016 Decimal 分母与比例**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M6 高级分析指标 | 待拆分 | 支持跨时间、跨粒度的分析 |
 | M7 指标资产管理与服务治理 | 待拆分 | 管理模型版本、依赖和服务生命周期 |
 
-原计划的来源子查询顺延至 021。015 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
+原计划的来源子查询顺延至 021。016 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
 
 ## M1 基础语义编译
 
@@ -63,7 +63,7 @@
 | P0 · [010 average-measures](../../specs/010-average-measures/spec.md) | AVG，中 | 按输入类型定义返回类型、精度、NULL 及空集，验证不等大小分组的合并方式 |
 | P0 · [011 composite-measures](../../specs/011-composite-measures/spec.md) | 多聚合组合，大 | 证明利润差值和加权价格按实际粒度计算，覆盖分母为零、重复聚合、嵌套和非法裸列 |
 
-[011 本地验收](../../specs/011-composite-measures/evidence.md) 已记录执行结果和编译耗时样本。当前 `SUM(price * quantity)` 的行级乘法只支持整数，组合除法只接受 int64 分母。模型内的度量还不能相互引用。真实 Decimal 单价、金额占比和指标复用分别列入 015、016、018。Spark 复杂加权比例仍需运行对照，见[源码研究](../../metric_view_research.md)。
+[011 本地验收](../../specs/011-composite-measures/evidence.md) 已记录执行结果和编译耗时样本。015 起 `SUM(price * quantity)` 支持 Decimal 单价。组合除法只接受 int64 分母。金额占比和指标复用分别列入 016、018。Spark 复杂加权比例仍需运行对照，见[源码研究](../../metric_view_research.md)。
 
 ## M3 首个后端执行验证
 
@@ -85,7 +85,7 @@
 
 | 顺序 | 目标 | 可验证交付 |
 |---|---|---|
-| P0 · 015 decimal-arithmetic | Decimal 行级加减乘 | 支持 Decimal 单价乘整数数量、金额乘小数税率和折后金额。明确整数提升、结果精度、小数位、中间溢出及后续 SUM 的范围 |
+| P0 · [015 decimal-arithmetic](../../specs/015-decimal-arithmetic/spec.md) | Decimal 行级加减乘，已[验收](../../specs/015-decimal-arithmetic/evidence.md) | 支持 Decimal 单价乘整数数量、金额乘小数税率和折后金额。明确整数提升、结果精度、小数位、中间溢出及后续 SUM 的范围 |
 | P0 · 016 decimal-ratios | Decimal 分母与比例 | 支持 `(SUM(amount) - SUM(cost)) / SUM(amount)`。明确商的类型、舍入时机、零分母、NULL 和极值行为 |
 | P0 · 017 aggregate-scalar-expressions | 聚合后常量与标量表达式 | 支持单位换算、百分比、外层 ROUND、COALESCE 和 CASE。验证常量定型、条件分支、空集和舍入顺序 |
 | P0 · 018 derived-measures | 同一模型内的度量互引 | 支持从收入和成本派生利润，再从利润和收入派生毛利率。区分来源列和度量名称，验证依赖展开、循环检测、复用、深度及规模限制 |

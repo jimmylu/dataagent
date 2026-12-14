@@ -1,5 +1,5 @@
 use datafusion::arrow::datatypes::DataType;
-use datafusion::logical_expr::Operator;
+use datafusion::logical_expr::{ExprSchemable, Operator};
 
 use super::{DFSchema, Detail, Expr, Operation, Phase, Reason, ScalarValue, column, requirements};
 
@@ -78,9 +78,23 @@ impl Scope<'_> {
             _ => {}
         }
         let mut detail = Detail::new(self.phase, Operation::Unknown);
-        let args = requirements::classify(expr, self.phase, &mut detail)
+        let children = requirements::classify(expr, self.phase, &mut detail);
+        let decimal_row = self.phase == Phase::Row && detail.intermediate.is_some();
+        let args = children
             .into_iter()
-            .map(|arg| self.render(arg, params))
+            .map(|arg| {
+                let sql = self.render(arg, params)?;
+                if decimal_row
+                    && arg
+                        .get_type(self.schema)
+                        .map_err(|_| Reason::UnknownLineage)?
+                        == DataType::Int64
+                {
+                    Ok(format!("CAST({sql} AS DECIMAL(19,0))"))
+                } else {
+                    Ok(sql)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let sql = match (detail.operation, args.as_slice()) {
             (Operation::Not, [arg]) => format!("(NOT {arg})"),

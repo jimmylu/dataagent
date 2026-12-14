@@ -39,7 +39,7 @@ fn wide_input(expr: &Expr) -> Option<(&Expr, DataType)> {
     None
 }
 
-fn composite(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
+fn wide_operation(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
     let Expr::BinaryExpr(binary) = expr else {
         return None;
     };
@@ -63,6 +63,7 @@ fn composite(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
         }
         Operator::Plus => Some((Operation::Add, vec![left, right], wide)),
         Operator::Minus => Some((Operation::Subtract, vec![left, right], wide)),
+        Operator::Multiply => Some((Operation::Multiply, vec![left, right], wide)),
         _ => None,
     }
 }
@@ -125,17 +126,15 @@ pub(in crate::backend) fn classify<'expr>(
             "coalesce" => Operation::Coalesce,
             _ => Operation::Unknown,
         },
-        Expr::Cast(cast)
-            if phase == Phase::Row
-                && matches!(cast.field.data_type(), DataType::Decimal128(..)) =>
-        {
-            Operation::Round
-        }
-        Expr::Cast(cast) if phase == Phase::PostAggregate => {
-            if let Some((op, args, wide)) = composite(&cast.expr) {
+        Expr::Cast(cast) if matches!(phase, Phase::Row | Phase::PostAggregate) => {
+            if let Some((op, args, wide)) = wide_operation(&cast.expr) {
                 children = args;
                 detail.intermediate = Some(wide);
                 op
+            } else if phase == Phase::Row
+                && matches!(cast.field.data_type(), DataType::Decimal128(..))
+            {
+                Operation::Round
             } else {
                 Operation::Unknown
             }

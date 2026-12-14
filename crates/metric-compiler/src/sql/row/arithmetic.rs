@@ -1,11 +1,14 @@
 use datafusion::arrow::compute::kernels::numeric;
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
 use datafusion::common::{Result, internal_err};
+use datafusion::logical_expr::expr_fn::cast;
 use datafusion::logical_expr::{
     ColumnarValue, Expr, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
     Volatility,
 };
 use datafusion::physical_expr_common::datum::apply;
+
+use super::{CompileError, ScalarType, Scope};
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub(crate) enum CheckedOp {
@@ -17,6 +20,45 @@ pub(crate) enum CheckedOp {
 }
 
 impl CheckedOp {
+    pub(super) fn decimal(
+        self,
+        left: (Expr, ScalarType),
+        right: (Expr, ScalarType),
+        scope: &Scope<'_>,
+    ) -> Result<(Expr, ScalarType), CompileError> {
+        let widen = |(value, kind)| {
+            let (precision, scale) = match kind {
+                ScalarType::Decimal(precision, scale) => (precision, scale),
+                ScalarType::Int64 => (19, 0),
+                _ => return Err(scope.type_error("Decimal算术需要数值".into())),
+            };
+            Ok((
+                cast(value, DataType::Decimal256(precision, scale)),
+                precision,
+                scale,
+            ))
+        };
+        let (left, first, first_scale) = widen(left)?;
+        let (right, second, second_scale) = widen(right)?;
+        let (value, precision, scale) = match self {
+            Self::Add | Self::Sub => {
+                let scale = first_scale.max(second_scale);
+                let whole = (first - first_scale as u8).max(second - second_scale as u8);
+                let value = if self == Self::Add {
+                    left + right
+                } else {
+                    left - right
+                };
+                (value, whole + scale as u8 + 1, scale)
+            }
+            Self::Mul => (left * right, first + second, first_scale + second_scale),
+            _ => return Err(scope.type_error("Decimal不支持行级除法或取余".into())),
+        };
+        let kind = ScalarType::decimal(precision.min(38), scale)
+            .ok_or_else(|| scope.type_error("Decimal计算结果小数位超过38".into()))?;
+        Ok((cast(value, kind.data_type()), kind))
+    }
+
     pub(crate) fn call(self, left: Expr, right: Expr) -> Expr {
         ScalarUDF::from(CheckedArithmetic {
             operation: self,

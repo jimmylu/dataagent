@@ -1,6 +1,6 @@
 # 当前产品边界
 
-更新于 2026-12-13。
+更新于 2026-12-14。
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
@@ -10,7 +10,7 @@
 - API 与 CLI 接收 Spark metric view 0.1 结构的 YAML 定义，物理表 schema 来自请求内 catalog。`source` 接受表名或受限 SELECT，支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义层只看来源输出列，消费查询只看公开维度和度量，仍不支持 JOIN。
 - [003 计算维度](../specs/003-computed-dimensions/spec.md) 状态为 `implemented`。H301—H308 已通过[本地验收](../specs/003-computed-dimensions/evidence.md)。两类来源的 `dimensions[].expr` 支持搜索式 CASE。消费查询可按公开维度过滤、分组和排序。
 - [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE 和其他标量函数延后。
-- [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。行级 Decimal 算术和浮点运算延后。
+- [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。浮点运算延后。
 - [006 聚合参数表达式](../specs/006-measure-input-expressions/spec.md) 状态为 `implemented`。H601—H607 已通过[本地验收](../specs/006-measure-input-expressions/evidence.md)。SUM、COUNT 和精确 COUNT DISTINCT 可对行表达式聚合。
 - [007 类型化聚合](../specs/007-typed-aggregates/spec.md) 状态为 `implemented`。H701—H707 已通过[本地验收](../specs/007-typed-aggregates/evidence.md)。MIN 和 MAX 接受 int64 和 Decimal 行表达式，忽略 NULL，全 NULL 或全局空集时返回 NULL。字符串极值延后。
 - [008 纯维度查询](../specs/008-dimension-only-query/spec.md) 状态为 `implemented`。H801—H806 已通过[本地验收](../specs/008-dimension-only-query/evidence.md)。消费查询可显式按一个或多个公开维度分组并省略 MEASURE。定义仍须包含至少一个度量。明细查询、SELECT DISTINCT 和序号分组延后。
@@ -20,6 +20,7 @@
 - [012 后端能力判断](../specs/012-backend-capabilities/spec.md) 状态为 `implemented`。H1201—H1208 已通过[本地验收](../specs/012-backend-capabilities/evidence.md)。Rust 调用方可用 `CompiledQuery::assess_backend` 只读检查计划依赖、Doris 改写候选、证据缺口、策略限制和已知数据损失。历史探针只提供提示，目前没有已验证的远端执行路径。HTTP 与 CLI 继续只提供编译能力。
 - [013 生成 Doris SQL](../specs/013-doris-sql-emitter/spec.md) 提供 `CompiledQuery::emit_doris`，返回参数化 SELECT、类型化参数、预期 schema 与未提升证据等级的报告。仅供差分验证，见[验收记录](../specs/013-doris-sql-emitter/evidence.md)。
 - [014 Doris 执行差分](../specs/014-doris-execution-parity/spec.md) 提供显式启用的本机单节点集成测试。[13 个用例](../specs/014-doris-execution-parity/evidence.md) 的适配后结果与错误均符合预期。Doris 协议缺少直接计数列非空标记，按绑定位置和实际值核验。保留 `Unverified`，未开放生产下推。
+- [015 Decimal 行级加减乘](../specs/015-decimal-arithmetic/spec.md) 已通过[本地与 Doris 差分验收](../specs/015-decimal-arithmetic/evidence.md)。维度及聚合参数支持金额乘数量、折扣及成本扣减。每步保留小数位并检查范围。Decimal 行级除法和取余仍拒绝。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

@@ -139,12 +139,44 @@ fn bind_round(
     Ok((cast(input, result.data_type()), result))
 }
 
-fn bind_integer(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
-    let mut expected = Some(ScalarType::Int64);
-    Ok(bind_result(expr, scope, &mut expected)?.unwrap_or_else(|| lit(ScalarValue::Int64(None))))
+fn bind_number(mut expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
+    while let AstExpr::Nested(inner) = expr {
+        expr = inner;
+    }
+    let mut data_type = None;
+    let value = bind_result(expr, scope, &mut data_type)?;
+    match (value, data_type) {
+        (Some(value), Some(kind @ (ScalarType::Int64 | ScalarType::Decimal(..)))) => {
+            Ok((value, kind))
+        }
+        (None, None) => Ok((lit(ScalarValue::Int64(None)), ScalarType::Int64)),
+        _ => Err(scope.type_error("算术需要int64或Decimal".into())),
+    }
 }
 
-fn bind_arithmetic(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileError> {
+fn fraction(mut expr: &AstExpr) -> Option<std::borrow::Cow<'_, str>> {
+    while let AstExpr::Nested(inner) = expr {
+        expr = inner;
+    }
+    numeric_literal(expr).filter(|text| text.contains('.'))
+}
+
+fn bind_fraction(
+    text: std::borrow::Cow<'_, str>,
+    other: ScalarType,
+    scope: &Scope<'_>,
+) -> Result<(Expr, ScalarType), CompileError> {
+    let unsigned = text.trim_start_matches('-');
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let precision = (whole.trim_start_matches('0').len() + fraction.len()).max(1);
+    if !matches!(other, ScalarType::Decimal(..)) || precision > 38 {
+        return Err(scope.type_error("小数必须与Decimal运算且精度不超过38位".into()));
+    }
+    let kind = ScalarType::Decimal(precision as u8, fraction.len() as i8);
+    super::Literal::Number(text).into_typed(scope, Some(kind))
+}
+
+fn bind_arithmetic(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
     match expr {
         AstExpr::BinaryOp { left, op, right } => {
             let operation = match op {
@@ -155,12 +187,35 @@ fn bind_arithmetic(expr: &AstExpr, scope: &Scope<'_>) -> Result<Expr, CompileErr
                 BinaryOperator::Modulo => CheckedOp::Rem,
                 _ => return Err(scope.unsupported(expr)),
             };
-            Ok(operation.call(bind_integer(left, scope)?, bind_integer(right, scope)?))
+            let (left, right) = if let Some(text) = fraction(left) {
+                let right = bind_number(right, scope)?;
+                (bind_fraction(text, right.1, scope)?, right)
+            } else {
+                let left = bind_number(left, scope)?;
+                let right = match fraction(right) {
+                    Some(text) => bind_fraction(text, left.1, scope)?,
+                    None => bind_number(right, scope)?,
+                };
+                (left, right)
+            };
+            if left.1 == ScalarType::Int64 && right.1 == ScalarType::Int64 {
+                Ok((operation.call(left.0, right.0), ScalarType::Int64))
+            } else {
+                operation.decimal(left, right, scope)
+            }
         }
         AstExpr::UnaryOp { op, expr: value } => match op {
-            UnaryOperator::Plus => bind_integer(value, scope),
+            UnaryOperator::Plus => bind_number(value, scope),
             UnaryOperator::Minus => {
-                Ok(CheckedOp::Sub.call(lit(0_i64), bind_integer(value, scope)?))
+                let (input, kind) = bind_number(value, scope)?;
+                if let ScalarType::Decimal(precision, scale) = kind {
+                    let zero = lit(ScalarValue::Decimal128(Some(0), precision, scale));
+                    let wide = datafusion::arrow::datatypes::DataType::Decimal256(precision, scale);
+                    let negated = cast(zero, wide.clone()) - cast(input, wide);
+                    Ok((cast(negated, kind.data_type()), kind))
+                } else {
+                    Ok((CheckedOp::Sub.call(lit(0_i64), input), kind))
+                }
             }
             _ => Err(scope.unsupported(expr)),
         },
@@ -179,7 +234,7 @@ fn bind_result(
     let (value, data_type) = match expr {
         AstExpr::Nested(inner) => return bind_result(inner, scope, result_type),
         AstExpr::BinaryOp { .. } | AstExpr::UnaryOp { .. } if numeric_literal(expr).is_none() => {
-            (bind_arithmetic(expr, scope)?, ScalarType::Int64)
+            bind_arithmetic(expr, scope)?
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
         _ => match operand(scope, expr)? {
@@ -209,7 +264,7 @@ pub(crate) fn bind_row(
     let (expr, data_type) = match expr {
         AstExpr::Nested(inner) => return bind_row(inner, scope, schema),
         AstExpr::BinaryOp { .. } | AstExpr::UnaryOp { .. } if numeric_literal(expr).is_none() => {
-            (bind_arithmetic(expr, scope)?, ScalarType::Int64)
+            bind_arithmetic(expr, scope)?
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
         AstExpr::Case {

@@ -35,6 +35,7 @@ fn emits_without_execution() -> TestResult {
         "typed_aggregates",
         "dimension_only",
         "decimal_semantics",
+        "decimal_arithmetic",
         "average_measures",
         "composite_measures",
     ] {
@@ -197,6 +198,47 @@ fn keeps_decimal_types() -> TestResult {
     assert_eq!(average.sql.matches("AVG(").count(), 2);
     assert!(average.sql.contains("DECIMAL(26,7)"));
     assert!(average.sql.contains("DECIMAL(23,4)"));
+    Ok(())
+}
+
+#[test]
+fn emits_decimal_arithmetic() -> TestResult {
+    use datafusion::arrow::datatypes::DataType;
+    let candidate = compile(&request("decimal_arithmetic")?)?.emit_doris(&target())?;
+    let details = &candidate.report.details;
+    let product = details
+        .iter()
+        .find(|detail| {
+            detail.phase == Phase::Row
+                && detail.operation == Operation::Multiply
+                && detail.inputs[1].data_type == DataType::Int64
+        })
+        .ok_or("缺失行级乘法")?;
+    assert_eq!(product.inputs[0].data_type, DataType::Decimal128(12, 3));
+    assert_eq!(product.intermediate, Some(DataType::Decimal256(12, 3)));
+    assert_eq!(
+        product.result.as_ref().ok_or("结果")?.data_type,
+        DataType::Decimal128(31, 3)
+    );
+    assert!(product.conditions.contains(&Condition::OverflowError));
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail.operation == Operation::Round)
+    );
+    assert!(
+        details
+            .iter()
+            .any(|detail| detail.operation == Operation::Subtract)
+    );
+    assert!(candidate.sql.contains("DECIMAL(19,0)"));
+    assert!(candidate.sql.contains("DECIMAL(31,3)"));
+    assert!(!candidate.sql.contains("LARGEINT"));
+    assert!(
+        candidate
+            .params
+            .contains(&ScalarValue::Decimal128(Some(85), 2, 2))
+    );
     Ok(())
 }
 

@@ -167,6 +167,14 @@ impl Lab {
             .iter()
             .map(|value| match value {
                 ScalarValue::Int64(Some(number)) => Ok(Value::Int(*number)),
+                ScalarValue::Decimal128(Some(_), ..) => Ok(Value::Bytes(
+                    datafusion::arrow::util::display::array_value_to_string(
+                        value.to_array().map_err(|_| "decimal array")?.as_ref(),
+                        0,
+                    )
+                    .map_err(|_| "decimal parameter")?
+                    .into_bytes(),
+                )),
                 _ => Err("unexpected parameter"),
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -279,6 +287,12 @@ impl Lab {
 }
 
 fn arithmetic_error(message: &str) -> Option<&'static str> {
+    if let Some((_, detail)) = message.split_once("[E-255]Arithmetic overflow: ")
+        && detail.contains(" multiply ")
+        && detail.trim_end().ends_with(", result type: Decimal(38, 3)")
+    {
+        return Some("overflow");
+    }
     let (_, detail) = message.split_once("[INVALID_ARGUMENT]")?;
     let detail = detail.trim();
     if detail == "metric divide by zero" {

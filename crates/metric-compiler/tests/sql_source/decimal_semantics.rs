@@ -335,7 +335,7 @@ fn rejects_lossy_literals_and_mixed_types() -> TestResult {
     input.query = TOTAL.into();
     let original = input.metric_view.definition.clone();
     for expression in [
-        "amount + 1",
+        "amount / 1",
         "COALESCE(amount, 0)",
         "COALESCE(amount, ROUND(amount,1))",
         "ROUND(amount,3)",

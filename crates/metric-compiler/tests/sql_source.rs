@@ -24,6 +24,8 @@ mod average_measures;
 mod composite_measures;
 #[path = "sql_source/computed_dimensions.rs"]
 mod computed_dimensions;
+#[path = "sql_source/decimal_arithmetic.rs"]
+mod decimal_arithmetic;
 #[path = "sql_source/decimal_semantics.rs"]
 mod decimal_semantics;
 #[path = "sql_source/dimension_only.rs"]

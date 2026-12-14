@@ -1,0 +1,32 @@
+id = "015-decimal-arithmetic"
+status = "implemented"
+
+[[acceptance]]
+id = "H1501"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_arithmetic.rs"
+test_name = "computes_decimal_rows"
+
+[[acceptance]]
+id = "H1502"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_arithmetic.rs"
+test_name = "checks_decimal_steps"
+
+[[acceptance]]
+id = "H1503"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_arithmetic.rs"
+test_name = "rejects_invalid_decimal_operations"
+
+[[acceptance]]
+id = "H1504"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_decimal_arithmetic"
+
+[[acceptance]]
+id = "H1505"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H1506"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_decimal_arithmetic"
