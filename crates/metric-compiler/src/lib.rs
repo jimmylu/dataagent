@@ -245,7 +245,10 @@ impl Aggregates {
         let result = expr
             .transform_down(|node| {
                 Ok(match node {
-                    Expr::Cast(mut cast) if matches!(*cast.expr, Expr::AggregateFunction(_)) => {
+                    Expr::Cast(mut cast)
+                        if matches!(*cast.expr, Expr::AggregateFunction(_))
+                            && !matches!(cast.field.data_type(), DataType::Decimal256(..)) =>
+                    {
                         *cast.expr =
                             self.register(*cast.expr, Some(cast.field.data_type().clone()));
                         Transformed::yes(Expr::Cast(cast))

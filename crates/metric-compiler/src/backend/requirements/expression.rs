@@ -47,6 +47,9 @@ fn wide_operation(expr: &Expr) -> Option<(Operation, Vec<&Expr>, DataType)> {
     let (right, _) = wide_input(&binary.right)?;
     match binary.op {
         Operator::Divide => {
+            if matches!(right, Expr::Literal(ScalarValue::Int64(Some(value)), _) if *value != 0) {
+                return Some((Operation::Ratio, vec![left, right], wide));
+            }
             let Expr::ScalarFunction(nonzero) = right else {
                 return None;
             };
@@ -144,6 +147,13 @@ pub(in crate::backend) fn classify<'expr>(
                 children = args;
                 detail.intermediate = Some(wide);
                 op
+            } else if phase == Phase::PostAggregate
+                && matches!(cast.field.data_type(), DataType::Decimal128(..))
+                && let Some((original, wide)) = wide_input(&cast.expr)
+            {
+                children = vec![original];
+                detail.intermediate = Some(wide);
+                Operation::Round
             } else if phase == Phase::Row
                 && matches!(cast.field.data_type(), DataType::Decimal128(..))
             {

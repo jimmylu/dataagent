@@ -1056,8 +1056,8 @@ async fn validates_all_definitions_and_types() -> TestResult {
             "/metric_view/definition/measures/1/expr",
         ),
         (
-            "聚合之上的算术",
-            |d| d["measures"][0]["expr"] = json!("SUM(amount) + 1"),
+            "聚合外裸列",
+            |d| d["measures"][0]["expr"] = json!("SUM(amount) + amount"),
             ErrorCode::UnsupportedSyntax,
             "/metric_view/definition/measures/0/expr",
         ),

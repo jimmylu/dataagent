@@ -16,6 +16,8 @@ use metric_compiler::{
 };
 use serde_json::{Value as Json, json};
 
+#[path = "sql_source/aggregate_scalars.rs"]
+mod aggregate_scalars;
 #[path = "sql_source/arithmetic_dimensions.rs"]
 mod arithmetic_dimensions;
 #[path = "sql_source/average_measures.rs"]

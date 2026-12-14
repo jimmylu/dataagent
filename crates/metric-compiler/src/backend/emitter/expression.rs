@@ -79,12 +79,16 @@ impl Scope<'_> {
         }
         let mut detail = Detail::new(self.phase, Operation::Unknown);
         let children = requirements::classify(expr, self.phase, &mut detail);
-        let decimal_row = self.phase == Phase::Row && detail.intermediate.is_some();
+        let decimal_arithmetic = detail.intermediate.is_some()
+            && matches!(
+                detail.operation,
+                Operation::Add | Operation::Subtract | Operation::Multiply
+            );
         let args = children
             .into_iter()
             .map(|arg| {
                 let sql = self.render(arg, params)?;
-                if decimal_row
+                if decimal_arithmetic
                     && arg
                         .get_type(self.schema)
                         .map_err(|_| Reason::UnknownLineage)?

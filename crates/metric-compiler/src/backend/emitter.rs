@@ -15,7 +15,7 @@ pub struct DorisCandidate {
     pub params: Vec<ScalarValue>,
     pub output_schema: Vec<Column>,
     pub report: CapabilityReport,
-    count_outputs: Vec<usize>,
+    non_null_outputs: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +45,7 @@ impl DorisCandidate {
         }
         let mut schema = wire.to_vec();
         for (index, (actual, expected)) in schema.iter_mut().zip(&self.output_schema).enumerate() {
-            if actual.nullable && self.count_outputs.binary_search(&index).is_ok() {
+            if actual.nullable && self.non_null_outputs.binary_search(&index).is_ok() {
                 actual.nullable = false;
             }
             if actual != expected {
@@ -95,10 +95,10 @@ impl CompiledQuery {
         ]
         .into_iter()
         .find(|reason| report.reasons.contains(reason));
-        let mut count_outputs = Vec::new();
+        let mut non_null_outputs = Vec::new();
         let result = match blocked {
             Some(reason) => Err(reason),
-            None => render(self, &report, &mut count_outputs),
+            None => render(self, &report, &mut non_null_outputs),
         };
         match result {
             Ok((sql, params)) => Ok(DorisCandidate {
@@ -106,7 +106,7 @@ impl CompiledQuery {
                 params,
                 output_schema: self.output_schema.clone(),
                 report,
-                count_outputs,
+                non_null_outputs,
             }),
             Err(reason) => Err(DorisError {
                 reason,
@@ -205,7 +205,7 @@ fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, 
 fn render(
     query: &CompiledQuery,
     report: &CapabilityReport,
-    count_outputs: &mut Vec<usize>,
+    non_null_outputs: &mut Vec<usize>,
 ) -> Result<(String, Vec<ScalarValue>), Reason> {
     let mut plan = &query.plan;
     let mut suffix = String::new();
@@ -292,11 +292,17 @@ fn render(
     let mut ordered = Vec::new();
     let mut outputs = Vec::new();
     for (expr, field) in project.expr.iter().zip(&query.output_schema) {
-        if let Some(key) = unalias(expr).try_as_col()
-            && let Ok(index) = post.schema.index_of_column(key)
-            && counts.contains(&index)
-        {
-            count_outputs.push(outputs.len());
+        let direct_count = unalias(expr)
+            .try_as_col()
+            .and_then(|key| post.schema.index_of_column(key).ok())
+            .is_some_and(|index| counts.contains(&index));
+        let fallback = matches!(unalias(expr), Expr::ScalarFunction(function)
+        if function.name() == "coalesce"
+            && matches!(function.args.last(), Some(Expr::Literal(
+                ScalarValue::Int64(Some(_)) | ScalarValue::Decimal128(Some(_), ..), _
+            ))));
+        if !field.nullable && (direct_count || fallback) {
+            non_null_outputs.push(outputs.len());
         }
         let value = post.render(expr, &mut ordered)?;
         outputs.push(format!("{value} AS {}", quote(&field.name)));

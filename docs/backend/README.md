@@ -145,7 +145,7 @@ SELECT bucket, MEASURE(lowest) AS low, MEASURE(highest) AS high
 FROM sales_metrics GROUP BY bucket ORDER BY bucket
 ```
 
-`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。此例中 `net` 为 int64，若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。COALESCE 中 Decimal 列不能与整数 0 混用。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
+`MIN` 和 `MAX` 忽略 NULL。组内金额为 5 和 7 时，最低为 5，最高为 7。组内金额全为 NULL 时，两列都返回 NULL。全局空集同样返回两个 NULL，分组空集不返回行。此例中 `net` 为 int64，若要将缺失金额计为 0，可使用 `MIN(COALESCE(net, 0))`。行级 COALESCE 中 Decimal 列不能与整数 0 混用。完整类型约定见 [007 聚合签名](specs/007-typed-aggregates/spec.md)。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/typed_aggregates.json
@@ -218,6 +218,26 @@ target/debug/metric compile --request crates/metric-cli/tests/fixtures/composite
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/decimal_ratios.json
 ```
 
+### 聚合后换算与条件计算
+
+[017 聚合后表达式](specs/017-aggregate-scalar-expressions/spec.md) 支持数值常量、ROUND、COALESCE 和搜索式 CASE。每个度量都需包含聚合。
+
+```yaml
+measures:
+  - name: share
+    expr: ROUND(100 * (MAX(amount) / SUM(amount)), 2)
+  - name: safe_total
+    expr: COALESCE(ROUND(SUM(amount), 2), 0)
+  - name: large
+    expr: CASE WHEN SUM(amount) >= 2.00 THEN SUM(amount) ELSE NULL END
+```
+
+当 `amount` 为 1.005 和 2.005 时，最大一笔占比为 66.61%，先合计再舍入得到 3.01，逐笔舍入后合计得到 3.02。空集下 `safe_total` 返回 0.00，其余两个度量返回 NULL。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/aggregate_scalars.json
+```
+
 ### 评估后端能力
 
 Rust 调用方可在同一份编译结果上评估不同目标。下面使用历史 Doris 探针的构建号和时区。`request` 为已有的 `CompileRequest`。
@@ -258,9 +278,9 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[19 个用例](specs/016-decimal-ratios/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、溢出和聚合后零分母。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[22 个用例](specs/017-aggregate-scalar-expressions/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-Doris 的 MySQL 协议仍缺少计数列的非空标记。`candidate.validate_result(&wire_schema, &rows)` 根据直接计数列的位置和逐行检查恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。用 `DORIS_STRICT_WIRE=1` 额外核对原始协议时，四个含计数的用例会失败。详见[实测记录](specs/014-doris-execution-parity/evidence.md)。生产编译仍不连接数据库。
+Doris 的 MySQL 协议在四个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

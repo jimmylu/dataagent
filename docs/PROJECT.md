@@ -22,6 +22,7 @@
 - [014 Doris 执行差分](../specs/014-doris-execution-parity/spec.md) 提供显式启用的本机单节点集成测试。[13 个用例](../specs/014-doris-execution-parity/evidence.md) 的适配后结果与错误均符合预期。Doris 协议缺少直接计数列非空标记，按绑定位置和实际值核验。保留 `Unverified`，未开放生产下推。
 - [015 Decimal 行级加减乘](../specs/015-decimal-arithmetic/spec.md) 已通过[本地与 Doris 差分验收](../specs/015-decimal-arithmetic/evidence.md)。维度及聚合参数支持金额乘数量、折扣及成本扣减。每步保留小数位并检查范围。Decimal 行级除法和取余仍拒绝。
 - [016 聚合后 Decimal 比例](../specs/016-decimal-ratios/spec.md) 支持毛利率等金额比例。Decimal 分母的商固定为可空 `decimal(38,6)`，中点远离零，分母为零返回 NULL，溢出报错。见[本地与 Doris 差分验收](../specs/016-decimal-ratios/evidence.md)。
+- [017 聚合后常量与标量表达式](../specs/017-aggregate-scalar-expressions/spec.md) 支持单位换算、百分比、外层 ROUND、COALESCE 和搜索式 CASE。每个度量至少包含一次聚合。见[本地与 Doris 差分验收](../specs/017-aggregate-scalar-expressions/evidence.md)。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

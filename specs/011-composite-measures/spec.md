@@ -4,7 +4,7 @@
 
 ## 合同
 
-表名和 SQL 来源的 `measures[].expr` 允许用括号和二元 `+ - * /` 组合 [007](../007-typed-aggregates/spec.md) 的聚合结果。每个叶节点须是完整聚合，包括 COUNT(*)、精确 COUNT DISTINCT 和 AVG。优先级与结合性沿用 PG。每个聚合参数独立按 [006](../006-measure-input-expressions/spec.md) 绑定到来源输出。禁止裸列、常量叶子、定义互引、MEASURE、聚合嵌套、窗口和聚合外的标量调用。
+表名和 SQL 来源的 `measures[].expr` 允许用括号和二元 `+ - * /` 组合 [007](../007-typed-aggregates/spec.md) 的聚合结果，包括 COUNT(*)、精确 COUNT DISTINCT 和 AVG。优先级与结合性沿用 PG。每个聚合参数独立按 [006](../006-measure-input-expressions/spec.md) 绑定到来源输出。[017](../017-aggregate-scalar-expressions/spec.md) 扩展数字常量、ROUND、COALESCE 和搜索式 CASE。禁止裸列、无聚合度量、定义互引、MEASURE、聚合嵌套和窗口。
 
 先执行来源、定义及消费过滤，按实际 GROUP BY 或全局粒度对原始行聚合，再计算组合表达式。每个聚合独立忽略 NULL，COUNT(*) 仍统计所有行。同一查询对相同聚合只规划一次。消费层仍以 `MEASURE(name) AS alias` 引用，保持排序、LIMIT、API 与 CLI 传输、能力标识和生产零扫描。
 
@@ -29,5 +29,5 @@
 | H1103 | 重复聚合与重复输出复用同一聚合节点，LEFT JOIN 生产零扫描，精确去重分母按查询粒度计算。 |
 | H1104 | 整数极值和正负中点的商不经浮点。Decimal 加减和除以计数保留精度，检查 38 位越界。 |
 | H1105 | 验证行级、聚合及组合阶段的溢出和行级除零，未选表达式不求值。 |
-| H1106 | 拒绝嵌套、裸列、常量、错型、未知字段、消费层组合和超预算表达式，核对错误码、阶段和路径。 |
+| H1106 | 拒绝嵌套、裸列、互引、错型、未知字段、消费层组合和超预算表达式，核对错误码、阶段和路径。 |
 | H1107 | Router 与四种 CLI 输入的成功响应和错误一致。 |

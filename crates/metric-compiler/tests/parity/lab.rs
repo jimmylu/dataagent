@@ -166,6 +166,7 @@ impl Lab {
             .params
             .iter()
             .map(|value| match value {
+                ScalarValue::Int64(None) | ScalarValue::Decimal128(None, ..) => Ok(Value::NULL),
                 ScalarValue::Int64(Some(number)) => Ok(Value::Int(*number)),
                 ScalarValue::Decimal128(Some(_), ..) => Ok(Value::Bytes(
                     datafusion::arrow::util::display::array_value_to_string(

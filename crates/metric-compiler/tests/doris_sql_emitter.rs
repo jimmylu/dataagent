@@ -37,6 +37,7 @@ fn emits_without_execution() -> TestResult {
         "decimal_semantics",
         "decimal_arithmetic",
         "decimal_ratios",
+        "aggregate_scalars",
         "average_measures",
         "composite_measures",
     ] {
@@ -199,6 +200,84 @@ fn keeps_decimal_types() -> TestResult {
     assert_eq!(average.sql.matches("AVG(").count(), 2);
     assert!(average.sql.contains("DECIMAL(26,7)"));
     assert!(average.sql.contains("DECIMAL(23,4)"));
+    Ok(())
+}
+
+#[test]
+fn validates_aggregate_scalars_nullability() -> TestResult {
+    let mut input = request("aggregate_scalars")?;
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    let mut wire = candidate.output_schema.clone();
+    wire[1].nullable = true;
+    let rows = [vec![None, Some(0), None]];
+    assert_eq!(
+        candidate.validate_result(&wire, &rows)?,
+        candidate.output_schema
+    );
+    assert!(wire[1].nullable);
+    assert_eq!(
+        candidate.validate_result(&wire, &[vec![None::<i64>; 3]]),
+        Err(DorisResultError::UnexpectedNull { row: 0, column: 1 })
+    );
+    wire[1].data_type = "decimal(22,3)".into();
+    assert_eq!(
+        candidate.validate_result(&wire, &rows),
+        Err(DorisResultError::ColumnMismatch(1))
+    );
+    input.metric_view.definition = input.metric_view.definition.replace(
+        "COALESCE(ROUND(SUM(amount), 2), 0)",
+        "COALESCE(COUNT(amount), COUNT(*))",
+    );
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    let mut wire = candidate.output_schema.clone();
+    wire[1].nullable = true;
+    assert_eq!(
+        candidate.validate_result(&wire, &rows),
+        Err(DorisResultError::ColumnMismatch(1))
+    );
+    Ok(())
+}
+
+#[test]
+fn emits_aggregate_scalars() -> TestResult {
+    use datafusion::arrow::datatypes::DataType;
+    let candidate = compile(&request("aggregate_scalars")?)?.emit_doris(&target())?;
+    for operation in [
+        Operation::Case,
+        Operation::Coalesce,
+        Operation::Multiply,
+        Operation::Round,
+        Operation::Ratio,
+    ] {
+        assert!(candidate.report.details.iter().any(|detail| detail.phase == Phase::PostAggregate && detail.operation == operation));
+    }
+    assert_eq!(candidate.sql.matches("SUM(").count(), 1);
+    assert_eq!(candidate.sql.matches("ROUND(").count(), 2);
+    assert_eq!(
+        candidate.params,
+        [
+            ScalarValue::Int64(Some(100)),
+            ScalarValue::Decimal128(Some(0), 22, 2),
+            ScalarValue::Decimal128(Some(2000), 22, 3),
+            ScalarValue::Decimal128(None, 22, 3),
+        ]
+    );
+    let mut input = request("aggregate_scalars")?;
+    input.metric_view.definition = input.metric_view.definition.replace(
+        "ROUND(100 * (MAX(amount) / SUM(amount)), 2)",
+        "ROUND(MAX(amount), 2) + 1",
+    );
+    let candidate = compile(&input)?.emit_doris(&target())?;
+    let maximum = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::Max)
+        .ok_or("缺少 MAX")?;
+    assert_eq!(
+        maximum.result.as_ref().ok_or("缺少类型")?.data_type,
+        DataType::Decimal128(12, 3)
+    );
     Ok(())
 }
 

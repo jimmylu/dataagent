@@ -20,7 +20,7 @@ pub(crate) enum CheckedOp {
 }
 
 impl CheckedOp {
-    pub(super) fn decimal(
+    pub(crate) fn decimal(
         self,
         left: (Expr, ScalarType),
         right: (Expr, ScalarType),

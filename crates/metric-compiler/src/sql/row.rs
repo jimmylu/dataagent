@@ -68,7 +68,7 @@ pub(crate) fn parse_field(sql: &str, path: &str) -> Result<AstExpr, CompileError
     super::parse_expression_with_dialect(sql, Stage::Definition, path, &RowExpressionDialect)
 }
 
-fn typed_null(data_type: ScalarType) -> Result<Expr, CompileError> {
+pub(crate) fn typed_null(data_type: ScalarType) -> Result<Expr, CompileError> {
     ScalarValue::try_new_null(&data_type.data_type())
         .map(lit)
         .map_err(CompileError::planner)
@@ -129,14 +129,24 @@ fn bind_round(
     let (Some(input), Some(ScalarType::Decimal(precision, scale))) = (input, input_type) else {
         return Err(scope.type_error("ROUND需要Decimal表达式".into()));
     };
+    let result = round_type(expr, digits, precision, scale, scope)?;
+    Ok((cast(input, result.data_type()), result))
+}
+
+pub(crate) fn round_type(
+    expr: &AstExpr,
+    digits: &AstExpr,
+    precision: u8,
+    scale: i8,
+    scope: &Scope<'_>,
+) -> Result<ScalarType, CompileError> {
     let digits = numeric_literal(digits)
         .ok_or_else(|| scope.unsupported(expr))?
         .parse::<i8>()
         .ok()
         .filter(|digits| (0..=scale).contains(digits))
         .ok_or_else(|| scope.type_error(format!("ROUND小数位数必须为0至{scale}的整数")))?;
-    let result = ScalarType::Decimal(precision, digits);
-    Ok((cast(input, result.data_type()), result))
+    Ok(ScalarType::Decimal(precision, digits))
 }
 
 fn bind_number(mut expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
@@ -166,14 +176,10 @@ fn bind_fraction(
     other: ScalarType,
     scope: &Scope<'_>,
 ) -> Result<(Expr, ScalarType), CompileError> {
-    let unsigned = text.trim_start_matches('-');
-    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let precision = (whole.trim_start_matches('0').len() + fraction.len()).max(1);
-    if !matches!(other, ScalarType::Decimal(..)) || precision > 38 {
+    if !matches!(other, ScalarType::Decimal(..)) {
         return Err(scope.type_error("小数必须与Decimal运算且精度不超过38位".into()));
     }
-    let kind = ScalarType::Decimal(precision as u8, fraction.len() as i8);
-    super::Literal::Number(text).into_typed(scope, Some(kind))
+    super::bind_numeric_literal(text, None, scope)
 }
 
 fn bind_arithmetic(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {

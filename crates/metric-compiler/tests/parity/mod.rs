@@ -113,6 +113,7 @@ pub async fn cases() -> Result<Vec<Case>> {
     let table = Arc::new(orders()?);
     let measures = "MEASURE(weighted_price) AS price, MEASURE(total) AS total, MEASURE(mean) AS mean_amount, MEASURE(buyers) AS buyers";
     let global = format!("SELECT {measures} FROM sales_metrics");
+    let scalars = "MEASURE(percent_value) AS pct, MEASURE(fallback) AS rounded_total, MEASURE(conditional) AS chosen";
     let enumerate = "SELECT category FROM sales_metrics GROUP BY category ORDER BY category";
     let mut cases = Vec::new();
     for (name, dimension, query, expected) in [
@@ -169,6 +170,9 @@ pub async fn cases() -> Result<Vec<Case>> {
         ("ratio_groups", "bucket", "SELECT category, MEASURE(margin) AS margin, MEASURE(units) AS units FROM sales_metrics GROUP BY category ORDER BY category".into(), rows("1 0.399841 0.597967\n2 NULL NULL\nNULL NULL NULL")),
         ("ratio_global", "bucket", "SELECT MEASURE(margin) AS margin, MEASURE(units) AS units, MEASURE(halfway) AS halfway, MEASURE(below_half) AS below_half FROM sales_metrics".into(), rows("0.600159 1.993223 -0.000001 0.000000")),
         ("ratio_overflow", "bucket", "SELECT MEASURE(huge) AS huge FROM sales_metrics".into(), Outcome::Error("overflow")),
+        ("scalar_groups", "bucket", format!("SELECT category, {scalars} FROM sales_metrics GROUP BY category ORDER BY category"), rows("1 60.02 3.01 3.011\n2 NULL 0.00 NULL\nNULL NULL -1.01 NULL")),
+        ("scalar_empty", "bucket", format!("SELECT {scalars} FROM sales_metrics WHERE category > 100"), rows("NULL 0.00 NULL")),
+        ("scalar_overflow", "bucket", "SELECT MEASURE(too_many) AS too_many FROM sales_metrics".into(), Outcome::Error("overflow")),
     ] {
         let mut request = CompileRequest::from_json(include_bytes!(
             "../../../metric-cli/tests/fixtures/composite_measures.json"
@@ -215,6 +219,14 @@ measures:
     expr: MAX(amount) / MAX(amount * 2000001)
   - name: huge
     expr: MAX(amount * 9223372036854775807 * 20000000000000) / MAX(amount)
+  - name: percent_value
+    expr: ROUND(100 * (SUM(amount) / SUM(amount * quantity)), 2)
+  - name: fallback
+    expr: COALESCE(ROUND(SUM(amount), 2), 0)
+  - name: conditional
+    expr: CASE WHEN SUM(amount) > 0 THEN SUM(amount) END
+  - name: too_many
+    expr: SUM(quantity) + 9223372036854775807
 "
         );
         request.query = query;

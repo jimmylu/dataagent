@@ -237,7 +237,7 @@ fn checks_unused_measure_arguments_and_call_shapes() -> TestResult {
                 "COUNT(net ORDER BY net)",
                 "COUNT(net) FILTER (WHERE net > 0)",
                 "COUNT(upper(area)) OVER ()",
-                "SUM(net) + 1",
+                "SUM(net) + net",
                 "MEDIAN(net * 2)",
                 "SUM(CASE WHEN net + 1 > 0 THEN net END)",
             ],

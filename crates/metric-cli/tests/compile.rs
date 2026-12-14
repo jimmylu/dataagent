@@ -451,6 +451,30 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_aggregate_scalars() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/aggregate_scalars.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"share","type":"decimal(38,2)","nullable":true},
+            {"name":"safe_total","type":"decimal(22,2)","nullable":false},
+            {"name":"large","type":"decimal(22,3)","nullable":true}
+        ])
+    );
+    input.metric_view.definition = input.metric_view.definition.replace("), 0)", "), 0.001)");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(
+        result["error"]["path"],
+        "/metric_view/definition/measures/1/expr"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_decimal_ratios() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/decimal_ratios.json"))?;

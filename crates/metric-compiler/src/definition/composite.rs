@@ -1,23 +1,30 @@
 use datafusion::arrow::datatypes::DataType;
+use datafusion::common::ScalarValue;
 use datafusion::functions::core::nullif;
 use datafusion::logical_expr::{Expr, expr_fn::cast, lit};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
 
 use super::{error, quotient_type};
-use crate::sql::{BoundColumn, CheckedOp, ScalarType};
+use crate::sql::{BoundColumn, CheckedOp, ScalarType, Scope};
 use crate::{CompileError, ErrorCode};
 
 mod decimal_ratio;
 
-fn ratio(numerator: Expr, denominator: Expr, precision: u8, scale: i8) -> BoundColumn {
+fn ratio(left: BoundColumn, denominator: Expr, precision: u8, scale: i8) -> BoundColumn {
     let data_type = quotient_type(precision, scale);
-    let numerator = cast(numerator, DataType::Decimal256(76, scale + 1));
-    let nonzero = nullif().call(vec![denominator, lit(0_i64)]);
+    let numerator = cast(left.expr, DataType::Decimal256(76, scale + 1));
+    let known_nonzero =
+        matches!(&denominator, Expr::Literal(ScalarValue::Int64(Some(value)), _) if *value != 0);
+    let nonzero = if known_nonzero {
+        denominator
+    } else {
+        nullif().call(vec![denominator, lit(0_i64)])
+    };
     let denominator = cast(nonzero, DataType::Decimal256(19, 0));
     BoundColumn {
         expr: cast(numerator / denominator, data_type.data_type()),
         data_type,
-        nullable: true,
+        nullable: left.nullable || !known_nonzero,
     }
 }
 
@@ -25,24 +32,38 @@ pub(super) fn combine(
     left: BoundColumn,
     op: &BinaryOperator,
     right: BoundColumn,
-    path: &str,
+    scope: &Scope<'_>,
 ) -> Result<BoundColumn, CompileError> {
     use BinaryOperator::{Divide, Minus, Multiply, Plus};
     use ScalarType::{Decimal, Int64};
 
+    let path = scope.path;
+    let literal = matches!(left.expr, Expr::Literal(..)) || matches!(right.expr, Expr::Literal(..));
     let (expr, data_type) = match (left.data_type, op, right.data_type) {
         (Int64, Plus, Int64) => (CheckedOp::Add.call(left.expr, right.expr), Int64),
         (Int64, Minus, Int64) => (CheckedOp::Sub.call(left.expr, right.expr), Int64),
         (Int64, Multiply, Int64) => (CheckedOp::Mul.call(left.expr, right.expr), Int64),
-        (Int64, Divide, Int64) => return Ok(ratio(left.expr, right.expr, 19, 0)),
+        (Int64, Divide, Int64) => return Ok(ratio(left, right.expr, 19, 0)),
         (Decimal(precision, scale), Divide, Int64) => {
-            return Ok(ratio(left.expr, right.expr, precision, scale));
+            return Ok(ratio(left, right.expr, precision, scale));
         }
         (Int64, Divide, Decimal(_, scale)) => {
             return Ok(decimal_ratio::bind(left.expr, 0, right.expr, scale));
         }
         (Decimal(_, first), Divide, Decimal(_, second)) => {
             return Ok(decimal_ratio::bind(left.expr, first, right.expr, second));
+        }
+        (_, Plus | Minus | Multiply, _) if literal => {
+            let operation = match op {
+                Plus => CheckedOp::Add,
+                Minus => CheckedOp::Sub,
+                _ => CheckedOp::Mul,
+            };
+            operation.decimal(
+                (left.expr, left.data_type),
+                (right.expr, right.data_type),
+                scope,
+            )?
         }
         (Decimal(first, scale), Plus | Minus, Decimal(second, other)) if scale == other => {
             let result = Decimal((first.max(second) + 1).min(38), scale);

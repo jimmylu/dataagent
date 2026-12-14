@@ -19,6 +19,7 @@ use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_id
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, checked_sum, sql_source};
 
 mod composite;
+mod scalar;
 
 pub(crate) const MAX_COLUMNS: usize = 128;
 pub(crate) const SOURCE_PATH: &str = "/metric_view/definition/source";
@@ -256,24 +257,14 @@ impl AggregateSignature {
     }
 }
 
-fn bind_measure(
+fn bind_aggregate(
     expr: &AstExpr,
     scope: &Scope<'_>,
     schema: &DFSchema,
 ) -> Result<BoundColumn, CompileError> {
     let path = scope.path;
-    let function = match expr {
-        AstExpr::Nested(inner) => return bind_measure(inner, scope, schema),
-        AstExpr::BinaryOp { left, op, right } => {
-            return composite::combine(
-                bind_measure(left, scope, schema)?,
-                op,
-                bind_measure(right, scope, schema)?,
-                path,
-            );
-        }
-        AstExpr::Function(function) => function,
-        _ => return Err(unsupported(path, expr)),
+    let AstExpr::Function(function) = expr else {
+        return Err(unsupported(path, expr));
     };
     let FunctionArguments::List(list) = &function.args else {
         return Err(unsupported(path, expr));
@@ -419,7 +410,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
         &mut public,
         &scope,
         &schema,
-        bind_measure,
+        scalar::bind_measure,
     )?;
 
     Ok(BoundDefinition {

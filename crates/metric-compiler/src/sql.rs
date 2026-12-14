@@ -22,7 +22,7 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 use crate::{CompileError, ErrorCode, Stage};
 
 mod row;
-pub(crate) use row::{CheckedOp, bind_row, parse_field};
+pub(crate) use row::{CheckedOp, bind_row, parse_field, round_type, typed_null};
 
 /// 单个SQL字段的最大字节数。
 pub(crate) const MAX_SQL_BYTES: usize = 16 * 1024;
@@ -503,7 +503,7 @@ impl Scope<'_> {
         self.error(ErrorCode::InvalidMeasure, self.stage, message.to_owned())
     }
 
-    fn type_error(&self, message: String) -> CompileError {
+    pub(crate) fn type_error(&self, message: String) -> CompileError {
         self.error(ErrorCode::TypeError, self.type_stage, message)
     }
 
@@ -602,6 +602,24 @@ impl Literal<'_> {
     }
 }
 
+pub(crate) fn bind_numeric_literal(
+    text: Cow<'_, str>,
+    target: Option<ScalarType>,
+    scope: &Scope<'_>,
+) -> Result<(Expr, ScalarType), CompileError> {
+    let mut kind = target;
+    if target.is_none()
+        && let Some((whole, fraction)) = text.trim_start_matches('-').split_once('.')
+    {
+        let precision = (whole.trim_start_matches('0').len() + fraction.len()).max(1);
+        if precision > 38 {
+            return Err(scope.type_error("小数精度不能超过38位".into()));
+        }
+        kind = Some(ScalarType::Decimal(precision as u8, fraction.len() as i8));
+    }
+    Literal::Number(text).into_typed(scope, kind)
+}
+
 fn decimal_coefficient(text: &str, precision: u8, scale: i8) -> Option<i128> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
@@ -623,7 +641,7 @@ enum Operand<'a> {
     Literal(Literal<'a>),
 }
 
-fn numeric_literal(expr: &AstExpr) -> Option<Cow<'_, str>> {
+pub(crate) fn numeric_literal(expr: &AstExpr) -> Option<Cow<'_, str>> {
     match expr {
         AstExpr::Value(value) => match &value.value {
             Value::Number(text, _) => Some(Cow::Borrowed(text)),
@@ -675,7 +693,7 @@ pub(crate) fn source_reference(expr: &AstExpr) -> Option<(Option<&Ident>, &Ident
     }
 }
 
-fn comparison_operator(op: &BinaryOperator) -> Option<Operator> {
+pub(crate) fn comparison_operator(op: &BinaryOperator) -> Option<Operator> {
     match op {
         BinaryOperator::Eq => Some(Operator::Eq),
         BinaryOperator::NotEq => Some(Operator::NotEq),

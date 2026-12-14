@@ -279,13 +279,13 @@ fn enforces_composite_scope_and_limits() -> TestResult {
             ErrorCode::UnsupportedSyntax,
             &[
                 "SUM(amount) + amount",
-                "SUM(amount) + 1",
+                "SUM(amount) + MEASURE(priced)",
                 "SUM(amount) / total",
                 "SUM(amount) + SUM(MAX(amount))",
                 "SUM(amount) + MEASURE(total)",
                 "SUM(amount) % COUNT(*)",
                 "COUNT(*) + COUNT(*) OVER ()",
-                "COALESCE(SUM(amount), COUNT(*))",
+                "COALESCE(SUM(amount))",
             ][..],
         ),
         (

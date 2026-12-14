@@ -293,7 +293,7 @@ fn rejects_invalid_average_calls() -> TestResult {
                 "AVG(net) OVER ()",
                 "AVG(SUM(net))",
                 "SUM(AVG(net))",
-                "AVG(net) + 1",
+                "AVG(net) + net",
                 "AVG(value => net)",
                 "pg_catalog.avg(net)",
                 "\"AVG\"(net)",
