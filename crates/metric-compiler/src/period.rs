@@ -5,7 +5,7 @@ use datafusion::logical_expr::{Expr, LogicalPlanBuilder, Operator, expr_fn::cast
 use datafusion::prelude::DataFrame;
 
 use crate::definition::{self, BoundDefinition};
-use crate::query::{BoundQuery, Output};
+use crate::query::{BoundQuery, MeasureMode, Output};
 use crate::sql::grain::{DateTrunc, TimeGrain};
 use crate::{Aggregates, CompileError, ErrorCode, ScalarType, Stage, exact_column, sql_source};
 
@@ -31,7 +31,7 @@ pub(crate) fn compared_measure(query: &BoundQuery) -> Option<usize> {
     query.outputs.iter().find_map(|output| match output {
         Output::Measure {
             measure,
-            comparison: Some(_),
+            mode: MeasureMode::Compare(_),
             ..
         } => Some(*measure),
         _ => None,
@@ -47,7 +47,7 @@ fn invalid() -> CompileError {
     )
 }
 
-fn grain(expr: &Expr) -> Result<TimeGrain, CompileError> {
+pub(crate) fn grain(expr: &Expr) -> Result<TimeGrain, CompileError> {
     match expr {
         Expr::Column(_) | Expr::Cast(_) => Ok(TimeGrain::Day),
         Expr::ScalarFunction(function)
@@ -62,7 +62,11 @@ fn grain(expr: &Expr) -> Result<TimeGrain, CompileError> {
     }
 }
 
-fn bounds(filter: &Expr, key: &Expr, unit: TimeGrain) -> Result<(i32, i32), CompileError> {
+pub(crate) fn bounds(
+    filter: &Expr,
+    key: &Expr,
+    unit: TimeGrain,
+) -> Result<(i32, i32), CompileError> {
     let endpoint = |expr: &Expr, operator| {
         if let Expr::BinaryExpr(binary) = expr
             && binary.op == operator
@@ -157,7 +161,10 @@ pub(crate) fn build(
     let filter = query.filter.as_ref().ok_or_else(invalid)?;
     let (first, last) = bounds(filter, key, unit)?;
     let needs_current = query.outputs.iter().any(|output| match output {
-        Output::Measure { comparison, .. } => comparison.is_none_or(Comparison::growth),
+        Output::Measure { mode, .. } => match mode {
+            MeasureMode::Compare(kind) => kind.growth(),
+            _ => true,
+        },
         Output::Dimension { .. } => false,
     });
     let grouped = |predicate: Expr, name: &str, include_sum: bool| {
@@ -175,7 +182,7 @@ pub(crate) fn build(
         (false, unit, "previous_value"),
         (true, TimeGrain::Year, "annual_value"),
     ] {
-        if !query.outputs.iter().any(|output| matches!(output, Output::Measure { comparison: Some(kind), .. } if kind.annual() == annual)) {
+        if !query.outputs.iter().any(|output| matches!(output, Output::Measure { mode: MeasureMode::Compare(kind), .. } if kind.annual() == annual)) {
             continue;
         }
         let date = |day| lit(ScalarValue::Date32(Some(day)));
@@ -200,13 +207,10 @@ pub(crate) fn build(
     let amount = |name| cast(exact_column(name), value.data_type.data_type());
     let outputs = query.outputs.iter().map(|output| match output {
         Output::Dimension { name, .. } => exact_column("current_value_date").alias(name),
-        Output::Measure {
-            name, comparison, ..
-        } => {
+        Output::Measure { name, mode, .. } => {
             let current = amount("current_value");
-            let result = match comparison {
-                None => current,
-                Some(kind) => {
+            let result = match mode {
+                MeasureMode::Compare(kind) => {
                     let baseline = amount(if kind.annual() {
                         "annual_value"
                     } else {
@@ -218,6 +222,7 @@ pub(crate) fn build(
                         baseline
                     }
                 }
+                _ => current,
             };
             result.alias(name)
         }

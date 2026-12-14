@@ -9,6 +9,7 @@ mod query;
 mod source;
 mod sql;
 mod sql_source;
+mod to_date;
 
 pub use source::SchemaOnlySource;
 
@@ -327,7 +328,9 @@ fn build(
             .map_err(CompileError::planner)?;
     }
     let mut aggregates = Aggregates::default();
-    if let Some(measure) = period::compared_measure(&query) {
+    if let Some(start) = to_date::requested(&query) {
+        frame = to_date::build(frame, &definition, &query, start, &mut aggregates)?;
+    } else if let Some(measure) = period::compared_measure(&query) {
         frame = period::build(
             frame,
             &definition,
@@ -433,10 +436,10 @@ fn output_columns(
                 query::Output::Measure {
                     measure,
                     name,
-                    comparison,
+                    mode,
                 } => {
                     let bound = &definition.measures[*measure].value;
-                    if comparison.is_some_and(period::Comparison::growth) {
+                    if matches!(mode, query::MeasureMode::Compare(kind) if kind.growth()) {
                         (name, ScalarType::Decimal(38, 6), true)
                     } else {
                         (name, bound.data_type, bound.nullable)

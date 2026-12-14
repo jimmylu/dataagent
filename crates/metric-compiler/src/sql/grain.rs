@@ -46,7 +46,7 @@ impl TimeGrain {
         }
     }
 
-    pub(super) fn call(self, input: Expr, data_type: DataType) -> Expr {
+    pub(crate) fn call(self, input: Expr, data_type: DataType) -> Expr {
         ScalarUDF::from(DateTrunc {
             grain: self,
             name: format!("date_trunc_{}", self.unit()),
@@ -55,7 +55,7 @@ impl TimeGrain {
         .call(vec![input])
     }
 
-    fn start(self, dates: &Date32Array) -> Result<Date32Array> {
+    pub(crate) fn start(self, dates: &Date32Array) -> Result<Date32Array> {
         let part = match self {
             Self::Day => return Ok(dates.clone()),
             Self::Week => DatePart::DayOfWeekMonday1,

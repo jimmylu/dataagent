@@ -106,15 +106,53 @@ async fn compile_sql_source(
         serde_json::to_vec(&request.catalog)?,
     )?;
     fs::write(directory.0.join("query.sql"), &request.query)?;
+    let mut split = SPLIT;
+    split[1] = &request.metric_view.name;
     for (args, stdin) in [
         (vec!["--request", "request.json"], ""),
-        ([&SPLIT[..], &["query.sql"]].concat(), ""),
-        ([&SPLIT[..], &["-"]].concat(), request.query.as_str()),
+        ([&split[..], &["query.sql"]].concat(), ""),
+        ([&split[..], &["-"]].concat(), request.query.as_str()),
     ] {
         let output = run_in(&directory.0, &args, stdin)?;
         assert_eq!(api, cli_json(output, status)?, "{args:?}");
     }
     Ok(api)
+}
+
+#[tokio::test]
+async fn to_date_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/activity_events.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(result["output_schema"][5]["type"], "decimal(23,4)");
+    let original = request.query.clone();
+    for (from, to, code) in [
+        ("MTD(gmv)", "MTD(1)", "INVALID_MEASURE"),
+        ("MTD(gmv)", "YEAR_AGO(gmv)", "INVALID_QUERY"),
+        ("2024-03-04", "2024-01-01", "INVALID_QUERY"),
+        (
+            "GROUP BY business_day",
+            "GROUP BY business_day HAVING MEASURE(gmv) > 0",
+            "INVALID_QUERY",
+        ),
+        ("MTD(gmv) AS month_gmv", "MTD(gmv)", "INVALID_QUERY"),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    request.query = original;
+    request.metric_view.definition = request
+        .metric_view
+        .definition
+        .replace("SUM(amount)", "COUNT(*)");
+    let result = compile_sql_source(&app, &request, 422).await?;
+    assert_eq!(result["error"]["code"], "INVALID_QUERY");
+    Ok(())
 }
 
 #[tokio::test]

@@ -12,11 +12,19 @@ use datafusion::sql::sqlparser::ast::{
 
 use crate::definition::{BoundDefinition, ExpansionBudget};
 use crate::period::Comparison;
+use crate::sql::grain::TimeGrain;
 use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
 const MAX_LIMIT: usize = 10_000;
 const QUERY_PATH: &str = "/query";
+
+#[derive(Clone, Copy)]
+pub(crate) enum MeasureMode {
+    Plain,
+    Compare(Comparison),
+    ToDate(TimeGrain),
+}
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
 pub(crate) enum Output {
@@ -27,7 +35,7 @@ pub(crate) enum Output {
     Measure {
         measure: usize,
         name: String,
-        comparison: Option<Comparison>,
+        mode: MeasureMode,
     },
 }
 
@@ -72,14 +80,17 @@ fn is_measure(function: &Function) -> bool {
     single_ident(&function.name).is_some_and(|ident| fold(ident) == "measure")
 }
 
-fn comparison(function: &Function) -> Option<Comparison> {
-    match fold(single_ident(&function.name)?).as_str() {
-        "previous_period" => Some(Comparison::Previous),
-        "year_ago" => Some(Comparison::YearAgo),
-        "pop_growth" => Some(Comparison::PeriodGrowth),
-        "yoy_growth" => Some(Comparison::YearGrowth),
-        _ => None,
-    }
+fn measure_mode(function: &Function) -> Option<MeasureMode> {
+    Some(match fold(single_ident(&function.name)?).as_str() {
+        "measure" => MeasureMode::Plain,
+        "previous_period" => MeasureMode::Compare(Comparison::Previous),
+        "year_ago" => MeasureMode::Compare(Comparison::YearAgo),
+        "pop_growth" => MeasureMode::Compare(Comparison::PeriodGrowth),
+        "yoy_growth" => MeasureMode::Compare(Comparison::YearGrowth),
+        "mtd" => MeasureMode::ToDate(TimeGrain::Month),
+        "ytd" => MeasureMode::ToDate(TimeGrain::Year),
+        _ => return None,
+    })
 }
 
 /// MEASURE参数只能是度量名，或带一个关系限定名的度量名。
@@ -131,7 +142,7 @@ fn check_measures(
     let mut malformed = false;
     let _ = sql::for_each_expression(query, |expr| {
         if let AstExpr::Function(function) = expr
-            && (is_measure(function) || comparison(function).is_some())
+            && measure_mode(function).is_some()
         {
             total += 1;
             malformed |= !well_formed_measure(function);
@@ -142,7 +153,9 @@ fn check_measures(
         .projection
         .iter()
         .filter_map(projection_expr)
-        .filter(|expr| matches!(expr, AstExpr::Function(function) if is_measure(function) || comparison(function).is_some()))
+        .filter(
+            |expr| matches!(expr, AstExpr::Function(function) if measure_mode(function).is_some()),
+        )
         .count();
     // 仅被括号包裹的MEASURE形状合规，由通用白名单按不支持的SELECT项拒绝。
     let wrapped = select
@@ -203,7 +216,7 @@ fn check_shape(
     for item in &select.projection {
         let supported = projection_expr(item).is_some_and(|expr| {
             is_reference(expr)
-                || matches!(expr, AstExpr::Function(function) if is_measure(function) || comparison(function).is_some())
+                || matches!(expr, AstExpr::Function(function) if measure_mode(function).is_some())
         });
         if !supported {
             return Err(unsupported("SELECT项"));
@@ -369,7 +382,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                 Output::Measure {
                     measure,
                     name,
-                    comparison: comparison(function),
+                    mode: measure_mode(function).ok_or_else(|| internal("未知度量函数"))?,
                 }
             }
             _ => {

@@ -1,5 +1,7 @@
 # 031 Doris 业务端到端验收
 
+[033](../033-period-to-date/spec.md) 新增 `activity_events` 的月初及年初至今查询计划。
+
 状态为 `implemented`。见[验收记录](evidence.md)和[实测响应](results.jsonl)。
 
 [032](../032-period-comparison/spec.md) 扩展了 `model` 的可选值，新增 `period_sales` 的四个同比与环比计划。

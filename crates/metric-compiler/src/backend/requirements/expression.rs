@@ -1,7 +1,7 @@
 use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::common::ScalarValue;
 use datafusion::common::tree_node::{TreeNode, TreeNodeRecursion};
-use datafusion::logical_expr::{Expr, Operator};
+use datafusion::logical_expr::{Expr, Operator, WindowFrame};
 
 use super::{Detail, Input, Operation, Outputs, Phase, Reason, Walker};
 use crate::backend::Condition;
@@ -20,7 +20,9 @@ impl Operation {
             Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
             Self::Round => &[PreserveNulls, HalfAwayFromZero],
             Self::BusinessDate | Self::DateTrunc(_) | Self::PeriodShift(_) => &[PreserveNulls],
-            Self::Sum => &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError],
+            Self::Sum | Self::RunningSum(_) => {
+                &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError]
+            }
             Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
             Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
             Self::Count => &[IgnoreNulls, EmptyZero],
@@ -90,6 +92,38 @@ pub(in crate::backend) fn classify<'expr>(
         return children;
     }
     detail.operation = match expr {
+        Expr::WindowFunction(window) if phase == Phase::PostAggregate => {
+            let params = &window.params;
+            if window.fun.name() != "sum"
+                || params.distinct
+                || params.filter.is_some()
+                || params.null_treatment.is_some()
+                || params.window_frame != WindowFrame::new(Some(true))
+            {
+                return children;
+            }
+            let ([value], [Expr::ScalarFunction(partition)], [order]) = (
+                params.args.as_slice(),
+                params.partition_by.as_slice(),
+                params.order_by.as_slice(),
+            ) else {
+                return children;
+            };
+            let Some(trunc) = partition.func.inner().downcast_ref::<DateTrunc>() else {
+                return children;
+            };
+            if !matches!(trunc.grain, TimeGrain::Month | TimeGrain::Year)
+                || !order.asc
+                || order.nulls_first
+                || partition.args.as_slice() != std::slice::from_ref(&order.expr)
+                || order.expr.try_as_col().is_none()
+                || value.try_as_col().is_none()
+            {
+                return children;
+            }
+            children = vec![value, &order.expr];
+            Operation::RunningSum(trunc.grain)
+        }
         Expr::AggregateFunction(function) => {
             let params = &function.params;
             if params.filter.is_some()

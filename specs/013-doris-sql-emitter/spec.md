@@ -1,5 +1,7 @@
 # 013 生成 Doris SQL
 
+[033](../033-period-to-date/spec.md) 按月或年分区累计日聚合结果，展示过滤位于窗口外层。
+
 [032](../032-period-comparison/spec.md) 对同一逻辑表的分期聚合使用相同物理绑定，按日、月或年偏移日期键执行左连接。每期独立绑定参数。
 
 状态为 `implemented`。见[计划](plan.md)、[决策](decision.md)和[验收记录](evidence.md)。

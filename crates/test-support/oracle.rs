@@ -16,6 +16,8 @@ pub mod business;
 pub mod calendar;
 #[path = "oracle/period.rs"]
 pub mod period;
+#[path = "oracle/to_date.rs"]
+pub mod to_date;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
 pub type Rows = Vec<Vec<Option<String>>>;

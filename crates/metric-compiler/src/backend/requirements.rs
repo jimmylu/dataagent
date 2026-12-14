@@ -236,7 +236,10 @@ impl Walker<'_> {
             }
             LogicalPlan::Filter(filter) => {
                 let predicate = filter_predicate(&filter.predicate);
-                let phase = if matches!(filter.input.as_ref(), LogicalPlan::Aggregate(_)) {
+                let phase = if matches!(
+                    filter.input.as_ref(),
+                    LogicalPlan::Aggregate(_) | LogicalPlan::Window(_)
+                ) {
                     Phase::PostAggregate
                 } else {
                     Phase::Row
@@ -259,7 +262,7 @@ impl Walker<'_> {
                     LogicalPlan::Filter(filter) => filter.input.as_ref(),
                     plan => plan,
                 };
-                let phase = if matches!(input, LogicalPlan::Aggregate(_))
+                let phase = if matches!(input, LogicalPlan::Aggregate(_) | LogicalPlan::Window(_))
                     || matches!(input, LogicalPlan::Join(join) if matches!(join.right.as_ref(), LogicalPlan::Aggregate(_)))
                 {
                     Phase::PostAggregate
@@ -271,6 +274,22 @@ impl Walker<'_> {
                     project.expr.iter().collect(),
                     outputs,
                     phase,
+                    0,
+                )
+            }
+            LogicalPlan::Window(window) => {
+                let columns = window
+                    .input
+                    .schema()
+                    .columns()
+                    .into_iter()
+                    .map(Expr::Column)
+                    .collect::<Vec<_>>();
+                self.project(
+                    &window.input,
+                    columns.iter().chain(&window.window_expr).collect(),
+                    outputs,
+                    Phase::PostAggregate,
                     0,
                 )
             }

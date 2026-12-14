@@ -1,5 +1,7 @@
 # 012 后端能力判断
 
+[033](../033-period-to-date/spec.md) 增加 `RunningSum(TimeGrain)`，追踪聚合后的累计窗口、日期键和输入血缘。
+
 [032](../032-period-comparison/spec.md) 增加聚合后 `PeriodShift`，保留每期扫描和日历对齐键的血缘。
 
 [024](../024-temporal-types/spec.md) 的 `Operation::BusinessDate` 保留输入时间点、带目标时区的 `intermediate`、日期输出及 `PreserveNulls` 条件。

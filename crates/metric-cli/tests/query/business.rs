@@ -174,8 +174,24 @@ async fn period_queries() -> TestResult {
     let mut lab = Lab::new()?;
     lab.load("period_sales", oracle::period::sales()?)?;
     let request = std::str::from_utf8(oracle::period::REQUEST)?;
+    reject_range(&mut lab, request, "2024-02-28", "2024-02-27")?;
+    compare_entries(&lab, cases)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
+async fn to_date_queries() -> TestResult {
+    let cases = oracle::to_date::cases().await?;
+    let mut lab = Lab::new()?;
+    lab.load("activity_events", oracle::to_date::events()?)?;
+    let request = std::str::from_utf8(oracle::to_date::REQUEST)?;
+    reject_range(&mut lab, request, "2024-02-01", "2024-01-31")?;
+    compare_entries(&lab, cases)
+}
+
+fn reject_range(lab: &mut Lab, request: &str, from: &str, to: &str) -> TestResult {
     let config = source(lab.port, request)?;
-    let changed = request.replace("2024-02-28", "2024-02-27");
+    let changed = request.replace(from, to);
     failure(
         run(query(&config, &lab.password).args(STDIN), &changed)?,
         2,
@@ -186,7 +202,7 @@ async fn period_queries() -> TestResult {
     let error = response(server.post(Uuid::new_v4(), &changed)?, 422)?;
     assert_eq!(error["error"]["code"], "UNVERIFIED_COMBINATION");
     assert!(lab.sessions()?.is_empty());
-    compare_entries(&lab, cases)
+    Ok(())
 }
 
 fn compare_entries(lab: &Lab, cases: Vec<oracle::Case>) -> TestResult {

@@ -3,6 +3,86 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_to_date() -> Result<()> {
+    assert_eq!(parity::oracle::to_date::cases().await?.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn to_date_single_window() -> Result<()> {
+    use datafusion::arrow::compute::kernels::cast_utils::Parser;
+    use datafusion::arrow::datatypes::Date32Type;
+    use datafusion::common::ScalarValue;
+    use datafusion::datasource::MemTable;
+    use metric_compiler::backend::{Operation, TimeGrain};
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, rows, to_date};
+    use std::sync::Arc;
+
+    let batch = to_date::events()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(to_date::REQUEST)?;
+    for (function, unit, first, amount) in [
+        ("MTD", TimeGrain::Month, "2024-03-01", "10.00"),
+        ("YTD", TimeGrain::Year, "2024-01-01", "60.00"),
+    ] {
+        request.query = format!(
+            "SELECT business_day, {function}(gmv) AS total, {function}(gmv) AS duplicate_total \
+             FROM activity_metrics WHERE business_day = DATE '2024-03-03' \
+             GROUP BY business_day ORDER BY total DESC LIMIT 1"
+        );
+        let expected = rows(&format!("2024-03-03 {amount} {amount}"));
+        let case = check_case("to_date_one", &request, table.clone(), expected).await?;
+        let candidate = case.candidate;
+        assert_eq!(candidate.sql.matches(" OVER (").count(), 1);
+        let window = candidate
+            .report
+            .details
+            .iter()
+            .find(|detail| detail.operation == Operation::RunningSum(unit))
+            .ok_or("missing window")?;
+        assert_eq!(window.outputs, ["total", "duplicate_total"]);
+        assert_eq!(window.sources, [(0, 0), (0, 2)]);
+        let dates = candidate
+            .params
+            .iter()
+            .filter(|value| matches!(value, ScalarValue::Date32(_)));
+        let expected = [first, "2024-03-03", "2024-03-03", "2024-03-03"]
+            .map(|day| ScalarValue::Date32(Date32Type::parse(day)));
+        assert!(dates.eq(&expected));
+    }
+    Ok(())
+}
+
+#[test]
+fn to_date_candidates() -> Result<()> {
+    use metric_compiler::backend::{BackendTarget, Conclusion, Engine, Policy, Reason};
+    use metric_compiler::contract::CompileRequest;
+
+    let request = CompileRequest::from_json(parity::oracle::to_date::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(parity::oracle::BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "activity_events", "lab.actual")?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 1);
+    assert_eq!(candidate.sql.matches("SUM(").count(), 9);
+    assert_eq!(candidate.sql.matches("ROWS BETWEEN").count(), 6);
+    assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+    assert!(!candidate.sql.contains("2024-"));
+    for index in 0..5 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_period_comparison() -> Result<()> {
     let cases = parity::period::comparisons().await?;
     assert_eq!(cases.len(), 4);
@@ -258,6 +338,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::time_grain().await?);
     cases.extend(parity::temporal_filter().await?);
     cases.extend(parity::period::comparisons().await?);
+    cases.extend(parity::oracle::to_date::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

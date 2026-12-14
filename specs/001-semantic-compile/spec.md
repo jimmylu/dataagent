@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+[033](../033-period-to-date/spec.md) 增加按业务日累计的 `MTD`、`YTD` 度量引用，展示过滤在累计后生效。
+
 [032](../032-period-comparison/spec.md) 增加受限的自然日、月度量比较函数。请求和响应结构不变，比较查询的 WHERE 决定本期展示范围。
 
 [002 SQL 来源](../002-sql-source/spec.md) 取代了 001 原先只接受表名、拒绝所有 SQL 来源的约定。`source` 现可使用受限的单表 SELECT 或一次 INNER / LEFT 等值 JOIN。H111 的普通 SELECT 和块标量 SELECT 已改为等价性验收。H106 对消费查询 JOIN 的拒绝、表名来源的行为和[原始验收记录](evidence.md)保留。

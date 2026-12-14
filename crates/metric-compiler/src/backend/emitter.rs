@@ -366,6 +366,47 @@ fn period_join(
     }
 }
 
+fn aggregate_input(
+    query: &CompiledQuery,
+    tables: &[String],
+    plan: &LogicalPlan,
+) -> Result<Grouped, Reason> {
+    match plan {
+        LogicalPlan::Aggregate(aggregate) => {
+            let mut result = grouped(query, tables, aggregate)?;
+            result.from = format!("({}) AS agg", result.from);
+            Ok(result)
+        }
+        LogicalPlan::Join(_) => period_join(query, tables, plan, &mut 0),
+        LogicalPlan::Window(window) => {
+            let mut result = aggregate_input(query, tables, &window.input)?;
+            let scope = Scope {
+                schema: window.input.schema(),
+                columns: &result.columns,
+                phase: Phase::PostAggregate,
+            };
+            let mut fields = result.columns.clone();
+            let mut params = Vec::new();
+            let mut columns = result.columns.clone();
+            for expr in &window.window_expr {
+                let name = format!("w{}", columns.len());
+                fields.push(format!("{} AS {name}", scope.render(expr, &mut params)?));
+                columns.push(name);
+            }
+            params.extend(result.params);
+            result.params = params;
+            result.columns = columns;
+            result.from = format!(
+                "(SELECT {} FROM {}) AS totals",
+                fields.join(", "),
+                result.from
+            );
+            Ok(result)
+        }
+        _ => Err(Reason::UnknownOperator),
+    }
+}
+
 fn render(
     query: &CompiledQuery,
     tables: &[String],
@@ -404,15 +445,7 @@ fn render(
         columns,
         params,
         counts,
-    } = match input {
-        LogicalPlan::Aggregate(aggregate) => {
-            let mut result = grouped(query, tables, aggregate)?;
-            result.from = format!("({}) AS agg", result.from);
-            result
-        }
-        LogicalPlan::Join(_) => period_join(query, tables, input, &mut 0)?,
-        _ => return Err(Reason::UnknownOperator),
-    };
+    } = aggregate_input(query, tables, input)?;
     let post = Scope {
         schema: project.input.schema(),
         columns: &columns,

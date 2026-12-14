@@ -13,6 +13,7 @@ pub enum Model {
     CalendarEvents,
     TemporalEvents,
     PeriodSales,
+    ActivityEvents,
 }
 
 fn template(bytes: &[u8]) -> Result<CompileRequest, Error> {
@@ -32,6 +33,7 @@ impl Model {
             Self::CalendarEvents => include_bytes!("models/temporal_filter.json"),
             Self::TemporalEvents => include_bytes!("models/temporal_types.json"),
             Self::PeriodSales => include_bytes!("models/period_sales.json"),
+            Self::ActivityEvents => include_bytes!("models/activity_events.json"),
         })?;
         let plans = match self {
             Self::Items => {
@@ -47,6 +49,7 @@ impl Model {
             Self::CalendarEvents => calendar(&mut request)?,
             Self::TemporalEvents => daylight_saving(&mut request)?,
             Self::PeriodSales => comparisons(&mut request)?,
+            Self::ActivityEvents => to_date(&mut request)?,
         };
         let [table]: [Table; 1] = request
             .catalog
@@ -55,6 +58,23 @@ impl Model {
             .map_err(|_| Error::Configuration)?;
         Ok((table, plans))
     }
+}
+
+fn to_date(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {
+    let original = request.query.clone();
+    let mut plans = vec![plan(request)?];
+    for predicate in [
+        "business_day >= DATE '2023-12-31' AND business_day < DATE '2024-01-02'",
+        "business_day = DATE '2024-02-29'",
+        "business_day = DATE '2024-01-15'",
+    ] {
+        request.query = original.replace(
+            "business_day >= DATE '2024-02-01' AND business_day < DATE '2024-03-04'",
+            predicate,
+        );
+        plans.push(plan(request)?);
+    }
+    Ok(plans)
 }
 
 fn comparisons(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {

@@ -111,6 +111,10 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (Operation::RunningSum(unit), [value, day]) => format!(
+                "SUM({value}) OVER (PARTITION BY DATE_TRUNC({day}, '{}') ORDER BY {day} ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
+                unit.unit()
+            ),
             (Operation::PeriodShift(unit), [arg]) => {
                 format!(
                     "CAST(DATE_SUB({arg}, INTERVAL 1 {}) AS DATE)",
