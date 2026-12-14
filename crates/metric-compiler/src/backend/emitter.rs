@@ -156,9 +156,8 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
                 return Err(Reason::UnknownOperator);
             };
             let mut left = source(&join.left, tables, 0)?;
-            let right = source(&join.right, tables, 1)?;
-            if !left.predicates.is_empty() || !right.predicates.is_empty() || join.filter.is_some()
-            {
+            let mut right = source(&join.right, tables, 1)?;
+            if join.filter.is_some() {
                 return Err(Reason::UnknownOperator);
             }
             let first = column(join.left.schema(), &left.columns, left_key)?;
@@ -167,6 +166,11 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
                 "{} {kind} JOIN {} ON {first} = {second}",
                 left.from, right.from
             );
+            for predicate in right.predicates {
+                left.from.push_str(&format!(" AND ({predicate})"));
+            }
+            right.params.append(&mut left.params);
+            left.params = right.params;
             left.columns.extend(right.columns);
             Ok(left)
         }
@@ -186,7 +190,10 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
                 columns: &input.columns,
                 phase: Phase::Row,
             };
-            let predicate = scope.render(&filter.predicate, &mut input.params)?;
+            let predicate = scope.render(
+                requirements::filter_predicate(&filter.predicate),
+                &mut input.params,
+            )?;
             input.predicates.push(predicate);
             Ok(input)
         }

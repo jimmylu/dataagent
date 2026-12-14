@@ -11,34 +11,84 @@ use datafusion::sql::sqlparser::ast::{
 };
 
 use crate::contract::Catalog;
-use crate::definition::{BoundTable, MAX_COLUMNS, SOURCE_PATH, bind_table, check_name};
+use crate::definition::{BoundSource, MAX_COLUMNS, SOURCE_PATH, bind_table, check_name};
 use crate::sql::{self, BoundColumn, Relation, Scope, fold};
 use crate::{CompileError, ErrorCode, Stage};
 
+const MAX_DERIVED_DEPTH: usize = 8;
+
+pub(crate) enum SourcePlan {
+    Table(usize),
+    Select(Box<BoundSelect>),
+}
+
+struct BoundInput {
+    source: BoundSource,
+    qualifier: String,
+}
+
 pub(crate) struct BoundSelect {
-    pub join: Option<BoundJoin>,
+    input: BoundInput,
+    join: Option<BoundJoin>,
     filter: Option<Expr>,
     projection: Vec<Expr>,
-    pub columns: BTreeMap<String, BoundColumn>,
-    pub schema: SchemaRef,
 }
 
-pub(crate) struct BoundJoin {
-    pub right: BoundTable,
-    pub kind: JoinType,
-    pub left_key: String,
-    pub right_key: String,
+struct BoundJoin {
+    right: BoundInput,
+    kind: JoinType,
+    left_key: String,
+    right_key: String,
 }
 
-impl BoundSelect {
-    pub fn apply(&self, mut frame: DataFrame) -> Result<DataFrame, CompileError> {
-        if let Some(filter) = &self.filter {
+impl BoundInput {
+    fn frame(
+        &self,
+        read: &mut impl FnMut(usize, &SchemaRef) -> Result<DataFrame, CompileError>,
+    ) -> Result<DataFrame, CompileError> {
+        self.source
+            .frame(read)?
+            .alias(&self.qualifier)
+            .map_err(CompileError::planner)
+    }
+}
+
+impl BoundSource {
+    fn guard_outer_join_filters(&mut self) {
+        let mut plan = &mut self.plan;
+        while let SourcePlan::Select(select) = plan {
+            select.filter = select.filter.take().map(Expr::is_true);
+            plan = &mut select.input.source.plan;
+        }
+    }
+
+    pub(crate) fn frame(
+        &self,
+        read: &mut impl FnMut(usize, &SchemaRef) -> Result<DataFrame, CompileError>,
+    ) -> Result<DataFrame, CompileError> {
+        let select = match &self.plan {
+            SourcePlan::Table(index) => return read(*index, &self.schema),
+            SourcePlan::Select(select) => select,
+        };
+        let mut frame = select.input.frame(read)?;
+        if let Some(join) = &select.join {
+            frame = frame
+                .join(
+                    join.right.frame(read)?,
+                    join.kind,
+                    &[&join.left_key],
+                    &[&join.right_key],
+                    None,
+                )
+                .map_err(CompileError::planner)?;
+        }
+        if let Some(filter) = &select.filter {
             frame = frame
                 .filter(filter.clone())
                 .map_err(CompileError::planner)?;
         }
         let frame = frame
-            .select(self.projection.clone())
+            .select(select.projection.clone())
             .map_err(CompileError::planner)?;
         if frame.schema().fields() != self.schema.fields() {
             return Err(CompileError::internal("SQL来源投影与绑定的列不一致"));
@@ -65,28 +115,71 @@ fn alias_name(alias: &Ident) -> Result<String, CompileError> {
     Ok(name)
 }
 
-struct TableRef<'a> {
-    parts: Vec<String>,
-    alias: Option<&'a Ident>,
+enum TableRef<'a> {
+    Table(Vec<String>, Option<&'a Ident>),
+    Derived(Box<SelectSpec<'a>>, &'a Ident),
 }
 
 impl<'a> TableRef<'a> {
-    fn parse(relation: &'a TableFactor) -> Result<Self, CompileError> {
-        let (name, alias) =
-            sql::plain_table(relation).ok_or_else(|| unsupported("SQL来源只支持catalog中的表"))?;
+    fn parse(
+        relation: &'a TableFactor,
+        depth: usize,
+        joined: &mut bool,
+    ) -> Result<Self, CompileError> {
+        if let TableFactor::Derived {
+            lateral: false,
+            subquery,
+            alias: Some(alias),
+            sample: None,
+        } = relation
+            && alias.columns.is_empty()
+            && alias.at.is_none()
+        {
+            if depth >= MAX_DERIVED_DEPTH {
+                return Err(CompileError::new(
+                    ErrorCode::ResourceLimit,
+                    Stage::Request,
+                    SOURCE_PATH,
+                    format!("来源子查询嵌套超过上限{MAX_DERIVED_DEPTH}"),
+                ));
+            }
+            let select = SelectSpec::parse(subquery, depth + 1, joined)?;
+            return Ok(Self::Derived(Box::new(select), &alias.name));
+        }
+        let (name, alias) = sql::plain_table(relation)
+            .ok_or_else(|| unsupported("SQL来源需要物理表或带别名的SELECT子查询"))?;
         let parts = sql::table_parts(name).ok_or_else(|| unsupported("表名只接受PG标识符"))?;
-        Ok(Self { parts, alias })
+        Ok(Self::Table(parts, alias))
     }
 
-    fn bind(self, catalog: &Catalog) -> Result<BoundTable, CompileError> {
-        let mut table = bind_table(&self.parts, catalog)?;
-        if let Some(alias) = self.alias {
-            table.qualifier = alias_name(alias)?;
+    fn bind(
+        self,
+        catalog: &Catalog,
+        tables: &mut BTreeSet<usize>,
+    ) -> Result<BoundInput, CompileError> {
+        let (mut source, qualifier) = match self {
+            Self::Table(parts, alias) => {
+                let source = bind_table(&parts, catalog)?;
+                if let SourcePlan::Table(index) = source.plan
+                    && !tables.insert(index)
+                {
+                    return Err(unsupported("SQL来源不支持自连接"));
+                }
+                let qualifier = match alias {
+                    Some(alias) => alias_name(alias)?,
+                    None => parts
+                        .last()
+                        .cloned()
+                        .ok_or_else(|| unsupported("表名不能为空"))?,
+                };
+                (source, qualifier)
+            }
+            Self::Derived(select, alias) => (select.bind(catalog, tables)?, alias_name(alias)?),
+        };
+        for (name, column) in &mut source.columns {
+            column.expr = Expr::Column(Column::new(Some(qualifier.as_str()), name));
         }
-        for (name, column) in &mut table.columns {
-            column.expr = Expr::Column(Column::new(Some(table.qualifier.as_str()), name));
-        }
-        Ok(table)
+        Ok(BoundInput { source, qualifier })
     }
 }
 
@@ -105,7 +198,11 @@ fn join_key(expr: &AstExpr) -> Result<(String, String), CompileError> {
 }
 
 impl<'a> JoinSpec<'a> {
-    fn parse(join: &'a Join) -> Result<Self, CompileError> {
+    fn parse(join: &'a Join, depth: usize, joined: &mut bool) -> Result<Self, CompileError> {
+        if *joined {
+            return Err(unsupported("SQL来源最多支持一次JOIN"));
+        }
+        *joined = true;
         if join.global {
             return Err(unsupported("不支持GLOBAL JOIN"));
         }
@@ -128,18 +225,20 @@ impl<'a> JoinSpec<'a> {
             return Err(unsupported("ON的两端必须来自不同的表"));
         }
         Ok(Self {
-            right: TableRef::parse(&join.relation)?,
+            right: TableRef::parse(&join.relation, depth, joined)?,
             kind,
             first,
             second,
         })
     }
 
-    fn bind(self, left: &BoundTable, catalog: &Catalog) -> Result<BoundJoin, CompileError> {
-        let mut right = self.right.bind(catalog)?;
-        if left.index == right.index {
-            return Err(unsupported("SQL来源不支持自连接"));
-        }
+    fn bind(
+        self,
+        left: &BoundInput,
+        catalog: &Catalog,
+        tables: &mut BTreeSet<usize>,
+    ) -> Result<BoundJoin, CompileError> {
+        let mut right = self.right.bind(catalog, tables)?;
         if left.qualifier == right.qualifier {
             return Err(CompileError::new(
                 ErrorCode::InvalidDefinition,
@@ -161,7 +260,7 @@ impl<'a> JoinSpec<'a> {
                     format!("关系{qualifier}不在当前作用域"),
                 ));
             };
-            let column = table.columns.get(name).ok_or_else(|| {
+            let column = table.source.columns.get(name).ok_or_else(|| {
                 CompileError::new(
                     ErrorCode::UnknownField,
                     Stage::Definition,
@@ -169,10 +268,10 @@ impl<'a> JoinSpec<'a> {
                     format!("字段{qualifier}.{name}不存在"),
                 )
             })?;
-            Ok((table.index, column.data_type))
+            Ok(column.data_type)
         };
-        let (first_table, first_type) = resolve(&self.first)?;
-        let (_, second_type) = resolve(&self.second)?;
+        let first_type = resolve(&self.first)?;
+        let second_type = resolve(&self.second)?;
         if first_type != second_type {
             return Err(CompileError::new(
                 ErrorCode::TypeError,
@@ -181,13 +280,14 @@ impl<'a> JoinSpec<'a> {
                 "连接键类型不一致",
             ));
         }
-        let (left_key, right_key) = if first_table == left.index {
+        let (left_key, right_key) = if self.first.0 == left.qualifier {
             (self.first.1, self.second.1)
         } else {
             (self.second.1, self.first.1)
         };
         if self.kind == JoinType::Left {
-            for column in right.columns.values_mut() {
+            right.source.guard_outer_join_filters();
+            for column in right.source.columns.values_mut() {
                 column.nullable = true;
             }
         }
@@ -221,117 +321,143 @@ fn projection(item: &SelectItem) -> Result<Projection<'_>, CompileError> {
     })
 }
 
-pub(crate) fn bind(
-    query: &Query,
-    catalog: &Catalog,
-) -> Result<(BoundTable, BoundSelect), CompileError> {
-    let SetExpr::Select(select) = query.body.as_ref() else {
-        return Err(unsupported("SQL来源只支持顶层SELECT"));
-    };
-    if let Some(clause) = sql::unsupported_clause(query, select) {
-        return Err(unsupported(clause));
-    }
-    if query.order_by.is_some()
-        || query.limit_clause.is_some()
-        || select.having.is_some()
-        || !matches!(&select.group_by, GroupByExpr::Expressions(items, modifiers)
-            if items.is_empty() && modifiers.is_empty())
-    {
-        return Err(unsupported("SQL来源不支持排序、分页或分组"));
-    }
-    let [from] = select.from.as_slice() else {
-        return Err(unsupported("SQL来源需要一个FROM关系"));
-    };
-    let table = TableRef::parse(&from.relation)?;
-    let join = match from.joins.as_slice() {
-        [] => None,
-        [join] => Some(JoinSpec::parse(join)?),
-        _ => return Err(unsupported("SQL来源最多支持一次JOIN")),
-    };
-    let items = select
-        .projection
-        .iter()
-        .map(projection)
-        .collect::<Result<Vec<_>, _>>()?;
-    if items.is_empty() {
-        return Err(unsupported("SQL来源至少需要一个投影列"));
-    }
-    if select
-        .selection
-        .as_ref()
-        .is_some_and(|expr| !sql::supported_source_predicate(expr))
-    {
-        return Err(unsupported("SQL来源的WHERE谓词超出支持范围"));
-    }
-    if items.len() > MAX_COLUMNS {
-        return Err(CompileError::new(
-            ErrorCode::ResourceLimit,
-            Stage::Request,
-            SOURCE_PATH,
-            format!("投影列数超过上限{MAX_COLUMNS}"),
-        ));
-    }
-    let input = table.bind(catalog)?;
-    let join = join.map(|spec| spec.bind(&input, catalog)).transpose()?;
-    let relations = std::iter::once(&input)
-        .chain(join.as_ref().map(|join| &join.right))
-        .map(|table| Relation {
-            columns: &table.columns,
-            qualifier: Some(&table.qualifier),
-        })
-        .collect::<Vec<_>>();
-    let scope = Scope {
-        relations: &relations,
-        measures: &BTreeSet::new(),
-        stage: Stage::Definition,
-        type_stage: Stage::Definition,
-        path: SOURCE_PATH,
-    };
-    let filter = select
-        .selection
-        .as_ref()
-        .map(|expr| sql::bind_predicate(expr, &scope))
-        .transpose()?;
-    let mut columns = BTreeMap::new();
-    let mut fields = Vec::new();
-    let mut projection = Vec::new();
-    for item in items {
-        let column = scope.column(item.expr)?;
-        let output = match item.alias {
-            Some(alias) => alias_name(alias)?,
-            None => fold(item.column),
+pub(crate) fn bind(query: &Query, catalog: &Catalog) -> Result<BoundSource, CompileError> {
+    let mut joined = false;
+    SelectSpec::parse(query, 0, &mut joined)?.bind(catalog, &mut BTreeSet::new())
+}
+
+struct SelectSpec<'a> {
+    table: TableRef<'a>,
+    join: Option<JoinSpec<'a>>,
+    items: Vec<Projection<'a>>,
+    selection: Option<&'a AstExpr>,
+}
+
+impl<'a> SelectSpec<'a> {
+    fn parse(query: &'a Query, depth: usize, joined: &mut bool) -> Result<Self, CompileError> {
+        let SetExpr::Select(select) = query.body.as_ref() else {
+            return Err(unsupported("SQL来源只支持顶层SELECT"));
         };
-        if columns.contains_key(&output) {
+        if let Some(clause) = sql::unsupported_clause(query, select) {
+            return Err(unsupported(clause));
+        }
+        if query.order_by.is_some()
+            || query.limit_clause.is_some()
+            || select.having.is_some()
+            || !matches!(&select.group_by, GroupByExpr::Expressions(items, modifiers)
+            if items.is_empty() && modifiers.is_empty())
+        {
+            return Err(unsupported("SQL来源不支持排序、分页或分组"));
+        }
+        let [from] = select.from.as_slice() else {
+            return Err(unsupported("SQL来源需要一个FROM关系"));
+        };
+        let table = TableRef::parse(&from.relation, depth, joined)?;
+        let join = match from.joins.as_slice() {
+            [] => None,
+            [join] => Some(JoinSpec::parse(join, depth, joined)?),
+            _ => return Err(unsupported("SQL来源最多支持一次JOIN")),
+        };
+        let items = select
+            .projection
+            .iter()
+            .map(projection)
+            .collect::<Result<Vec<_>, _>>()?;
+        if items.is_empty() {
+            return Err(unsupported("SQL来源至少需要一个投影列"));
+        }
+        if select
+            .selection
+            .as_ref()
+            .is_some_and(|expr| !sql::supported_source_predicate(expr))
+        {
+            return Err(unsupported("SQL来源的WHERE谓词超出支持范围"));
+        }
+        if items.len() > MAX_COLUMNS {
             return Err(CompileError::new(
-                ErrorCode::InvalidDefinition,
-                Stage::Definition,
+                ErrorCode::ResourceLimit,
+                Stage::Request,
                 SOURCE_PATH,
-                format!("投影列{output}重复"),
+                format!("投影列数超过上限{MAX_COLUMNS}"),
             ));
         }
-        fields.push(Field::new(
-            &output,
-            column.data_type.data_type(),
-            column.nullable,
-        ));
-        columns.insert(
-            output.clone(),
-            BoundColumn {
-                expr: sql::source_column(&output),
-                data_type: column.data_type,
-                nullable: column.nullable,
-            },
-        );
-        projection.push(column.expr.clone().alias(output));
-    }
-    Ok((
-        input,
-        BoundSelect {
+        Ok(Self {
+            table,
             join,
-            filter,
-            projection,
+            items,
+            selection: select.selection.as_ref(),
+        })
+    }
+
+    fn bind(
+        self,
+        catalog: &Catalog,
+        tables: &mut BTreeSet<usize>,
+    ) -> Result<BoundSource, CompileError> {
+        let input = self.table.bind(catalog, tables)?;
+        let join = self
+            .join
+            .map(|spec| spec.bind(&input, catalog, tables))
+            .transpose()?;
+        let relations = std::iter::once(&input)
+            .chain(join.as_ref().map(|join| &join.right))
+            .map(|table| Relation {
+                columns: &table.source.columns,
+                qualifier: Some(&table.qualifier),
+            })
+            .collect::<Vec<_>>();
+        let scope = Scope {
+            relations: &relations,
+            measures: &BTreeSet::new(),
+            stage: Stage::Definition,
+            type_stage: Stage::Definition,
+            path: SOURCE_PATH,
+        };
+        let filter = self
+            .selection
+            .map(|expr| sql::bind_predicate(expr, &scope))
+            .transpose()?;
+        let mut columns = BTreeMap::new();
+        let mut fields = Vec::new();
+        let mut projection = Vec::new();
+        for item in self.items {
+            let column = scope.column(item.expr)?;
+            let output = match item.alias {
+                Some(alias) => alias_name(alias)?,
+                None => fold(item.column),
+            };
+            if columns.contains_key(&output) {
+                return Err(CompileError::new(
+                    ErrorCode::InvalidDefinition,
+                    Stage::Definition,
+                    SOURCE_PATH,
+                    format!("投影列{output}重复"),
+                ));
+            }
+            fields.push(Field::new(
+                &output,
+                column.data_type.data_type(),
+                column.nullable,
+            ));
+            columns.insert(
+                output.clone(),
+                BoundColumn {
+                    expr: sql::source_column(&output),
+                    data_type: column.data_type,
+                    nullable: column.nullable,
+                },
+            );
+            projection.push(column.expr.clone().alias(output));
+        }
+        Ok(BoundSource {
+            plan: SourcePlan::Select(Box::new(BoundSelect {
+                input,
+                join,
+                filter,
+                projection,
+            })),
             columns,
             schema: Arc::new(Schema::new(fields)),
-        },
-    ))
+        })
+    }
 }

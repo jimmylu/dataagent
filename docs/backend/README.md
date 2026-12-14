@@ -36,10 +36,29 @@ curl -sS -H 'Content-Type: application/json' \
 |---|---|---|
 | [表名](specs/001-semantic-compile/spec.md) | [request.json](crates/metric-cli/tests/fixtures/request.json) | `semantic_compile_v1` |
 | [受限 SELECT](specs/002-sql-source/spec.md) | [sql_source.json](crates/metric-cli/tests/fixtures/sql_source.json) | `semantic_compile_sql_source_v1` |
+| [带来源子查询的 SELECT](specs/021-sql-source-derived-tables/spec.md) | [derived_tables.json](crates/metric-cli/tests/fixtures/derived_tables.json) | `semantic_compile_sql_source_v1` |
 
 SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和聚合参数只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
 
 双表示例把 `sales` 左连接到 `customers`，按地区统计收入和订单数。未匹配的订单保留，输出列 `region` 可为空。每个匹配行都会参与后续过滤和聚合，客户编号重复可能导致订单被重复计入。
+
+### 先过滤再关联
+
+`FROM` 和 `JOIN` 都可以引用带别名的子查询。每层只暴露投影后的列名。下面的 `ads` 只暴露 `area` 和 `shown`，外层不能引用 `ads.views`。右侧过滤发生在匹配之前，左侧没有匹配的行仍会保留。
+
+```sql
+SELECT sales.group_id AS category, sales.price AS net, ads.shown
+FROM (SELECT bucket AS group_id, price FROM items WHERE cost >= 0) AS sales
+LEFT JOIN (SELECT region AS area, views AS shown FROM ad_events
+           WHERE channel = 2 AND views >= 100) AS ads
+  ON ads.area = sales.group_id
+```
+
+最多嵌套 8 层子查询，每层最多投影 128 列。整条来源最多一次 JOIN，关联两张不同的物理表。暂不支持 LATERAL、相关引用、CTE、集合操作和子查询内聚合。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/derived_tables.json
+```
 
 ## 定义计算维度
 
@@ -331,7 +350,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[43 个用例](specs/020-business-metric-parity/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集与两套业务模型。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[46 个用例](specs/021-sql-source-derived-tables/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)与来源子查询。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

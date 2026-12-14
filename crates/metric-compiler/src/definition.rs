@@ -38,8 +38,7 @@ pub(crate) struct BoundField {
 
 pub(crate) struct BoundDefinition {
     pub name: String,
-    pub input: BoundTable,
-    pub select: Option<sql_source::BoundSelect>,
+    pub input: BoundSource,
     /// 源列上的定义过滤，聚合之前生效。
     pub filter: Option<Expr>,
     pub dimensions: Vec<BoundField>,
@@ -82,16 +81,14 @@ fn catalog_error(path: &str, message: impl Into<String>) -> CompileError {
     CompileError::new(ErrorCode::InvalidCatalog, Stage::Catalog, path, message)
 }
 
-/// source引用的catalog表：索引、可见列和schema。
-pub(crate) struct BoundTable {
-    pub index: usize,
-    pub qualifier: String,
+pub(crate) struct BoundSource {
+    pub plan: sql_source::SourcePlan,
     pub columns: BTreeMap<String, BoundColumn>,
     pub schema: SchemaRef,
 }
 
 /// 解析source表名，在catalog中按全名逐段匹配恰好一张表并校验其元数据。
-pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTable, CompileError> {
+pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundSource, CompileError> {
     let mut matches = catalog
         .tables
         .iter()
@@ -168,12 +165,8 @@ pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundTab
             column.nullable,
         ));
     }
-    Ok(BoundTable {
-        index,
-        qualifier: parts
-            .last()
-            .cloned()
-            .ok_or_else(|| catalog_error(&format!("{table_path}/name"), "表名不能为空"))?,
+    Ok(BoundSource {
+        plan: sql_source::SourcePlan::Table(index),
         columns,
         schema: Arc::new(Schema::new(fields)),
     })
@@ -344,17 +337,11 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     let name = &request.metric_view.name;
     check_name(name, VIEW_NAME_PATH)?;
     let view = metric_view::parse(&request.metric_view.definition)?;
-    let (input, select) = match sql::parse_source(&view.source, SOURCE_PATH)? {
-        sql::Source::Table(parts) => (bind_table(&parts, &request.catalog)?, None),
-        sql::Source::Query(query) => {
-            let (input, select) = sql_source::bind(&query, &request.catalog)?;
-            (input, Some(select))
-        }
+    let input = match sql::parse_source(&view.source, SOURCE_PATH)? {
+        sql::Source::Table(parts) => bind_table(&parts, &request.catalog)?,
+        sql::Source::Query(query) => sql_source::bind(&query, &request.catalog)?,
     };
-    let (columns, schema) = match &select {
-        Some(select) => (&select.columns, &select.schema),
-        None => (&input.columns, &input.schema),
-    };
+    let (columns, schema) = (&input.columns, &input.schema);
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。
     if request
         .catalog
@@ -419,7 +406,6 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     Ok(BoundDefinition {
         name: name.clone(),
         input,
-        select,
         filter,
         dimensions,
         measures,

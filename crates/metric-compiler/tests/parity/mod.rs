@@ -1,14 +1,16 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use datafusion::arrow::array::{Decimal128Array, Int64Array};
 use datafusion::arrow::datatypes::DataType;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::display::array_value_to_string;
+use datafusion::catalog::TableProvider;
 use datafusion::datasource::MemTable;
 use datafusion::prelude::SessionContext;
 use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy};
-use metric_compiler::compile_with_source;
 use metric_compiler::contract::{Column, CompileRequest};
+use metric_compiler::{CompiledQuery, compile_with_source, compile_with_sources};
 
 mod business;
 mod lab;
@@ -251,16 +253,61 @@ measures:
     Ok(cases)
 }
 
+pub async fn derived_tables() -> Result<Vec<Case>> {
+    let mut providers: BTreeMap<usize, Arc<dyn TableProvider>> = BTreeMap::new();
+    for (index, batch) in [business::ad_events()?, items()?].into_iter().enumerate() {
+        providers.insert(
+            index,
+            Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?),
+        );
+    }
+    let mut cases = Vec::new();
+    for (name, join, predicate, expected) in [
+        (
+            "nested_left",
+            "LEFT JOIN",
+            "",
+            "1 30 NULL\n2 5 1000\nNULL -5 NULL",
+        ),
+        ("nested_inner", "INNER JOIN", "", "2 5 1000"),
+        (
+            "nested_unmatched",
+            "LEFT JOIN",
+            " WHERE matched.shown IS NULL",
+            "1 30 NULL\nNULL -5 NULL",
+        ),
+    ] {
+        let mut request = CompileRequest::from_json(include_bytes!(
+            "../../../metric-cli/tests/fixtures/derived_tables.json"
+        ))?;
+        request.metric_view.definition = request
+            .metric_view
+            .definition
+            .replace("LEFT JOIN", join)
+            .replace(") AS matched", &format!(") AS matched{predicate}"));
+        let compiled = compile_with_sources(&request, &providers)?;
+        cases.push(check_compiled(name, compiled, rows(expected)).await?);
+    }
+    Ok(cases)
+}
+
 async fn check_case(
     name: &'static str,
     request: &CompileRequest,
     table: Arc<MemTable>,
     expected: Outcome,
 ) -> Result<Case> {
+    check_compiled(name, compile_with_source(request, table)?, expected).await
+}
+
+async fn check_compiled(
+    name: &'static str,
+    compiled: CompiledQuery,
+    expected: Outcome,
+) -> Result<Case> {
     let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
     target.build = Some(BUILD.into());
     target.time_zone = Some("+00:00".into());
-    let compiled = compile_with_source(request, table)?;
     let candidate = compiled.emit_doris(&target)?;
     let execution = SessionContext::new()
         .execute_logical_plan(compiled.logical_plan().clone())

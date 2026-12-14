@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use contract::{Column, CompileRequest, CompileResponse};
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::datatypes::{DataType, SchemaRef};
 use datafusion::catalog::TableProvider;
 use datafusion::common::Column as DfColumn;
 use datafusion::common::tree_node::{Transformed, TreeNode};
@@ -23,7 +23,6 @@ use datafusion::datasource::provider_as_source;
 use datafusion::functions_aggregate::expr_fn::sum;
 use datafusion::logical_expr::{Expr, LogicalPlan, LogicalPlanBuilder, expr_fn::cast};
 use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
-use definition::BoundTable;
 use sql::ScalarType;
 
 /// 错误码是稳定的机器合同；message不作为精确匹配依据。
@@ -186,8 +185,8 @@ impl CompiledQuery {
 
 /// 生产编译入口：只规划schema，不扫描数据。
 pub fn compile(request: &CompileRequest) -> Result<CompiledQuery, CompileError> {
-    build(request, |table| {
-        Some(Arc::new(SchemaOnlySource::new(Arc::clone(&table.schema))))
+    build(request, |_, schema| {
+        Some(Arc::new(SchemaOnlySource::new(Arc::clone(schema))))
     })
 }
 
@@ -199,14 +198,14 @@ pub fn compile_with_source(
     source: Arc<dyn TableProvider>,
 ) -> Result<CompiledQuery, CompileError> {
     let mut source = Some(source);
-    build(request, |_| source.take())
+    build(request, |_, _| source.take())
 }
 
 pub fn compile_with_sources(
     request: &CompileRequest,
     sources: &BTreeMap<usize, Arc<dyn TableProvider>>,
 ) -> Result<CompiledQuery, CompileError> {
-    build(request, |table| sources.get(&table.index).cloned())
+    build(request, |index, _| sources.get(&index).cloned())
 }
 
 /// 内部列名使用大写前缀，避免与只允许小写的源列名冲突。
@@ -265,64 +264,49 @@ impl Aggregates {
 fn source_frame(
     request: &CompileRequest,
     definition: &definition::BoundDefinition,
-    mut provider: impl FnMut(&BoundTable) -> Option<Arc<dyn TableProvider>>,
-) -> Result<DataFrame, CompileError> {
+    mut provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
+) -> Result<(DataFrame, Vec<usize>), CompileError> {
     let context = SessionContext::new_with_config(
         SessionConfig::new().set_str("datafusion.sql_parser.dialect", "PostgreSQL"),
     );
-    let mut read = |table: &BoundTable| -> Result<DataFrame, CompileError> {
-        let source = provider(table).ok_or_else(|| {
+    let mut tables = Vec::new();
+    let frame = definition.input.frame(&mut |index, schema| {
+        let source = provider(index, schema).ok_or_else(|| {
             CompileError::new(
                 ErrorCode::InvalidRequest,
                 Stage::Request,
-                format!("/catalog/tables/{}", table.index),
+                format!("/catalog/tables/{index}"),
                 "缺少源表提供器",
             )
         })?;
-        if source.schema() != table.schema {
+        if source.schema() != *schema {
             return Err(CompileError::new(
                 ErrorCode::InvalidRequest,
                 Stage::Request,
-                format!("/catalog/tables/{}/columns", table.index),
+                format!("/catalog/tables/{index}/columns"),
                 "源表提供器的schema与catalog声明不一致",
             ));
         }
-        if definition.select.is_none() {
+        tables.push(index);
+        if matches!(definition.input.plan, sql_source::SourcePlan::Table(_)) {
             return context.read_table(source).map_err(CompileError::planner);
         }
-        let name = &request.catalog.tables[table.index].name;
+        let name = &request.catalog.tables[index].name;
         let plan = LogicalPlanBuilder::scan(name.as_str(), provider_as_source(source), None)
             .and_then(|builder| builder.build())
             .map_err(CompileError::planner)?;
-        DataFrame::new(context.state(), plan)
-            .alias(&table.qualifier)
-            .map_err(CompileError::planner)
-    };
-    let mut frame = read(&definition.input)?;
-    if let Some(select) = &definition.select {
-        if let Some(join) = &select.join {
-            frame = frame
-                .join(
-                    read(&join.right)?,
-                    join.kind,
-                    &[&join.left_key],
-                    &[&join.right_key],
-                    None,
-                )
-                .map_err(CompileError::planner)?;
-        }
-        frame = select.apply(frame)?;
-    }
-    Ok(frame)
+        Ok(DataFrame::new(context.state(), plan))
+    })?;
+    Ok((frame, tables))
 }
 
 fn build(
     request: &CompileRequest,
-    provider: impl FnMut(&BoundTable) -> Option<Arc<dyn TableProvider>>,
+    provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
 ) -> Result<CompiledQuery, CompileError> {
     let definition = definition::bind(request)?;
-    let mut frame = source_frame(request, &definition, provider)?;
-    let capability_set = if definition.select.is_some() {
+    let (mut frame, tables) = source_frame(request, &definition, provider)?;
+    let capability_set = if matches!(definition.input.plan, sql_source::SourcePlan::Select(_)) {
         contract::SQL_SOURCE_CAPABILITY_SET
     } else {
         contract::CAPABILITY_SET
@@ -386,14 +370,6 @@ fn build(
     }
     let plan = frame.logical_plan().clone();
     let output_schema = output_columns(&plan, &definition, &query)?;
-    let mut tables = vec![definition.input.index];
-    if let Some(join) = definition
-        .select
-        .as_ref()
-        .and_then(|select| select.join.as_ref())
-    {
-        tables.push(join.right.index);
-    }
     Ok(CompiledQuery {
         table_names: tables
             .iter()

@@ -11,6 +11,13 @@ pub(super) use expression::classify;
 type Outputs = BTreeSet<usize>;
 type Sources = BTreeSet<SourceColumn>;
 
+pub(super) fn filter_predicate(predicate: &Expr) -> &Expr {
+    match predicate {
+        Expr::IsTrue(inner) => inner,
+        other => other,
+    }
+}
+
 pub(super) fn collect(query: &CompiledQuery) -> Vec<Detail> {
     let outputs: Vec<_> = (0..query.output_schema.len())
         .map(|index| Outputs::from([index]))
@@ -170,20 +177,21 @@ impl Walker<'_> {
                 left.columns.into_iter().chain(right.columns).collect()
             }
             LogicalPlan::Filter(filter) => {
+                let predicate = filter_predicate(&filter.predicate);
                 let phase = if matches!(filter.input.as_ref(), LogicalPlan::Aggregate(_)) {
                     Phase::PostAggregate
                 } else {
                     Phase::Row
                 };
-                demand(filter.input.schema(), &filter.predicate, &all, &mut outputs);
+                demand(filter.input.schema(), predicate, &all, &mut outputs);
                 let input = Input {
                     schema: filter.input.schema(),
                     columns: self.child(0, &filter.input, outputs),
                 };
-                self.expression(&filter.predicate, &input, &all, phase, &mut vec![0], None);
+                self.expression(predicate, &input, &all, phase, &mut vec![0], None);
                 let mut detail = Detail::new(phase, Operation::Filter);
-                input.resolve(&filter.predicate, &mut detail);
-                detail.result = input.value(&filter.predicate, &mut detail);
+                input.resolve(predicate, &mut detail);
+                detail.result = input.value(predicate, &mut detail);
                 detail.inputs.extend(detail.result.clone());
                 self.emit(detail, &all);
                 input.columns

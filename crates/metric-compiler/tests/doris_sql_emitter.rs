@@ -28,6 +28,7 @@ fn emits_without_execution() -> TestResult {
         "request",
         "grouped",
         "sql_source",
+        "derived_tables",
         "computed_dimension",
         "scalar_dimension",
         "arithmetic_dimension",
@@ -284,6 +285,51 @@ fn emits_measure_filtering() -> TestResult {
             .err()
             .ok_or("unexpected SQL")?;
         assert_eq!(error.reason, Reason::DataLoss);
+    }
+    Ok(())
+}
+
+#[test]
+fn emits_derived_tables() -> TestResult {
+    let mut input = request("derived_tables")?;
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace(") AS matched", ") AS matched WHERE matched.price > -10");
+    let compiled = compile(&input)?;
+    let candidate = compiled.emit_doris(&target())?;
+    let (joined, filtered) = candidate.sql.split_once(" WHERE ").ok_or("missing WHERE")?;
+    assert!(
+        joined.contains(
+            "`items` AS t0 LEFT JOIN `ad_events` AS t1 ON t0.`bucket` = t1.`region` AND "
+        )
+    );
+    assert!(joined.contains("t1.`channel`"));
+    assert!(filtered.contains("t0.`cost`"));
+    assert!(filtered.contains("t0.`price`"));
+    assert!(!filtered.contains("t1.`channel`"));
+    assert_eq!(
+        candidate.params,
+        [2, 100, 0, -10].map(|value| ScalarValue::Int64(Some(value)))
+    );
+    let join = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::LeftJoin)
+        .ok_or("join")?;
+    assert_eq!(join.sources, [(0, 0), (1, 0)]);
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 3), false);
+        compiled.emit_doris(&snapshot)?;
+        for key in [(0, 0), (1, 0), (0, 1), (1, 3)] {
+            snapshot.columns.insert(key, false);
+            let error = compiled.emit_doris(&snapshot).err().ok_or("lost column")?;
+            assert_eq!(error.reason, Reason::DataLoss);
+            snapshot.columns.remove(&key);
+        }
     }
     Ok(())
 }

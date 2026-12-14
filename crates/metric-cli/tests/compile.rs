@@ -451,6 +451,31 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_derived_tables() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/derived_tables.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["capability_set"], "semantic_compile_sql_source_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"category","type":"int64","nullable":true},
+            {"name":"total","type":"int64","nullable":true},
+            {"name":"impressions","type":"int64","nullable":true}
+        ])
+    );
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("matched.shown", "matched.views");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "UNKNOWN_FIELD");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(result["error"]["path"], "/metric_view/definition/source");
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_business_models() -> TestResult {
     let app = metric_api::app()?;
     for (model, count, amount) in [

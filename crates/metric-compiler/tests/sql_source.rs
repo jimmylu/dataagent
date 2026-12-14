@@ -34,6 +34,8 @@ mod decimal_ratios;
 mod decimal_semantics;
 #[path = "sql_source/derived_measures.rs"]
 mod derived_measures;
+#[path = "sql_source/derived_tables.rs"]
+mod derived_tables;
 #[path = "sql_source/dimension_only.rs"]
 mod dimension_only;
 #[path = "sql_source/measure_filtering.rs"]
@@ -284,7 +286,7 @@ fn rejects_invalid_and_unsupported_source_syntax() -> TestResult {
         "SELECT amount FROM sales s JOIN customers c ON s.customer_id = c.customer_id JOIN customers d ON d.customer_id = c.customer_id",
         "SELECT amount FROM sales s JOIN customers c ON s.customer_id = c.customer_id AND s.posted = TRUE",
         "SELECT amount FROM sales s JOIN customers c ON s.customer_id = 1",
-        "SELECT amount FROM sales s JOIN (SELECT customer_id FROM customers) c ON s.customer_id = c.customer_id",
+        "SELECT amount FROM sales s JOIN LATERAL (SELECT customer_id FROM customers) c ON s.customer_id = c.customer_id",
         "SELECT amount FROM sales s JOIN customers() c ON s.customer_id = c.customer_id",
         "SELECT amount FROM sales WHERE amount IN (SELECT amount FROM sales)",
         "SELECT amount, (SELECT amount FROM sales) AS unused FROM sales",
@@ -311,7 +313,7 @@ fn rejects_invalid_and_unsupported_source_syntax() -> TestResult {
         "SELECT amount FROM 'sales'",
         "SELECT amount FROM sales AS s(amount)",
         "SELECT amount FROM sales TABLESAMPLE SYSTEM (10)",
-        "SELECT amount FROM (SELECT amount FROM sales) s",
+        "SELECT amount FROM (SELECT amount FROM sales)",
     ] {
         source_error(source, ErrorCode::UnsupportedSyntax)?;
     }

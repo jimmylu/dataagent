@@ -8,6 +8,8 @@
 
 [019 HAVING](../019-measure-filtering/spec.md) 在聚合子查询外使用 WHERE，位于排序和 LIMIT 前。过滤参数按 SQL 中的位置追加到明细参数之后。
 
+[021 来源子查询](../021-sql-source-derived-tables/spec.md) 的右输入过滤保留在 JOIN 的 ON 内，左输入和关联后的过滤进入 WHERE。参数按最终 SQL 顺序绑定。
+
 ## 可观察验收
 
 - H1301 两类来源的 12 个请求稳定生成，输出顺序、类型、可空性和 012 报告一致，原计划和响应不变，生产扫描次数为零。

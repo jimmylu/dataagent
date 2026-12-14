@@ -3,6 +3,19 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_derived_tables() -> Result<()> {
+    let cases = parity::derived_tables().await?;
+    assert_eq!(cases.len(), 3);
+    for case in cases {
+        assert_eq!(
+            case.candidate.report.conclusion,
+            metric_compiler::backend::Conclusion::Unverified
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_business_metrics() -> Result<()> {
     let cases = business_cases().await?;
     assert_eq!(cases.len(), 12);
@@ -69,6 +82,7 @@ fn rejects_partial_results() -> Result<()> {
 async fn executes_doris_candidates() -> Result<()> {
     let mut cases = cases().await?;
     cases.extend(business_cases().await?);
+    cases.extend(parity::derived_tables().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {
