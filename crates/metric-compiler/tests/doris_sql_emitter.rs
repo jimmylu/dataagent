@@ -1,3 +1,4 @@
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::common::ScalarValue;
 use datafusion::datasource::source_as_provider;
 use datafusion::logical_expr::LogicalPlan;
@@ -31,6 +32,7 @@ fn emits_without_execution() -> TestResult {
         "derived_tables",
         "source_cte",
         "source_union",
+        "temporal_types",
         "computed_dimension",
         "scalar_dimension",
         "arithmetic_dimension",
@@ -72,6 +74,93 @@ fn emits_without_execution() -> TestResult {
             }
             nodes.extend(node.inputs());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn emits_temporal_types() -> TestResult {
+    let compiled = compile(&request("temporal_types")?)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert!(candidate.sql.contains("CAST(CONVERT_TZ("));
+    assert!(!candidate.sql.contains("America/New_York"));
+    assert_eq!(
+        candidate.params,
+        [ScalarValue::Utf8(Some("America/New_York".into()))]
+    );
+    let conversion = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::BusinessDate)
+        .ok_or("missing business date")?;
+    assert_eq!(conversion.sources, [(0, 1)]);
+    assert_eq!(conversion.conditions, [Condition::PreserveNulls]);
+    assert_eq!(
+        conversion.intermediate,
+        Some(DataType::Timestamp(
+            TimeUnit::Microsecond,
+            Some("America/New_York".into())
+        ))
+    );
+    assert_eq!(
+        conversion.result.as_ref().map(|value| &value.data_type),
+        Some(&DataType::Date32)
+    );
+    let mut input = request("temporal_types")?;
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace(
+            "expr: occurred_at",
+            "expr: CASE WHEN recorded_on IS NOT NULL THEN occurred_at END",
+        )
+        .replace(
+            "expr: recorded_on",
+            "expr: CASE WHEN occurred_at IS NOT NULL THEN recorded_on END",
+        );
+    input.query = "SELECT recorded, instant FROM sales_metrics GROUP BY recorded, instant".into();
+    let nullable = compile(&input)?.emit_doris(&target())?;
+    assert!(nullable.sql.contains("CAST(? AS DATE)"));
+    assert!(nullable.sql.contains("CAST(? AS DATETIME(6))"));
+    assert_eq!(
+        nullable.params,
+        [
+            ScalarValue::Date32(None),
+            ScalarValue::TimestampMicrosecond(None, Some("UTC".into()))
+        ]
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.time_zone = Some("-05:00".into());
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("non-UTC session")?
+                .reason,
+            Reason::SettingMismatch
+        );
+        snapshot.time_zone = None;
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("missing session")?
+                .reason,
+            Reason::MissingSetting
+        );
+        snapshot.time_zone = Some("+00:00".into());
+        snapshot.columns.insert((0, 1), false);
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("lost precision")?
+                .reason,
+            Reason::DataLoss
+        );
     }
     Ok(())
 }

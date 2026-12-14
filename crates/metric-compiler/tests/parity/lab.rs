@@ -9,7 +9,7 @@ use mysql::{Conn, OptsBuilder, Row, Value};
 
 use super::{
     BUILD, Budget, Case, Column, DataType, Outcome, RecordBatch, Result, Rows,
-    array_value_to_string, business, items,
+    array_value_to_string, business, items, temporal_events,
 };
 
 fn docker(args: &[&str]) -> Result<String> {
@@ -78,6 +78,8 @@ fn schema(columns: &[mysql::Column]) -> Result<Vec<Column>> {
                 column.column_type()
             );
             let data_type = match column.column_type() {
+                ColumnType::MYSQL_TYPE_DATE => "date".into(),
+                ColumnType::MYSQL_TYPE_DATETIME if scale == 6 => "timestamp".into(),
                 ColumnType::MYSQL_TYPE_LONGLONG if !flags.contains(ColumnFlags::UNSIGNED_FLAG) => {
                     "int64".into()
                 }
@@ -98,9 +100,17 @@ fn schema(columns: &[mysql::Column]) -> Result<Vec<Column>> {
         .collect()
 }
 
-fn cell(value: &Value) -> Result<Option<String>> {
+fn cell(value: &Value, data_type: &str) -> Result<Option<String>> {
     match value {
         Value::NULL => Ok(None),
+        Value::Date(year, month, day, 0, 0, 0, 0) if data_type == "date" => {
+            Ok(Some(format!("{year:04}-{month:02}-{day:02}")))
+        }
+        Value::Date(year, month, day, hour, minute, second, micros) if data_type == "timestamp" => {
+            Ok(Some(format!(
+                "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{micros:06}Z"
+            )))
+        }
         Value::Int(number) => Ok(Some(number.to_string())),
         Value::Bytes(bytes) => Ok(Some(std::str::from_utf8(bytes)?.into())),
         _ => Err(format!("unexpected wire value {value:?}").into()),
@@ -114,8 +124,14 @@ fn load_table(connection: &mut Conn, name: &str, batch: RecordBatch) -> Result<(
     for field in schema.fields() {
         let data_type = match field.data_type() {
             DataType::Int64 => "BIGINT".to_owned(),
+            DataType::Date32 => "DATE".into(),
+            DataType::Timestamp(super::TimeUnit::Microsecond, Some(zone))
+                if zone.as_ref() == "UTC" =>
+            {
+                "DATETIME(6)".into()
+            }
             DataType::Decimal128(precision, scale) => format!("DECIMAL({precision},{scale})"),
-            _ => return Err("expected numeric fixture".into()),
+            _ => return Err("unsupported fixture type".into()),
         };
         let nullable = if field.is_nullable() {
             "NULL"
@@ -134,6 +150,12 @@ fn load_table(connection: &mut Conn, name: &str, batch: RecordBatch) -> Result<(
         for column in batch.columns() {
             fields.push(if column.is_null(index) {
                 "NULL".to_owned()
+            } else if matches!(
+                column.data_type(),
+                DataType::Date32 | DataType::Timestamp(..)
+            ) {
+                let text = array_value_to_string(column, index)?;
+                format!("'{}'", text.trim_end_matches('Z').replace('T', " "))
             } else {
                 array_value_to_string(column, index)?
             });
@@ -176,6 +198,7 @@ impl Lab {
         load_table(&mut connection, "items", items()?)?;
         load_table(&mut connection, "order_lines", business::order_lines()?)?;
         load_table(&mut connection, "ad_events", business::ad_events()?)?;
+        load_table(&mut connection, "temporal_events", temporal_events()?)?;
         Ok(Self {
             connection,
             options,
@@ -191,6 +214,7 @@ impl Lab {
             .map(|value| match value {
                 ScalarValue::Int64(None) | ScalarValue::Decimal128(None, ..) => Ok(Value::NULL),
                 ScalarValue::Int64(Some(number)) => Ok(Value::Int(*number)),
+                ScalarValue::Utf8(Some(zone)) => Ok(Value::Bytes(zone.as_bytes().to_vec())),
                 ScalarValue::Decimal128(Some(_), ..) => Ok(Value::Bytes(
                     datafusion::arrow::util::display::array_value_to_string(
                         value.to_array().map_err(|_| "decimal array")?.as_ref(),
@@ -208,8 +232,11 @@ impl Lab {
         for row in result {
             let row = row?;
             let mut values = Vec::new();
-            for index in 0..columns.len() {
-                values.push(cell(row.as_ref(index).ok_or("missing value")?)?);
+            for (index, column) in columns.iter().enumerate() {
+                values.push(cell(
+                    row.as_ref(index).ok_or("missing value")?,
+                    &column.data_type,
+                )?);
             }
             budget.charge(
                 values

@@ -1,4 +1,4 @@
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::logical_expr::{ExprSchemable, Operator};
 
 use super::{DFSchema, Detail, Expr, Operation, Phase, Reason, ScalarValue, column, requirements};
@@ -15,6 +15,10 @@ fn sql_type(data_type: &DataType) -> Result<String, Reason> {
         DataType::Int64 => Ok("BIGINT".into()),
         DataType::Utf8 => Ok("STRING".into()),
         DataType::Boolean => Ok("BOOLEAN".into()),
+        DataType::Date32 => Ok("DATE".into()),
+        DataType::Timestamp(TimeUnit::Microsecond, Some(zone)) if zone.as_ref() == "UTC" => {
+            Ok("DATETIME(6)".into())
+        }
         DataType::Decimal128(precision, scale) => Ok(format!("DECIMAL({precision},{scale})")),
         _ => Err(Reason::UnknownOperator),
     }
@@ -107,6 +111,17 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (Operation::BusinessDate, [arg]) => {
+                let Some(DataType::Timestamp(_, Some(zone))) = detail.intermediate else {
+                    return Err(Reason::UnknownOperator);
+                };
+                if zone.as_ref() == "UTC" {
+                    format!("CAST({arg} AS DATE)")
+                } else {
+                    params.push(ScalarValue::Utf8(Some(zone.to_string())));
+                    format!("CAST(CONVERT_TZ({arg}, '+00:00', ?) AS DATE)")
+                }
+            }
             (Operation::Case, [branches @ .., fallback]) if branches.len() % 2 == 0 => {
                 let mut sql = "CASE".to_owned();
                 for [condition, value] in branches.as_chunks::<2>().0 {

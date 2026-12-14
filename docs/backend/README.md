@@ -134,6 +134,20 @@ dimensions:
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/arithmetic_dimension.json
 ```
 
+### 按业务时区取日期
+
+[时间类型请求](crates/metric-cli/tests/fixtures/temporal_types.json) 用 `date` 声明日历日期，用 `timestamp` 声明精确到微秒的 UTC 时间点。两者都可直接分组、排序和精确去重。按纽约营业日统计事件时，在维度中指定时区。
+
+```yaml
+dimensions:
+  - name: business_day
+    expr: CAST(occurred_at AT TIME ZONE 'America/New_York' AS DATE)
+  - name: utc_day
+    expr: CAST(occurred_at AS DATE)
+```
+
+`2024-03-10T04:59:59.999999Z` 在纽约仍属于 3 月 9 日，再过一微秒进入 3 月 10 日。省略时区时两条记录都属于 UTC 的 3 月 10 日。NULL 时间点的日期仍为 NULL。显式时区限 `UTC` 或可解析的带斜线 IANA 名称。见[时间类型合同](specs/024-temporal-types/spec.md)。
+
 ## 枚举维度值
 
 [纯维度查询](specs/008-dimension-only-query/spec.md) 可列出出现过的地区和金额分组组合。定义仍须包含至少一个度量，查询可以省略 `MEASURE`。在 `GROUP BY` 中显式列出所选的全部公开维度，排序时使用输出名。
@@ -380,7 +394,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[55 个用例](specs/023-sql-source-union/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用和 UNION。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[61 个用例](specs/024-temporal-types/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度和夏令时边界。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

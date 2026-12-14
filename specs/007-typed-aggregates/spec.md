@@ -11,7 +11,7 @@
 | `MIN`、`MAX` | 单个 int64 或 Decimal 表达式 | 可空，类型同输入 | NULL |
 | `SUM` | 单个 int64 或 Decimal 表达式 | 可空 int64 或 [009 扩精度 Decimal](../009-decimal-semantics/spec.md)，保留宽累加与最终范围检查 | NULL |
 | `AVG` | 单个 int64 或 Decimal 表达式 | [010 可空 Decimal](../010-average-measures/spec.md)，按非空行数求均值 | NULL |
-| `COUNT(expr)`、`COUNT(DISTINCT expr)` | 单个 int64、Decimal、utf8 或 boolean 表达式 | 非空 int64 | 0 |
+| `COUNT(expr)`、`COUNT(DISTINCT expr)` | 单个 int64、Decimal、utf8、boolean、[date 或 timestamp](../024-temporal-types/spec.md) 表达式 | 非空 int64 | 0 |
 | `COUNT(*)` | 所有行 | 非空 int64 | 统计全部行，空集为 0 |
 
 在来源、定义和消费过滤之后，按查询粒度求每行表达式的最小值或最大值，忽略 NULL。分组空集无行。极值保留有符号整数精度，参数中的溢出和除零在执行时报告。编译不扫描数据或求值。

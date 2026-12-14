@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use datafusion::arrow::array::{Decimal128Array, Int64Array};
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::array::{
+    Date32Array, Decimal128Array, Int64Array, TimestampMicrosecondArray,
+};
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::catalog::TableProvider;
@@ -98,6 +100,12 @@ fn batch_schema(batch: &RecordBatch) -> Result<Vec<Column>> {
         .map(|field| {
             let data_type = match field.data_type() {
                 DataType::Int64 => "int64".to_owned(),
+                DataType::Date32 => "date".into(),
+                DataType::Timestamp(TimeUnit::Microsecond, Some(zone))
+                    if zone.as_ref() == "UTC" =>
+                {
+                    "timestamp".into()
+                }
                 DataType::Decimal128(precision, scale) => format!("decimal({precision},{scale})"),
                 _ => return Err("unexpected Arrow type".into()),
             };
@@ -293,6 +301,95 @@ fn item_and_ad_providers() -> Result<BTreeMap<usize, Arc<dyn TableProvider>>> {
     Ok(providers)
 }
 
+fn temporal_events() -> Result<RecordBatch> {
+    let dates = Date32Array::from(vec![
+        Some(19792),
+        Some(19792),
+        Some(19792),
+        Some(19792),
+        Some(19793),
+        Some(20030),
+        Some(20030),
+        Some(20030),
+        Some(20031),
+        None,
+    ]);
+    let instants = TimestampMicrosecondArray::from(vec![
+        Some(1710046799999999),
+        Some(1710046800000000),
+        Some(1710053999999999),
+        Some(1710054000000000),
+        Some(1710131400000000),
+        Some(1730608200000000),
+        Some(1730611800000000),
+        Some(1730615400000000),
+        Some(1730694600000000),
+        None,
+    ])
+    .with_timezone("UTC");
+    Ok(RecordBatch::try_from_iter_with_nullable([
+        ("recorded_on", Arc::new(dates) as _, true),
+        ("occurred_at", Arc::new(instants) as _, true),
+    ])?)
+}
+
+pub async fn temporal_types() -> Result<Vec<Case>> {
+    let batch = temporal_events()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../../metric-cli/tests/fixtures/temporal_types.json"
+    ))?;
+    let ny_query = request.query.clone();
+    let mut cases = Vec::new();
+    for (name, query, expected) in [
+        (
+            "temporal_ny",
+            ny_query.as_str(),
+            "2024-03-09 1\n2024-03-10 3\n2024-03-11 1\n2024-11-03 4\nNULL 0",
+        ),
+        (
+            "temporal_utc",
+            "SELECT utc_day, MEASURE(dates) AS dates FROM sales_metrics GROUP BY utc_day ORDER BY utc_day",
+            "2024-03-10 4\n2024-03-11 1\n2024-11-03 3\n2024-11-04 1\nNULL 0",
+        ),
+        (
+            "temporal_raw",
+            "SELECT instant, recorded FROM sales_metrics GROUP BY instant, recorded ORDER BY instant",
+            "2024-03-10T04:59:59.999999Z 2024-03-10
+             2024-03-10T05:00:00.000000Z 2024-03-10
+             2024-03-10T06:59:59.999999Z 2024-03-10
+             2024-03-10T07:00:00.000000Z 2024-03-10
+             2024-03-11T04:30:00.000000Z 2024-03-11
+             2024-11-03T04:30:00.000000Z 2024-11-03
+             2024-11-03T05:30:00.000000Z 2024-11-03
+             2024-11-03T06:30:00.000000Z 2024-11-03
+             2024-11-04T04:30:00.000000Z 2024-11-04
+             NULL NULL",
+        ),
+        (
+            "temporal_null",
+            "SELECT instant, MEASURE(dates) AS dates FROM sales_metrics WHERE business_day IS NULL GROUP BY instant",
+            "NULL 0",
+        ),
+        (
+            "temporal_empty",
+            "SELECT MEASURE(instants) AS instants FROM sales_metrics WHERE recorded IS NULL AND recorded IS NOT NULL",
+            "0",
+        ),
+    ] {
+        request.query = query.into();
+        cases.push(check_case(name, &request, table.clone(), rows(expected)).await?);
+    }
+    request.metric_view.definition = request.metric_view.definition.replace(
+        "COUNT(recorded_on)",
+        "\"COUNT(DISTINCT COALESCE(CAST(occurred_at AT TIME ZONE 'America/New_York' AS DATE), recorded_on))\"",
+    );
+    request.query =
+        "SELECT MEASURE(dates) AS dates, MEASURE(instants) AS instants FROM sales_metrics".into();
+    cases.push(check_case("temporal_distinct", &request, table, rows("4 9")).await?);
+    Ok(cases)
+}
+
 pub async fn source_union() -> Result<Vec<Case>> {
     let providers = item_and_ad_providers()?;
     let mut cases = Vec::new();
@@ -415,6 +512,16 @@ async fn check_compiled(
                     for column in batch.columns() {
                         values.push(if column.is_null(index) {
                             None
+                        } else if let Some(times) =
+                            column.as_any().downcast_ref::<TimestampMicrosecondArray>()
+                        {
+                            Some(
+                                times
+                                    .value_as_datetime(index)
+                                    .ok_or("timestamp range")?
+                                    .format("%Y-%m-%dT%H:%M:%S%.6fZ")
+                                    .to_string(),
+                            )
                         } else {
                             Some(array_value_to_string(column, index)?)
                         });

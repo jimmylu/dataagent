@@ -1,5 +1,7 @@
 use std::any::TypeId;
 
+use datafusion::arrow::array::timezone::Tz;
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::common::{DFSchema, ScalarValue};
 use datafusion::functions::{
     core::coalesce,
@@ -7,8 +9,8 @@ use datafusion::functions::{
 };
 use datafusion::logical_expr::{Expr, ExprSchemable, expr::Case, expr_fn::cast, lit};
 use datafusion::sql::sqlparser::ast::{
-    BinaryOperator, CaseWhen, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
-    UnaryOperator, Value,
+    BinaryOperator, CaseWhen, CastKind, DataType as AstType, Expr as AstExpr, FunctionArg,
+    FunctionArgExpr, FunctionArguments, UnaryOperator, Value,
 };
 use datafusion::sql::sqlparser::dialect::{Dialect, PostgreSqlDialect, Precedence};
 use datafusion::sql::sqlparser::keywords::Keyword;
@@ -72,6 +74,46 @@ pub(crate) fn typed_null(data_type: ScalarType) -> Result<Expr, CompileError> {
     ScalarValue::try_new_null(&data_type.data_type())
         .map(lit)
         .map_err(CompileError::planner)
+}
+
+fn bind_date(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
+    let AstExpr::Cast {
+        kind: CastKind::Cast,
+        expr: input,
+        data_type: AstType::Date,
+        array: false,
+        format: None,
+    } = expr
+    else {
+        return Err(scope.unsupported(expr));
+    };
+    let (timestamp, zone) = match input.as_ref() {
+        AstExpr::AtTimeZone {
+            timestamp,
+            time_zone,
+        } => {
+            let AstExpr::Value(value) = time_zone.as_ref() else {
+                return Err(scope.unsupported(expr));
+            };
+            let Value::SingleQuotedString(zone) = &value.value else {
+                return Err(scope.unsupported(expr));
+            };
+            if zone != "UTC" && (!zone.contains('/') || zone.parse::<Tz>().is_err()) {
+                return Err(scope.type_error("业务时区需要 UTC 或有效的 IANA 地区名称".into()));
+            }
+            (timestamp.as_ref(), zone.as_str())
+        }
+        column => (column, "UTC"),
+    };
+    let column = scope.column(timestamp)?;
+    if column.data_type != ScalarType::Timestamp {
+        return Err(scope.type_error("转换到 date 需要 timestamp 列".into()));
+    }
+    let zoned = DataType::Timestamp(TimeUnit::Microsecond, Some(zone.into()));
+    Ok((
+        cast(cast(column.expr.clone(), zoned), DataType::Date32),
+        ScalarType::Date,
+    ))
 }
 
 fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType), CompileError> {
@@ -243,6 +285,7 @@ fn bind_result(
             bind_arithmetic(expr, scope)?
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
+        AstExpr::Cast { .. } => bind_date(expr, scope)?,
         _ => match operand(expr, &mut |reference| scope.column(reference))? {
             Operand::Column(column, data_type) => (column, data_type),
             Operand::Literal(literal) => literal.into_typed(scope, None)?,
@@ -273,6 +316,7 @@ pub(crate) fn bind_row(
             bind_arithmetic(expr, scope)?
         }
         AstExpr::Function(_) => bind_function(expr, scope)?,
+        AstExpr::Cast { .. } => bind_date(expr, scope)?,
         AstExpr::Case {
             operand: None,
             conditions,

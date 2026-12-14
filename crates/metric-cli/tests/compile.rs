@@ -451,6 +451,33 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_temporal_types() -> TestResult {
+    let app = metric_api::app()?;
+    let mut input = CompileRequest::from_json(include_bytes!("fixtures/temporal_types.json"))?;
+    let result = compile_sql_source(&app, &input, 200).await?;
+    assert_eq!(result["capability_set"], "semantic_compile_v1");
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"business_day","type":"date","nullable":true},
+            {"name":"instants","type":"int64","nullable":false}
+        ])
+    );
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("America/New_York", "Bad/Zone");
+    let result = compile_sql_source(&app, &input, 422).await?;
+    assert_eq!(result["error"]["code"], "TYPE_ERROR");
+    assert_eq!(result["error"]["stage"], "definition");
+    assert_eq!(
+        result["error"]["path"],
+        "/metric_view/definition/dimensions/0/expr"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_source_union() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/source_union.json"))?;

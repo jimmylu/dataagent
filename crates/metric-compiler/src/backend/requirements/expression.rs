@@ -1,4 +1,4 @@
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::common::ScalarValue;
 use datafusion::common::tree_node::{TreeNode, TreeNodeRecursion};
 use datafusion::logical_expr::{Expr, Operator};
@@ -18,6 +18,7 @@ impl Operation {
             Self::Add | Self::Subtract | Self::Multiply => &[PreserveNulls, OverflowError],
             Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
             Self::Round => &[PreserveNulls, HalfAwayFromZero],
+            Self::BusinessDate => &[PreserveNulls],
             Self::Sum => &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError],
             Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
             Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
@@ -145,7 +146,16 @@ pub(in crate::backend) fn classify<'expr>(
             _ => Operation::Unknown,
         },
         Expr::Cast(cast) if matches!(phase, Phase::Row | Phase::PostAggregate) => {
-            if let Some((op, args, wide)) = wide_operation(&cast.expr) {
+            if phase == Phase::Row
+                && cast.field.data_type() == &DataType::Date32
+                && let Expr::Cast(zoned) = cast.expr.as_ref()
+                && let time @ DataType::Timestamp(TimeUnit::Microsecond, Some(_)) =
+                    zoned.field.data_type()
+            {
+                children = vec![&zoned.expr];
+                detail.intermediate = Some(time.clone());
+                Operation::BusinessDate
+            } else if let Some((op, args, wide)) = wide_operation(&cast.expr) {
                 children = args;
                 detail.intermediate = Some(wide);
                 op

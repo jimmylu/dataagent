@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
 use datafusion::common::{Column as DfColumn, ScalarValue};
 use datafusion::logical_expr::{
     Expr, Operator, and, binary_expr, is_not_null, is_null, lit, not, or,
@@ -36,6 +36,8 @@ pub(crate) enum ScalarType {
     Utf8,
     Int64,
     Boolean,
+    Date,
+    Timestamp,
     Decimal(u8, i8),
 }
 
@@ -50,6 +52,8 @@ impl ScalarType {
             "utf8" => Some(Self::Utf8),
             "int64" => Some(Self::Int64),
             "boolean" => Some(Self::Boolean),
+            "date" => Some(Self::Date),
+            "timestamp" => Some(Self::Timestamp),
             _ => {
                 let (precision, scale) = tag
                     .strip_prefix("decimal(")?
@@ -66,6 +70,10 @@ impl ScalarType {
             DataType::Utf8 => Some(Self::Utf8),
             DataType::Int64 => Some(Self::Int64),
             DataType::Boolean => Some(Self::Boolean),
+            DataType::Date32 => Some(Self::Date),
+            DataType::Timestamp(TimeUnit::Microsecond, Some(zone)) if zone.as_ref() == "UTC" => {
+                Some(Self::Timestamp)
+            }
             DataType::Decimal128(precision, scale) => Self::decimal(*precision, *scale),
             _ => None,
         }
@@ -76,6 +84,8 @@ impl ScalarType {
             Self::Utf8 => "utf8".into(),
             Self::Int64 => "int64".into(),
             Self::Boolean => "boolean".into(),
+            Self::Date => "date".into(),
+            Self::Timestamp => "timestamp".into(),
             Self::Decimal(precision, scale) => format!("decimal({precision},{scale})"),
         }
     }
@@ -85,6 +95,8 @@ impl ScalarType {
             Self::Utf8 => DataType::Utf8,
             Self::Int64 => DataType::Int64,
             Self::Boolean => DataType::Boolean,
+            Self::Date => DataType::Date32,
+            Self::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
             Self::Decimal(precision, scale) => DataType::Decimal128(precision, scale),
         }
     }

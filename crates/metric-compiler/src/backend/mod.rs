@@ -83,6 +83,7 @@ pub enum Operation {
     Upper,
     Lower,
     Coalesce,
+    BusinessDate,
     Round,
     Add,
     Subtract,

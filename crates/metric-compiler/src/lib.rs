@@ -269,7 +269,9 @@ fn source_frame(
     mut provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
 ) -> Result<(DataFrame, Vec<usize>), CompileError> {
     let context = SessionContext::new_with_config(
-        SessionConfig::new().set_str("datafusion.sql_parser.dialect", "PostgreSQL"),
+        SessionConfig::new()
+            .set_str("datafusion.sql_parser.dialect", "PostgreSQL")
+            .set_str("datafusion.execution.time_zone", "UTC"),
     );
     let mut tables = Vec::new();
     let frame = definition.input.frame(&mut |index, schema| {

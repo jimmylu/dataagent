@@ -63,7 +63,7 @@ HTTP接受`application/json`（可带charset参数）。JSON语法和请求形�
 
 `source` 优先按完整的 PG 表名解析。表名可多段，未引用的标识符折叠为小写，双引号精确匹配，各段均不接受单引号。表名必须与 catalog 中恰好一张表的 name 逐段相等，无默认 catalog、schema 或会话上下文。仅在无法解析为表名时，才按 [002 来源语法和作用域](../002-sql-source/spec.md#来源语法和作用域) 解析 SQL。定义中的源列此时仅限 SELECT 的投影输出。
 
-catalog.tables 每项有 name（以点分隔的表全名）和 columns。只有被 source 引用的表参与校验。name 为 1—3 段，至少一列，列名唯一，每列 type 支持 `utf8`、`int64`、`boolean` 和 [009 固定精度 decimal(p,s)](../009-decimal-semantics/spec.md)。该表任一列类型不支持即拒绝，包括浮点、日期时间和未指定精度的 decimal。其余表不校验。
+catalog.tables 每项有 name（以点分隔的表全名）和 columns。只有被 source 引用的表参与校验。name 为 1—3 段，至少一列，列名唯一，每列 type 支持 `utf8`、`int64`、`boolean`、[009 固定精度 decimal(p,s)](../009-decimal-semantics/spec.md) 和 [024 date、timestamp 与业务日期转换](../024-temporal-types/spec.md)。该表任一列类型不支持即拒绝，包括浮点和未指定精度的 decimal。其余表不校验。
 
 metric_view.name、被引用表名的各段及其列名、维度和度量名均限制为小写ASCII标识符`[a-z_][a-z0-9_]*`，单名1—63字节。dimension和measure共用公开命名空间，禁止重名；metric_view.name不得与catalog中任何单段表名相同。SQL未引用标识符按PG规则折叠；双引号标识符精确匹配。仅绑定本请求，无默认schema或会话对象。
 
