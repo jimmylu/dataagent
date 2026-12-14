@@ -428,7 +428,19 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 [示例请求](crates/metric-doris/src/items.json) 经编译、参数绑定和只读执行，返回加权单价 `8.5000`、金额合计 `2.006` 和去重人数 `2`。测试还检查分组、空集、写入拒绝、超时、结果预算及错误后的重新查询。见[验收记录](specs/027-doris-readonly-execution/evidence.md)。
 
-这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。API 与 CLI 保持离线编译。受信数据源绑定和生产执行许可留给 028。
+这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。API 与 CLI 保持离线编译。
+
+### Doris 数据源绑定与执行许可
+
+[028](specs/028-doris-execution-policy/spec.md) 将执行权限限定在 `metric-doris` 的 `BoundReader`。部署侧调用 `LocalReader::bind_items` 时提供 `ItemsBinding`，其中 `table` 是 `internal.readonly_lab` 下的物理表名，`grain` 声明是否保留原始明细，`columns` 按逻辑列名声明值是否保真。`false` 表示已损失，缺失表示未知。两种情况都会阻止依赖该信息的查询。部署方需另行核实上游装载过程。
+
+查询侧向 `BoundReader::execute` 传入原 `CompileRequest`。目前只接受示例 `items` 的全局计划、追加 `WHERE category > 100` 的计划和按 `category` 升序分组的加权单价计划。每次执行都用只读连接检查 FE/BE 构建、会话、DUP 表模型和有序列定义。`emit_doris` 生成的候选本身没有执行权限。
+
+在上述本机 Docker 环境中单独运行绑定、表结构漂移与撤权测试。
+
+```sh
+cargo test --workspace --all-features --locked --lib -- executes_bound_queries --ignored --nocapture
+```
 
 ### 在本机对照 Doris 与 DataFusion
 

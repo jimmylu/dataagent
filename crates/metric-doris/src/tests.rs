@@ -29,6 +29,172 @@ fn request() -> TestResult<CompileRequest> {
     Ok(CompileRequest::from_json(include_bytes!("items.json"))?)
 }
 
+fn binding() -> TestResult<ItemsBinding> {
+    Ok(ItemsBinding {
+        table: "sales_detail".into(),
+        grain: Some(true),
+        columns: request()?.catalog.tables[0]
+            .columns
+            .iter()
+            .map(|column| (column.name.clone(), true))
+            .collect(),
+    })
+}
+
+fn offline(binding: ItemsBinding) -> Result<BoundReader, Error> {
+    LocalReader::new(1, "secret", LIMITS)?.bind_items(binding)
+}
+
+#[test]
+fn restricts_source_binding() -> TestResult {
+    for table in ["", "a.b", "a`b", "a b", "a' OR 1", "a\n"] {
+        assert!(matches!(
+            offline(ItemsBinding {
+                table: table.into(),
+                ..binding()?
+            }),
+            Err(Error::Configuration)
+        ));
+    }
+    let reader = offline(binding()?)?;
+    let mut input = request()?;
+    let plan = compile(&input)?;
+    assert_eq!(
+        plan.emit_doris_for_table(&target(), "other", "sales_detail")
+            .err()
+            .ok_or("accepted unbound table")?
+            .reason,
+        Reason::ReadBlocked
+    );
+    input.catalog.tables[0].name = "sales_detail".into();
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("items", "sales_detail");
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::ReadBlocked))
+    );
+    let mut input = request()?;
+    input.catalog.tables[0].columns.swap(0, 1);
+    assert_eq!(reader.execute(&input), Err(Error::Schema));
+    let mut input = request()?;
+    input.catalog.tables[0].columns[3].nullable = true;
+    assert_eq!(reader.execute(&input), Err(Error::Schema));
+    let mut input = request()?;
+    input.catalog.tables[0].columns[5].data_type = "decimal(13,3)".into();
+    assert_eq!(reader.execute(&input), Err(Error::Schema));
+    Ok(())
+}
+
+#[test]
+fn checks_plans_and_lineage() -> TestResult {
+    let reader = offline(binding()?)?;
+    let mut input = request()?;
+    let (_, candidate) = reader.prepare(&input)?;
+    assert!(
+        candidate
+            .sql
+            .contains("FROM `internal`.`readonly_lab`.`sales_detail` AS t0")
+    );
+    assert_eq!(candidate.params, [ScalarValue::Int64(Some(0))]);
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    for (original, changed) in [
+        ("price * quantity", "price + quantity"),
+        ("cost >= 0", "cost >= 1"),
+        ("DISTINCT buyer", "buyer"),
+    ] {
+        let mut altered = request()?;
+        altered.metric_view.definition = altered.metric_view.definition.replace(original, changed);
+        assert_eq!(compile(&altered)?.output_schema(), candidate.output_schema);
+        assert_eq!(
+            reader.execute(&altered),
+            Err(Error::Rejected(Reason::UnverifiedCombination))
+        );
+    }
+    for (fact, reason) in [
+        (None, Reason::MissingSourceFact),
+        (Some(false), Reason::DataLoss),
+    ] {
+        let mut source = binding()?;
+        source.grain = fact;
+        assert_eq!(
+            offline(source)?.execute(&input),
+            Err(Error::Rejected(reason))
+        );
+        let mut source = binding()?;
+        source.columns.remove("cost");
+        if let Some(value) = fact {
+            source.columns.insert("cost".into(), value);
+        }
+        assert_eq!(
+            offline(source)?.execute(&input),
+            Err(Error::Rejected(reason))
+        );
+    }
+    input.query.push_str(" WHERE category > 100");
+    assert_eq!(
+        reader.prepare(&input)?.1.params,
+        [ScalarValue::Int64(Some(0)), ScalarValue::Int64(Some(100))]
+    );
+    input.query = "SELECT category, MEASURE(weighted_price) AS price FROM sales_metrics GROUP BY category ORDER BY category".into();
+    let mut source = binding()?;
+    source.columns.remove("amount");
+    source.columns.insert("buyer".into(), false);
+    offline(source)?.prepare(&input)?;
+    input.query.push_str(" DESC");
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::UnverifiedCombination))
+    );
+    Ok(())
+}
+
+#[test]
+fn checks_runtime_facts() -> TestResult {
+    let live = (BUILD.to_owned(), "true".to_owned());
+    for nodes in [
+        vec![],
+        vec![live.clone(), live.clone()],
+        vec![(BUILD.into(), "false".into())],
+        vec![("5.7.99".into(), "true".into())],
+    ] {
+        assert_eq!(
+            policy::check_node(&nodes),
+            Err(Error::Rejected(Reason::UnknownBuild))
+        );
+    }
+    policy::check_node(&[live])?;
+    for settings in [
+        ("+08:00".into(), 15, 0, 0, 0),
+        ("+00:00".into(), 30, 0, 0, 0),
+        ("+00:00".into(), 15, 0, 1, 0),
+    ] {
+        assert_eq!(policy::check_session(settings, 15), Err(Error::Session));
+    }
+    let input = request()?;
+    let columns = &input.catalog.tables[0].columns;
+    let mut actual = columns.clone();
+    for kind in ["decimal(13,3)", "decimal(12,2)"] {
+        actual[5].data_type = kind.into();
+        assert_eq!(
+            policy::check_table("DUP", &actual, columns),
+            Err(Error::Schema)
+        );
+    }
+    for model in ["UNI", "AGG"] {
+        assert_eq!(
+            policy::check_table(model, columns, columns),
+            Err(Error::Rejected(Reason::DataLoss))
+        );
+    }
+    assert_eq!(
+        policy::check_table("UNKNOWN", columns, columns),
+        Err(Error::Rejected(Reason::MissingSourceFact))
+    );
+    Ok(())
+}
+
 #[test]
 fn rejects_invalid_inputs() -> TestResult {
     let plan = compile(&request()?)?;
@@ -176,6 +342,95 @@ fn run(reader: &LocalReader, plan: &CompiledQuery) -> TestResult<QueryResult> {
     println!("result={result:?}");
     assert_eq!(result.schema, plan.output_schema());
     Ok(result)
+}
+
+#[test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
+fn executes_bound_queries() -> TestResult {
+    let (_container, options, mut admin) = cluster::start(BUILD)?;
+    let port = Opts::from(options).get_tcp_port();
+    admin.query_drop("CREATE DATABASE readonly_lab")?;
+    admin.query_drop("USE readonly_lab")?;
+    cluster::load_table(&mut admin, "sales_detail", cluster::items()?)?;
+    admin.query_drop("CREATE TABLE items LIKE sales_detail")?;
+    let password: String = admin.query_first("SELECT UUID()")?.ok_or("missing uuid")?;
+    assert!(
+        password
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+    );
+    admin.query_drop(format!(
+        "CREATE USER 'metric_reader'@'%' IDENTIFIED BY '{password}'"
+    ))?;
+    let grant = "GRANT SELECT_PRIV ON readonly_lab.sales_detail TO 'metric_reader'@'%'";
+    admin.query_drop(grant)?;
+    let reader = LocalReader::new(port, &password, LIMITS)?.bind_items(binding()?)?;
+    let mut input = request()?;
+    let execute = |request: &CompileRequest| -> TestResult<QueryResult> {
+        let (plan, candidate) = reader.prepare(request)?;
+        println!("sql={} params={:?}", candidate.sql, candidate.params);
+        let result = reader.execute(request)?;
+        println!("result={result:?}");
+        assert_eq!(result.schema, plan.output_schema());
+        Ok(result)
+    };
+    assert_eq!(
+        execute(&input)?.rows,
+        [vec![
+            Some(ScalarValue::Decimal128(Some(85000), 23, 4)),
+            Some(ScalarValue::Decimal128(Some(2006), 22, 3)),
+            Some(ScalarValue::Int64(Some(2))),
+        ]]
+    );
+    input.query.push_str(" WHERE category > 100");
+    assert_eq!(
+        execute(&input)?.rows,
+        [vec![None, None, Some(ScalarValue::Int64(Some(0)))]]
+    );
+    input.query = "SELECT category, MEASURE(weighted_price) AS price FROM sales_metrics GROUP BY category ORDER BY category".into();
+    assert_eq!(
+        execute(&input)?.rows,
+        [
+            vec![
+                Some(ScalarValue::Int64(Some(1))),
+                Some(ScalarValue::Decimal128(Some(166667), 23, 4))
+            ],
+            vec![
+                Some(ScalarValue::Int64(Some(2))),
+                Some(ScalarValue::Decimal128(Some(50000), 23, 4))
+            ],
+            vec![None, None],
+        ]
+    );
+    admin.query_drop("REVOKE SELECT_PRIV ON readonly_lab.sales_detail FROM 'metric_reader'@'%'")?;
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::ReadBlocked))
+    );
+    admin.query_drop("GRANT SELECT_PRIV ON readonly_lab.items TO 'metric_reader'@'%'")?;
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::ReadBlocked))
+    );
+    for (model, amount, cost, error) in [
+        ("DUPLICATE", "12,2", "NOT NULL", Error::Schema),
+        ("DUPLICATE", "13,3", "NOT NULL", Error::Schema),
+        ("DUPLICATE", "12,3", "NULL", Error::Schema),
+        (
+            "UNIQUE",
+            "12,3",
+            "NOT NULL",
+            Error::Rejected(Reason::DataLoss),
+        ),
+    ] {
+        admin.query_drop("DROP TABLE sales_detail")?;
+        admin.query_drop(format!(
+            "CREATE TABLE sales_detail (bucket BIGINT NULL, price BIGINT NULL, quantity BIGINT NULL, cost BIGINT {cost}, buyer BIGINT NULL, amount DECIMAL({amount}) NULL) {model} KEY(bucket) DISTRIBUTED BY HASH(bucket) BUCKETS 1 PROPERTIES ('replication_num'='1')"
+        ))?;
+        admin.query_drop(grant)?;
+        assert_eq!(reader.execute(&input), Err(error));
+    }
+    Ok(())
 }
 
 #[test]

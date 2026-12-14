@@ -2,13 +2,17 @@ use std::time::Duration;
 
 use datafusion::common::ScalarValue;
 use metric_compiler::CompiledQuery;
-use metric_compiler::backend::{BackendTarget, Policy, Reason};
+#[cfg(test)]
+use metric_compiler::backend::{BackendTarget, Policy};
+use metric_compiler::backend::{DorisCandidate, Reason};
 use metric_compiler::contract::Column;
 use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder};
 
 mod numeric;
 use numeric::{Output, parameters, wire_column};
+mod policy;
+pub use policy::{BoundReader, ItemsBinding};
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +34,7 @@ pub struct QueryResult {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     Configuration,
+    InvalidRequest,
     Rejected(Reason),
     Connection,
     Session,
@@ -103,7 +108,6 @@ impl LocalReader {
             .prefer_socket(false)
             .user(Some("metric_reader"))
             .pass(Some(password))
-            .db_name(Some("readonly_lab"))
             .tcp_connect_timeout(Some(Duration::from_secs(2)))
             .read_timeout(Some(Duration::from_secs(
                 u64::from(limits.timeout_secs) + 5,
@@ -114,6 +118,9 @@ impl LocalReader {
 
     fn connect(&self) -> Result<Conn, Error> {
         let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
+        connection
+            .query_drop("USE readonly_lab")
+            .map_err(|_| Error::Rejected(Reason::ReadBlocked))?;
         let timeout = self.limits.timeout_secs;
         connection
             .query_drop("SET time_zone = '+00:00'")
@@ -121,31 +128,39 @@ impl LocalReader {
         connection
             .query_drop(format!("SET query_timeout = {timeout}"))
             .map_err(|_| Error::Session)?;
+        connection
+            .query_drop("SET enable_materialized_view_rewrite=false, rewrite_count_distinct_to_bitmap_hll=false, enable_decimal256=false")
+            .map_err(|_| Error::Session)?;
         let settings = connection
-            .query_first_opt::<(String, u16), _>("SELECT @@time_zone, @@query_timeout")
+            .query_first_opt("SELECT @@time_zone, @@query_timeout, @@enable_materialized_view_rewrite, @@rewrite_count_distinct_to_bitmap_hll, @@enable_decimal256")
             .map_err(|_| Error::Session)?
             .ok_or(Error::Session)?
             .map_err(|_| Error::Session)?;
-        if settings.0 != "+00:00" || settings.1 != timeout {
-            return Err(Error::Session);
-        }
+        policy::check_session(settings, timeout)?;
         Ok(connection)
     }
 
-    pub fn execute(
-        &self,
-        plan: &CompiledQuery,
-        target: &BackendTarget,
-    ) -> Result<QueryResult, Error> {
+    #[cfg(test)]
+    fn execute(&self, plan: &CompiledQuery, target: &BackendTarget) -> Result<QueryResult, Error> {
         if target.policy != Policy::RemoteOnly {
             return Err(Error::Configuration);
         }
         let candidate = plan
             .emit_doris(target)
             .map_err(|error| Error::Rejected(error.reason))?;
+        self.run(plan, candidate, |_| Ok(()))
+    }
+
+    fn run(
+        &self,
+        plan: &CompiledQuery,
+        candidate: DorisCandidate,
+        verify: impl FnOnce(&mut Conn) -> Result<(), Error>,
+    ) -> Result<QueryResult, Error> {
         let mut output = Output::new(plan, self.limits)?;
         let params = parameters(&candidate.params)?;
         let mut connection = self.connect()?;
+        verify(&mut connection)?;
         let mut result = connection
             .exec_iter(&candidate.sql, params)
             .map_err(query_error)?;

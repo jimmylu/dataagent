@@ -1,0 +1,203 @@
+use std::collections::BTreeMap;
+
+use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy, Reason};
+use metric_compiler::contract::{Column, CompileRequest};
+use metric_compiler::{CompiledQuery, compile};
+use mysql::prelude::Queryable;
+use mysql::{Conn, Row};
+
+use super::{Error, LocalReader, QueryResult};
+
+const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
+const DENIED: Error = Error::Rejected(Reason::ReadBlocked);
+const UNKNOWN_BUILD: Error = Error::Rejected(Reason::UnknownBuild);
+
+pub struct ItemsBinding {
+    pub table: String,
+    pub grain: Option<bool>,
+    pub columns: BTreeMap<String, bool>,
+}
+
+pub struct BoundReader {
+    reader: LocalReader,
+    table: String,
+    columns: Vec<Column>,
+    target: BackendTarget,
+    approved: Vec<CompiledQuery>,
+}
+
+impl LocalReader {
+    pub fn bind_items(self, binding: ItemsBinding) -> Result<BoundReader, Error> {
+        let table = binding.table;
+        if table.is_empty()
+            || table.len() > 64
+            || !table
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err(Error::Configuration);
+        }
+        let mut template = CompileRequest::from_json(include_bytes!("items.json"))
+            .map_err(|_| Error::Configuration)?;
+        let mut approved = Vec::new();
+        for query in [
+            template.query.clone(),
+            format!("{} WHERE category > 100", template.query),
+            "SELECT category, MEASURE(weighted_price) AS price FROM sales_metrics GROUP BY category ORDER BY category".into(),
+        ] {
+            template.query = query;
+            approved.push(compile(&template).map_err(|_| Error::Configuration)?);
+        }
+        let [logical] = template.catalog.tables.as_slice() else {
+            return Err(Error::Configuration);
+        };
+        let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+        target.build = Some(BUILD.into());
+        target.time_zone = Some("+00:00".into());
+        if let Some(grain) = binding.grain {
+            target.grain.insert(0, grain);
+        }
+        for (index, column) in logical.columns.iter().enumerate() {
+            if let Some(preserved) = binding.columns.get(&column.name) {
+                target.columns.insert((0, index), *preserved);
+            }
+        }
+        if target.columns.len() != binding.columns.len() {
+            return Err(Error::Configuration);
+        }
+        Ok(BoundReader {
+            reader: self,
+            table,
+            columns: logical.columns.clone(),
+            target,
+            approved,
+        })
+    }
+}
+
+impl BoundReader {
+    pub fn execute(&self, request: &CompileRequest) -> Result<QueryResult, Error> {
+        let (plan, candidate) = self.prepare(request)?;
+        self.reader
+            .run(&plan, candidate, |connection| self.verify(connection))
+    }
+
+    pub(super) fn prepare(
+        &self,
+        request: &CompileRequest,
+    ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        let [table] = request.catalog.tables.as_slice() else {
+            return Err(DENIED);
+        };
+        if table.name != "items" {
+            return Err(DENIED);
+        }
+        if table.columns != self.columns {
+            return Err(Error::Schema);
+        }
+        let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
+        if !self.approved.iter().any(|approved| {
+            plan.logical_plan() == approved.logical_plan()
+                && plan.output_schema() == approved.output_schema()
+        }) {
+            return Err(Error::Rejected(Reason::UnverifiedCombination));
+        }
+        let physical = format!("internal.readonly_lab.{}", self.table);
+        let candidate = plan
+            .emit_doris_for_table(&self.target, "items", &physical)
+            .map_err(|error| Error::Rejected(error.reason))?;
+        if candidate
+            .report
+            .reasons
+            .contains(&Reason::MissingSourceFact)
+        {
+            return Err(Error::Rejected(Reason::MissingSourceFact));
+        }
+        Ok((plan, candidate))
+    }
+
+    fn verify(&self, connection: &mut Conn) -> Result<(), Error> {
+        for statement in ["SHOW FRONTENDS", "SHOW BACKENDS"] {
+            let nodes = connection
+                .query::<Row, _>(statement)
+                .map_err(|_| UNKNOWN_BUILD)?
+                .iter()
+                .map(|row| {
+                    let version = text(row, "Version").ok_or(UNKNOWN_BUILD)?;
+                    let alive = text(row, "Alive").ok_or(UNKNOWN_BUILD)?;
+                    Ok((version, alive))
+                })
+                .collect::<Result<Vec<_>, Error>>()?;
+            check_node(&nodes)?;
+        }
+        let models = connection
+            .query_opt::<String, _>(format!(
+                "SELECT TABLE_MODEL FROM information_schema.table_options \
+                 WHERE TABLE_CATALOG='internal' AND TABLE_SCHEMA='readonly_lab' AND TABLE_NAME='{}'",
+                self.table
+            ))
+            .map_err(|_| DENIED)?;
+        let [Ok(model)] = models.as_slice() else {
+            return Err(DENIED);
+        };
+        let columns = connection
+            .query::<Row, _>(format!("DESC `internal`.`readonly_lab`.`{}`", self.table))
+            .map_err(|_| DENIED)?
+            .iter()
+            .map(describe)
+            .collect::<Result<Vec<_>, _>>()?;
+        check_table(model, &columns, &self.columns)
+    }
+}
+
+fn text(row: &Row, field: &str) -> Option<String> {
+    row.get_opt(field)?.ok()
+}
+
+fn describe(row: &Row) -> Result<Column, Error> {
+    let kind = text(row, "Type").ok_or(Error::Schema)?;
+    Ok(Column {
+        name: text(row, "Field").ok_or(Error::Schema)?,
+        data_type: if kind == "bigint" {
+            "int64".into()
+        } else {
+            kind
+        },
+        nullable: match text(row, "Null").as_deref() {
+            Some("Yes") => true,
+            Some("No") => false,
+            _ => return Err(Error::Schema),
+        },
+    })
+}
+
+pub(super) fn check_session(
+    (zone, timeout, views, sketches, decimal256): (String, u16, u8, u8, u8),
+    expected_timeout: u16,
+) -> Result<(), Error> {
+    if zone != "+00:00" || timeout != expected_timeout || (views, sketches, decimal256) != (0, 0, 0)
+    {
+        return Err(Error::Session);
+    }
+    Ok(())
+}
+
+pub(super) fn check_node(nodes: &[(String, String)]) -> Result<(), Error> {
+    match nodes {
+        [(version, alive)] if version == BUILD && alive == "true" => Ok(()),
+        _ => Err(UNKNOWN_BUILD),
+    }
+}
+
+pub(super) fn check_table(
+    model: &str,
+    actual: &[Column],
+    expected: &[Column],
+) -> Result<(), Error> {
+    match model {
+        "DUP" if actual == expected => Ok(()),
+        "DUP" => Err(Error::Schema),
+        "UNI" | "AGG" => Err(Error::Rejected(Reason::DataLoss)),
+        _ => Err(Error::Rejected(Reason::MissingSourceFact)),
+    }
+}

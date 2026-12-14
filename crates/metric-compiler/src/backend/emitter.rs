@@ -84,6 +84,29 @@ impl std::error::Error for DorisError {}
 
 impl CompiledQuery {
     pub fn emit_doris(&self, target: &BackendTarget) -> Result<DorisCandidate, DorisError> {
+        self.emit_with_tables(target, &self.table_names)
+    }
+
+    pub fn emit_doris_for_table(
+        &self,
+        target: &BackendTarget,
+        logical: &str,
+        physical: &str,
+    ) -> Result<DorisCandidate, DorisError> {
+        if self.table_names != [logical] || physical.split('.').any(str::is_empty) {
+            return Err(DorisError {
+                reason: Reason::ReadBlocked,
+                report: Box::new(self.assess_backend(target)),
+            });
+        }
+        self.emit_with_tables(target, &[physical.to_owned()])
+    }
+
+    fn emit_with_tables(
+        &self,
+        target: &BackendTarget,
+        tables: &[String],
+    ) -> Result<DorisCandidate, DorisError> {
         let report = self.assess_backend(target);
         let blocked = [
             Reason::DataLoss,
@@ -100,7 +123,7 @@ impl CompiledQuery {
         let mut non_null_outputs = Vec::new();
         let result = match blocked {
             Some(reason) => Err(reason),
-            None => render(self, &report, &mut non_null_outputs),
+            None => render(self, tables, &report, &mut non_null_outputs),
         };
         match result {
             Ok((sql, params)) => Ok(DorisCandidate {
@@ -296,6 +319,7 @@ fn column(schema: &DFSchema, columns: &[String], expr: &Expr) -> Result<String, 
 
 fn render(
     query: &CompiledQuery,
+    tables: &[String],
     report: &CapabilityReport,
     non_null_outputs: &mut Vec<usize>,
 ) -> Result<(String, Vec<ScalarValue>), Reason> {
@@ -329,7 +353,7 @@ fn render(
     let LogicalPlan::Aggregate(aggregate) = input else {
         return Err(Reason::UnknownOperator);
     };
-    let input = aggregate_source(aggregate, &query.table_names)?;
+    let input = aggregate_source(aggregate, tables)?;
     let row = Scope {
         schema: aggregate.input.schema(),
         columns: &input.columns,

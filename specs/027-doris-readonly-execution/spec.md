@@ -2,6 +2,8 @@
 
 状态为 `implemented`，见[验收记录](evidence.md)及[自动生成的 SQL 与结果](results.txt)。
 
+自 [028](../028-doris-execution-policy/spec.md) 起，下述接受目标快照的执行入口仅供 crate 内部测试。非测试构建通过绑定后的 `BoundReader` 执行。
+
 在本机隔离库验证 [M4.5](../../docs/plans/2026-12-13-semantic-compile-roadmap.md#m45-doris-端到端查询) 的第一条只读路径。`metric-doris` 依赖 `metric-compiler`。仅受控测试调用，既有 API、CLI、编译零扫描和 `Unverified` 结论不变。
 
 `LocalReader::execute` 接受 `CompiledQuery` 和测试环境核实的 Doris `RemoteOnly` 快照，内部调用 `emit_doris`。不接受 SQL 文本或调用者可修改的候选。固定 TCP 回环地址、测试库 `readonly_lab` 和专用 `metric_reader` 用户。配置只含临时端口、密码、查询时限与行数、字节上限。每次执行新建连接，设置并回读 UTC 和查询时限，按位置绑定预处理参数，不拼接值。
