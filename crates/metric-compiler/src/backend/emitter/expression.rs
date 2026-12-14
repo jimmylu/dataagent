@@ -111,6 +111,14 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (Operation::DateTrunc(grain), [arg]) => {
+                let result = sql_type(
+                    &expr
+                        .get_type(self.schema)
+                        .map_err(|_| Reason::UnknownLineage)?,
+                )?;
+                format!("CAST(DATE_TRUNC({arg}, '{}') AS {result})", grain.unit())
+            }
             (Operation::BusinessDate, [arg]) => {
                 let Some(DataType::Timestamp(_, Some(zone))) = detail.intermediate else {
                     return Err(Reason::UnknownOperator);

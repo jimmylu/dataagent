@@ -21,6 +21,7 @@ use datafusion::sql::sqlparser::tokenizer::{Token, TokenWithSpan};
 
 use crate::{CompileError, ErrorCode, Stage};
 
+pub(crate) mod grain;
 mod row;
 pub(crate) use row::{CheckedOp, bind_row, parse_field, round_type, typed_null};
 

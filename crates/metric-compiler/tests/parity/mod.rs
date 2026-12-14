@@ -15,8 +15,10 @@ use metric_compiler::contract::{Column, CompileRequest};
 use metric_compiler::{CompiledQuery, compile_with_source, compile_with_sources};
 
 mod business;
+mod calendar;
 mod lab;
 pub use business::business_cases;
+pub use calendar::time_grain;
 pub use lab::Lab;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;

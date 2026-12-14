@@ -4,7 +4,7 @@
 
 ## 迭代顺序
 
-下一规划切片为 **025 时间分桶**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
+下一规划切片为 **026 时间过滤与日期函数**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M6 高级分析指标 | 待拆分 | 支持跨时间、跨粒度的分析 |
 | M7 指标资产管理与服务治理 | 待拆分 | 管理模型版本、依赖和服务生命周期 |
 
-025 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
+026 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
 
 ## M1 基础语义编译
 
@@ -109,7 +109,7 @@
 | P1 · [022 sql-source-cte](../../specs/022-sql-source-cte/spec.md) | 顶层非递归 CTE，已[验收](../../specs/022-sql-source-cte/evidence.md) | 验证依赖顺序、名称作用域、同表重复引用和展开预算 |
 | P1 · [023 sql-source-union](../../specs/023-sql-source-union/spec.md) | 顶层 UNION，已[验收](../../specs/023-sql-source-union/evidence.md) | 验证关系实例隔离、输出类型对齐、保留重复行与整行去重 |
 | P0 · [024 temporal-types](../../specs/024-temporal-types/spec.md) | Date、Timestamp 与时区，已[差分验收](../../specs/024-temporal-types/evidence.md) | UTC 微秒时间点按指定地区取日期，验证纽约跨日、夏令时跳时与回拨 |
-| P0 · 025 time-grain | 时间分桶 | 验证日、周、月、季度、年分组的起点及跨年边界 |
+| P0 · [025 time-grain](../../specs/025-time-grain/spec.md) | 时间分桶，已[差分验收](../../specs/025-time-grain/evidence.md) | 日、周、月、季度、年分组起点，覆盖跨年周、闰日和业务时区 |
 | P0 · 026 temporal-filter | 时间过滤与日期函数 | 验证时间范围端点、时区转换及过滤与分桶的一致性 |
 
 024—026 按时间类型、分桶、过滤的顺序验证。

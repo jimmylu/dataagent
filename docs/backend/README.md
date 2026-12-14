@@ -148,6 +148,23 @@ dimensions:
 
 `2024-03-10T04:59:59.999999Z` 在纽约仍属于 3 月 9 日，再过一微秒进入 3 月 10 日。省略时区时两条记录都属于 UTC 的 3 月 10 日。NULL 时间点的日期仍为 NULL。显式时区限 `UTC` 或可解析的带斜线 IANA 名称。见[时间类型合同](specs/024-temporal-types/spec.md)。
 
+### 按日历周期分组
+
+[时间分桶请求](crates/metric-cli/tests/fixtures/time_grain.json) 用 `DATE_TRUNC` 取日、周、月、季度和年的起点。周从周一开始，自然季度从 1、4、7、10 月的第一天开始。日期列返回 `date`，UTC 时间点返回周期起点零时的 `timestamp`。NULL 输入仍为 NULL。
+
+```yaml
+dimensions:
+  - name: week_start
+    expr: DATE_TRUNC('week', recorded_on)
+  - name: local_quarter
+    expr: DATE_TRUNC('quarter', CAST(occurred_at AT TIME ZONE 'America/New_York' AS DATE))
+measures:
+  - name: active_weeks
+    expr: COUNT(DISTINCT DATE_TRUNC('week', recorded_on))
+```
+
+消费查询使用公开维度名。`2021-01-01` 的 `week_start` 为 `2020-12-28`。按纽约时间计算时，`2024-04-01T03:59:59.999999Z` 仍属于第一季度，再过一微秒进入第二季度。完整规则见[分桶合同](specs/025-time-grain/spec.md)。
+
 ## 枚举维度值
 
 [纯维度查询](specs/008-dimension-only-query/spec.md) 可列出出现过的地区和金额分组组合。定义仍须包含至少一个度量，查询可以省略 `MEASURE`。在 `GROUP BY` 中显式列出所选的全部公开维度，排序时使用输出名。
@@ -387,16 +404,16 @@ assert_eq!(candidate.report, report);
 
 ### 在本机对照 Doris 与 DataFusion
 
-[014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成订单和广告数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
+[014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
 
 ```bash
 cargo test --workspace --all-features --locked --test doris_execution_parity -- --include-ignored --nocapture
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[61 个用例](specs/024-temporal-types/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度和夏令时边界。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[70 个用例](specs/025-time-grain/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界与日历分桶。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+本轮有 26 个用例的 Doris MySQL 协议缺少非空标记，其中 9 个为新增的分桶用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

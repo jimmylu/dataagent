@@ -48,6 +48,8 @@ mod measure_inputs;
 mod scalar_dimensions;
 #[path = "sql_source/temporal_types.rs"]
 mod temporal_types;
+#[path = "sql_source/time_grain.rs"]
+mod time_grain;
 #[path = "sql_source/typed_aggregates.rs"]
 mod typed_aggregates;
 #[path = "sql_source/union.rs"]

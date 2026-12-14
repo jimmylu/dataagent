@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use datafusion::arrow::datatypes::DataType;
 use datafusion::logical_expr::Operator;
 
+pub use crate::sql::grain::TimeGrain;
 use crate::{CompiledQuery, contract::SEMANTIC_PROFILE};
 
 mod doris;
@@ -84,6 +85,7 @@ pub enum Operation {
     Lower,
     Coalesce,
     BusinessDate,
+    DateTrunc(TimeGrain),
     Round,
     Add,
     Subtract,

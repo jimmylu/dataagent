@@ -9,10 +9,11 @@
 | 调用 | 类型和值 | 输出可空性 |
 |---|---|---|
 | `upper(value)`、`lower(value)` | 一个 utf8 参数，按锁定版 DataFusion 的 Unicode 大小写转换返回 utf8，NULL 传递，空串保留。单独的 NULL 参数按 utf8 定型。 | 沿用 DataFusion 保守的 nullable=true，非空输入也如此。 |
-| `coalesce(first, second, ...)` | 至少两个参数，从左向右取首个非 NULL。支持 utf8、int64、boolean 和 [009 Decimal](../009-decimal-semantics/spec.md)，所有有类型的参数必须同型，裸 NULL 按此类型定型。 | 全部参数可空时结果可空。 |
+| `coalesce(first, second, ...)` | 至少两个参数，从左向右取首个非 NULL。支持 utf8、int64、boolean、[009 Decimal](../009-decimal-semantics/spec.md) 和 [024 date、timestamp](../024-temporal-types/spec.md)，所有有类型的参数必须同型，裸 NULL 按此类型定型。 | 全部参数可空时结果可空。 |
 | `round(value,k)` | [009](../009-decimal-semantics/spec.md) 定义的 Decimal 舍入。 | 继承输入可空性。 |
+| `date_trunc(unit,value)` | [025](../025-time-grain/spec.md) 按日、周、月、季度、年取起点，保留 date 或 timestamp 类型。 | 继承输入可空性。 |
 
-不做隐式类型转换，不开放会话函数、任意 UDF、限定函数名、命名参数、通配符、ALL、DISTINCT、聚合修饰或窗口。CASE 保持顶层，WHEN 谓词、来源 SQL、定义 filter、消费 SQL 的表达式范围不变。COALESCE 可与 [005 整数算术](../005-arithmetic-dimensions/spec.md) 组合。[006](../006-measure-input-expressions/spec.md) 允许在聚合参数中使用这些标量函数。CAST、语言区域配置和后端下推延后。调用方可按公开维度过滤、分组和排序。两种来源的能力标识、HTTP 和 CLI 传输合同、生产零扫描保持不变。
+不做隐式类型转换，不开放会话函数、任意 UDF、限定函数名、命名参数、通配符、ALL、DISTINCT、聚合修饰或窗口。CASE 保持顶层，WHEN 谓词、来源 SQL、定义 filter、消费 SQL 的表达式范围不变。COALESCE 可与 [005 整数算术](../005-arithmetic-dimensions/spec.md) 组合。[006](../006-measure-input-expressions/spec.md) 允许在聚合参数中使用这些标量函数。CAST 限 [024 业务日期转换](../024-temporal-types/spec.md)，可与分桶组合。语言区域配置和生产下推延后。调用方可按公开维度过滤、分组和排序。两种来源的能力标识、HTTP 和 CLI 传输合同、生产零扫描保持不变。
 
 错误为 HTTP 422、CLI 退出 2 写 stderr，定位到 `/metric_view/definition/dimensions/{索引}/expr`。默认阶段 `definition`。函数或参数形式不支持、参数个数错误为 `UNSUPPORTED_SYNTAX`，不可见列为 `UNKNOWN_FIELD`，参数类型错误或 COALESCE 全为裸 NULL 为 `TYPE_ERROR`。保留 `SQL_PARSE_ERROR`。单个表达式超过 16 KiB 或 AST 深度超过 64 返回 `RESOURCE_LIMIT/request`，每层调用和叶节点各计一层。
 

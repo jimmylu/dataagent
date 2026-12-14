@@ -5,6 +5,7 @@ use datafusion::logical_expr::{Expr, Operator};
 
 use super::{Detail, Input, Operation, Outputs, Phase, Reason, Walker};
 use crate::backend::Condition;
+use crate::sql::grain::DateTrunc;
 
 impl Operation {
     pub(in crate::backend) fn conditions(self) -> &'static [Condition] {
@@ -18,7 +19,7 @@ impl Operation {
             Self::Add | Self::Subtract | Self::Multiply => &[PreserveNulls, OverflowError],
             Self::Ratio => &[PreserveNulls, ZeroNull, HalfAwayFromZero, OverflowError],
             Self::Round => &[PreserveNulls, HalfAwayFromZero],
-            Self::BusinessDate => &[PreserveNulls],
+            Self::BusinessDate | Self::DateTrunc(_) => &[PreserveNulls],
             Self::Sum => &[IgnoreNulls, EmptyNull, WideAccumulator, OverflowError],
             Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
             Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
@@ -120,6 +121,12 @@ pub(in crate::backend) fn classify<'expr>(
                 ("count", false, [_]) => Operation::Count,
                 _ => Operation::Unknown,
             }
+        }
+        Expr::ScalarFunction(function)
+            if phase == Phase::Row
+                && let Some(trunc) = function.func.inner().downcast_ref::<DateTrunc>() =>
+        {
+            Operation::DateTrunc(trunc.grain)
         }
         Expr::ScalarFunction(function) => match function.name() {
             "checked_decimal_ratio" if phase == Phase::PostAggregate => {

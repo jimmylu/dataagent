@@ -199,6 +199,11 @@ impl Lab {
         load_table(&mut connection, "order_lines", business::order_lines()?)?;
         load_table(&mut connection, "ad_events", business::ad_events()?)?;
         load_table(&mut connection, "temporal_events", temporal_events()?)?;
+        load_table(
+            &mut connection,
+            "calendar_events",
+            super::calendar::calendar_events()?,
+        )?;
         Ok(Self {
             connection,
             options,

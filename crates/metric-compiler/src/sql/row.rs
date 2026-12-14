@@ -131,6 +131,7 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
     }
     let name = single_ident(&function.name).ok_or_else(|| scope.unsupported(expr))?;
     let (builtin, mut result_type) = match (fold(name).as_str(), list.args.len()) {
+        ("date_trunc", 2) => return bind_date_trunc(expr, &list.args, scope),
         ("round", 2) => return bind_round(expr, &list.args, scope),
         ("upper", 1) => (upper(), Some(ScalarType::Utf8)),
         ("lower", 1) => (lower(), Some(ScalarType::Utf8)),
@@ -152,6 +153,34 @@ fn bind_function(expr: &AstExpr, scope: &Scope<'_>) -> Result<(Expr, ScalarType)
         .map(|arg| arg.unwrap_or_else(|| null.clone()))
         .collect();
     Ok((builtin.call(args), data_type))
+}
+
+fn bind_date_trunc(
+    expr: &AstExpr,
+    args: &[FunctionArg],
+    scope: &Scope<'_>,
+) -> Result<(Expr, ScalarType), CompileError> {
+    let [
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(AstExpr::Value(unit))),
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(value)),
+    ] = args
+    else {
+        return Err(scope.unsupported(expr));
+    };
+    let Value::SingleQuotedString(unit) = &unit.value else {
+        return Err(scope.unsupported(expr));
+    };
+    let grain = super::grain::TimeGrain::parse(unit).ok_or_else(|| {
+        scope.type_error("DATE_TRUNC 粒度限 day、week、month、quarter、year".into())
+    })?;
+    let mut input_type = None;
+    let input = bind_result(value, scope, &mut input_type)?;
+    let (Some(input), Some(kind @ (ScalarType::Date | ScalarType::Timestamp))) =
+        (input, input_type)
+    else {
+        return Err(scope.type_error("DATE_TRUNC 需要 date 或 timestamp 表达式".into()));
+    };
+    Ok((grain.call(input, kind.data_type()), kind))
 }
 
 fn bind_round(

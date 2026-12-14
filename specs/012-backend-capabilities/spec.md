@@ -2,6 +2,8 @@
 
 [024](../024-temporal-types/spec.md) 的 `Operation::BusinessDate` 保留输入时间点、带目标时区的 `intermediate`、日期输出及 `PreserveNulls` 条件。
 
+[025](../025-time-grain/spec.md) 的行级 `Operation::DateTrunc(TimeGrain)` 记录日历粒度、输入和结果类型、列血缘及 `PreserveNulls`。业务日期转换单独保留。
+
 状态为 `implemented`。H1201—H1208 已通过[本地验收](evidence.md)。这是 [M3 路线图](../../docs/plans/2026-12-13-semantic-compile-roadmap.md) 的第一步，为 013 标出 Doris 原生与改写候选、证据缺口和已损失的信息。见[设计决策](decision.md)和[实施计划](plan.md)。
 
 ## 范围

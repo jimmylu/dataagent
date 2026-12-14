@@ -33,6 +33,7 @@ fn emits_without_execution() -> TestResult {
         "source_cte",
         "source_union",
         "temporal_types",
+        "time_grain",
         "computed_dimension",
         "scalar_dimension",
         "arithmetic_dimension",
@@ -74,6 +75,76 @@ fn emits_without_execution() -> TestResult {
             }
             nodes.extend(node.inputs());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn emits_time_grain() -> TestResult {
+    let mut input = request("time_grain")?;
+    input.query =
+        "SELECT local_week, year_start FROM sales_metrics GROUP BY local_week, year_start".into();
+    let compiled = compile(&input)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert_eq!(
+        candidate.params,
+        [ScalarValue::Utf8(Some("America/New_York".into()))]
+    );
+    assert!(candidate.sql.contains("DATE_TRUNC(CAST(CONVERT_TZ("));
+    assert!(candidate.sql.contains(", 'week') AS DATE)"));
+    assert!(candidate.sql.contains(", 'year') AS DATETIME(6))"));
+    for (grain, result) in [
+        (TimeGrain::Week, DataType::Date32),
+        (
+            TimeGrain::Year,
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+        ),
+    ] {
+        let detail = candidate
+            .report
+            .details
+            .iter()
+            .find(|detail| detail.operation == Operation::DateTrunc(grain))
+            .ok_or("missing grain")?;
+        assert_eq!(detail.phase, Phase::Row);
+        assert_eq!(detail.sources, [(0, 1)]);
+        assert_eq!(detail.conditions, [Condition::PreserveNulls]);
+        assert_eq!(
+            detail.result.as_ref().map(|value| &value.data_type),
+            Some(&result)
+        );
+    }
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|detail| detail.operation == Operation::BusinessDate)
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 0), false);
+        compiled.emit_doris(&snapshot)?;
+        snapshot.columns.insert((0, 1), false);
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("lost time")?
+                .reason,
+            Reason::DataLoss
+        );
+        snapshot.columns.clear();
+        snapshot.time_zone = Some("+08:00".into());
+        assert_eq!(
+            compiled
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("bad zone")?
+                .reason,
+            Reason::SettingMismatch
+        );
     }
     Ok(())
 }
