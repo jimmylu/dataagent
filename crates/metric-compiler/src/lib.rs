@@ -197,8 +197,10 @@ pub fn compile_with_source(
     request: &CompileRequest,
     source: Arc<dyn TableProvider>,
 ) -> Result<CompiledQuery, CompileError> {
-    let mut source = Some(source);
-    build(request, |_, _| source.take())
+    let mut first = None;
+    build(request, |index, _| {
+        (*first.get_or_insert(index) == index).then(|| Arc::clone(&source))
+    })
 }
 
 pub fn compile_with_sources(

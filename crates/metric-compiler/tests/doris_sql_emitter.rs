@@ -29,6 +29,7 @@ fn emits_without_execution() -> TestResult {
         "grouped",
         "sql_source",
         "derived_tables",
+        "source_cte",
         "computed_dimension",
         "scalar_dimension",
         "arithmetic_dimension",
@@ -285,6 +286,45 @@ fn emits_measure_filtering() -> TestResult {
             .err()
             .ok_or("unexpected SQL")?;
         assert_eq!(error.reason, Reason::DataLoss);
+    }
+    Ok(())
+}
+
+#[test]
+fn emits_source_cte() -> TestResult {
+    let compiled = compile(&request("source_cte")?)?;
+    let candidate = compiled.emit_doris(&target())?;
+    assert!(
+        candidate
+            .sql
+            .contains("`items` AS t0 LEFT JOIN `items` AS t1 ON t0.`bucket` = t1.`bucket`")
+    );
+    assert!(candidate.sql.contains("t0.`price` AS v0, t1.`price` AS v1"));
+    assert!(!candidate.sql.contains("eligible"));
+    assert_eq!(
+        candidate.params,
+        [0, 10, 0].map(|value| ScalarValue::Int64(Some(value)))
+    );
+    assert_eq!(
+        candidate
+            .report
+            .details
+            .iter()
+            .filter(|detail| detail.operation == Operation::Scan(0))
+            .count(),
+        2
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.columns.insert((0, 2), false);
+        compiled.emit_doris(&snapshot)?;
+        for key in [(0, 0), (0, 1), (0, 3)] {
+            snapshot.columns.insert(key, false);
+            let error = compiled.emit_doris(&snapshot).err().ok_or("lost column")?;
+            assert_eq!(error.reason, Reason::DataLoss);
+            snapshot.columns.remove(&key);
+        }
     }
     Ok(())
 }

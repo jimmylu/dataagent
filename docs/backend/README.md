@@ -37,6 +37,7 @@ curl -sS -H 'Content-Type: application/json' \
 | [表名](specs/001-semantic-compile/spec.md) | [request.json](crates/metric-cli/tests/fixtures/request.json) | `semantic_compile_v1` |
 | [受限 SELECT](specs/002-sql-source/spec.md) | [sql_source.json](crates/metric-cli/tests/fixtures/sql_source.json) | `semantic_compile_sql_source_v1` |
 | [带来源子查询的 SELECT](specs/021-sql-source-derived-tables/spec.md) | [derived_tables.json](crates/metric-cli/tests/fixtures/derived_tables.json) | `semantic_compile_sql_source_v1` |
+| [带非递归 CTE 的 SELECT](specs/022-sql-source-cte/spec.md) | [source_cte.json](crates/metric-cli/tests/fixtures/source_cte.json) | `semantic_compile_sql_source_v1` |
 
 SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和聚合参数只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
 
@@ -54,10 +55,25 @@ LEFT JOIN (SELECT region AS area, views AS shown FROM ad_events
   ON ads.area = sales.group_id
 ```
 
-最多嵌套 8 层子查询，每层最多投影 128 列。整条来源最多一次 JOIN，关联两张不同的物理表。暂不支持 LATERAL、相关引用、CTE、集合操作和子查询内聚合。
+### 用 CTE 复用明细
+
+在 `source` 顶层用 `WITH` 按顺序命名明细。下面的 `peers` 只保留价格达到 10 的行。`eligible` 在两侧独立展开，左侧仍保留低价行。若同一分组两侧各有两行，关联产生四行，聚合时也会计算四行。
+
+```sql
+WITH eligible AS (
+  SELECT bucket AS group_id, price AS net FROM items WHERE cost >= 0
+), peers AS (
+  SELECT group_id, net FROM eligible WHERE net >= 10
+)
+SELECT base.group_id AS category, base.net AS own_price, peer.net AS peer_price
+FROM eligible AS base LEFT JOIN peers AS peer ON base.group_id = peer.group_id
+```
+
+最多声明 8 个 CTE。每条路径的子查询与 CTE 引用合计最多 8 层，每层最多投影 128 列。每个定义和主查询展开后各限一次 JOIN。暂不支持递归或嵌套 WITH、直接物理表自连接、LATERAL、相关引用、集合操作和子查询内聚合。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/derived_tables.json
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/source_cte.json
 ```
 
 ## 定义计算维度
@@ -350,7 +366,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[46 个用例](specs/021-sql-source-derived-tables/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)与来源子查询。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[49 个用例](specs/022-sql-source-cte/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询和 CTE 重复引用。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

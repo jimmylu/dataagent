@@ -26,6 +26,8 @@ mod average_measures;
 mod composite_measures;
 #[path = "sql_source/computed_dimensions.rs"]
 mod computed_dimensions;
+#[path = "sql_source/cte.rs"]
+mod cte;
 #[path = "sql_source/decimal_arithmetic.rs"]
 mod decimal_arithmetic;
 #[path = "sql_source/decimal_ratios.rs"]
@@ -290,7 +292,7 @@ fn rejects_invalid_and_unsupported_source_syntax() -> TestResult {
         "SELECT amount FROM sales s JOIN customers() c ON s.customer_id = c.customer_id",
         "SELECT amount FROM sales WHERE amount IN (SELECT amount FROM sales)",
         "SELECT amount, (SELECT amount FROM sales) AS unused FROM sales",
-        "WITH recent AS (SELECT amount FROM sales) SELECT amount FROM recent",
+        "WITH RECURSIVE recent AS (SELECT amount FROM sales) SELECT amount FROM recent",
         "SELECT amount FROM sales UNION ALL SELECT amount FROM sales",
         "SELECT amount FROM sales INTERSECT SELECT amount FROM sales",
         "SELECT amount FROM sales EXCEPT SELECT amount FROM sales",

@@ -253,6 +253,35 @@ measures:
     Ok(cases)
 }
 
+pub async fn source_cte() -> Result<Vec<Case>> {
+    let batch = items()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut cases = Vec::new();
+    for (name, join, expected) in [
+        (
+            "cte_chain",
+            "LEFT JOIN peers",
+            "1 60 60\n2 5 NULL\nNULL -5 NULL",
+        ),
+        (
+            "cte_repeat",
+            "LEFT JOIN eligible",
+            "1 60 60\n2 5 5\nNULL -5 NULL",
+        ),
+        ("cte_inner", "INNER JOIN peers", "1 60 60"),
+    ] {
+        let mut request = CompileRequest::from_json(include_bytes!(
+            "../../../metric-cli/tests/fixtures/source_cte.json"
+        ))?;
+        request.metric_view.definition = request
+            .metric_view
+            .definition
+            .replace("LEFT JOIN peers", join);
+        cases.push(check_case(name, &request, table.clone(), rows(expected)).await?);
+    }
+    Ok(cases)
+}
+
 pub async fn derived_tables() -> Result<Vec<Case>> {
     let mut providers: BTreeMap<usize, Arc<dyn TableProvider>> = BTreeMap::new();
     for (index, batch) in [business::ad_events()?, items()?].into_iter().enumerate() {

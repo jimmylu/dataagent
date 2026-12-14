@@ -2,7 +2,7 @@
 
 状态为 `implemented`。当前支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。H201—H210 已通过[本地验收](evidence.md)，包括双表内存执行、生产零扫描、语法与预算边界和 HTTP 与 CLI 跨入口一致性。
 
-本切片扩展了 [001 的来源合同](../001-semantic-compile/spec.md#目标与边界)。订单表只有客户编号时，指标作者可以在 `source` 中关联客户表，按地区统计收入，同时让消费查询只看到公开的地区和度量。[Rust 设计的 S03](../../docs/plans/2026-12-11-semantic-layer-rust-design.md) 中的来源子查询由 021 扩展，CTE 留待后续实现。
+本切片扩展了 [001 的来源合同](../001-semantic-compile/spec.md#目标与边界)。订单表只有客户编号时，指标作者可以在 `source` 中关联客户表，按地区统计收入，同时让消费查询只看到公开的地区和度量。[Rust 设计的 S03](../../docs/plans/2026-12-11-semantic-layer-rust-design.md) 中的来源子查询由 021 扩展，来源 CTE 由 022 扩展。
 
 ## 合同增量
 
@@ -48,7 +48,7 @@ Rust 库增加 `compile_with_sources(&CompileRequest, &BTreeMap<usize, Arc<dyn T
 5. 可选 `WHERE` 复用 001 的谓词子集，作用于连接完成后的输入列。`SELECT` 仅投影列，可取别名，按书写顺序产生唯一列名。投影别名仅供外层使用，不可在同层 `WHERE`、`ON` 或其他投影中引用。所有投影都要绑定，包括定义未使用的列。
 6. 定义的 filter、维度和度量仅绑定来源投影后的非限定列。消费查询仍只看公开维度与度量。示例中的 `s.amount` 只在来源内可见，`net` 只在定义内可见。执行顺序为连接 → 来源 WHERE → 投影 → 定义 filter → 消费 WHERE → 001 的聚合、输出、排序与 LIMIT。
 
-[021](../021-sql-source-derived-tables/spec.md) 扩展 FROM 和 JOIN 输入，允许带别名的受限 SELECT 子查询。其余语法均拒绝，包括外层括号包裹的查询、星号、计算列、聚合、MEASURE、DISTINCT、无 FROM、逗号连接、自连接、多次 JOIN、USING、表达式子查询、CTE、集合操作、窗口、排序、分页、锁定、SELECT INTO、DDL、DML 和多语句。消费查询仍不支持 JOIN。目录持久化、DDL 管理、目标 SQL、后端执行、跨引擎关联、自动去重或粒度修正均在范围外。
+[021](../021-sql-source-derived-tables/spec.md) 允许带别名的受限 SELECT 子查询。[022](../022-sql-source-cte/spec.md) 允许顶层非递归 WITH，同一 CTE 可重复引用，同一 catalog 索引可复用 `compile_with_source` 的 provider。其余语法均拒绝，包括外层括号包裹的查询、星号、计算列、聚合、MEASURE、DISTINCT、无 FROM、逗号连接、直接物理表自连接、多次 JOIN、USING、表达式子查询、集合操作、窗口、排序、分页、锁定、SELECT INTO、DDL、DML 和多语句。消费查询仍不支持 JOIN。目录持久化、DDL 管理、目标 SQL、后端执行、跨引擎关联、自动去重或粒度修正均在范围外。
 
 ## 错误与预算
 

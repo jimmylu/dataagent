@@ -81,6 +81,7 @@ fn catalog_error(path: &str, message: impl Into<String>) -> CompileError {
     CompileError::new(ErrorCode::InvalidCatalog, Stage::Catalog, path, message)
 }
 
+#[derive(Clone)]
 pub(crate) struct BoundSource {
     pub plan: sql_source::SourcePlan,
     pub columns: BTreeMap<String, BoundColumn>,
@@ -339,7 +340,7 @@ pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileE
     let view = metric_view::parse(&request.metric_view.definition)?;
     let input = match sql::parse_source(&view.source, SOURCE_PATH)? {
         sql::Source::Table(parts) => bind_table(&parts, &request.catalog)?,
-        sql::Source::Query(query) => sql_source::bind(&query, &request.catalog)?,
+        sql::Source::Query(mut query) => sql_source::bind(&mut query, &request.catalog)?,
     };
     let (columns, schema) = (&input.columns, &input.schema);
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。

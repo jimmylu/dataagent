@@ -16,17 +16,21 @@ use crate::sql::{self, BoundColumn, Relation, Scope, fold};
 use crate::{CompileError, ErrorCode, Stage};
 
 const MAX_DERIVED_DEPTH: usize = 8;
+const MAX_CTES: usize = 8;
 
+#[derive(Clone)]
 pub(crate) enum SourcePlan {
     Table(usize),
     Select(Box<BoundSelect>),
 }
 
+#[derive(Clone)]
 struct BoundInput {
     source: BoundSource,
     qualifier: String,
 }
 
+#[derive(Clone)]
 pub(crate) struct BoundSelect {
     input: BoundInput,
     join: Option<BoundJoin>,
@@ -34,6 +38,7 @@ pub(crate) struct BoundSelect {
     projection: Vec<Expr>,
 }
 
+#[derive(Clone)]
 struct BoundJoin {
     right: BoundInput,
     kind: JoinType,
@@ -54,6 +59,23 @@ impl BoundInput {
 }
 
 impl BoundSource {
+    fn check_expansion(&self, depth: usize, joined: &mut bool) -> Result<(), CompileError> {
+        let SourcePlan::Select(select) = &self.plan else {
+            return Ok(());
+        };
+        if depth > MAX_DERIVED_DEPTH {
+            return Err(depth_limit());
+        }
+        if let Some(join) = &select.join {
+            if *joined {
+                return Err(unsupported("SQL来源展开后最多支持一次JOIN"));
+            }
+            *joined = true;
+            join.right.source.check_expansion(depth + 1, joined)?;
+        }
+        select.input.source.check_expansion(depth + 1, joined)
+    }
+
     fn guard_outer_join_filters(&mut self) {
         let mut plan = &mut self.plan;
         while let SourcePlan::Select(select) = plan {
@@ -97,6 +119,15 @@ impl BoundSource {
     }
 }
 
+fn depth_limit() -> CompileError {
+    CompileError::new(
+        ErrorCode::ResourceLimit,
+        Stage::Request,
+        SOURCE_PATH,
+        format!("来源子查询和CTE引用合计超过上限{MAX_DERIVED_DEPTH}"),
+    )
+}
+
 fn unsupported(message: &str) -> CompileError {
     CompileError::new(
         ErrorCode::UnsupportedSyntax,
@@ -113,6 +144,28 @@ fn alias_name(alias: &Ident) -> Result<String, CompileError> {
     let name = fold(alias);
     check_name(&name, SOURCE_PATH)?;
     Ok(name)
+}
+
+struct Sources<'a> {
+    catalog: &'a Catalog,
+    ctes: BTreeMap<String, BoundSource>,
+}
+
+impl Sources<'_> {
+    fn resolve(&self, parts: &[String]) -> Result<BoundSource, CompileError> {
+        if let [name] = parts
+            && let Some(source) = self.ctes.get(name)
+        {
+            return Ok(source.clone());
+        }
+        bind_table(parts, self.catalog)
+    }
+
+    fn bind(&self, select: SelectSpec<'_>) -> Result<BoundSource, CompileError> {
+        let source = select.bind(self, &mut BTreeSet::new())?;
+        source.check_expansion(0, &mut false)?;
+        Ok(source)
+    }
 }
 
 enum TableRef<'a> {
@@ -136,12 +189,7 @@ impl<'a> TableRef<'a> {
             && alias.at.is_none()
         {
             if depth >= MAX_DERIVED_DEPTH {
-                return Err(CompileError::new(
-                    ErrorCode::ResourceLimit,
-                    Stage::Request,
-                    SOURCE_PATH,
-                    format!("来源子查询嵌套超过上限{MAX_DERIVED_DEPTH}"),
-                ));
+                return Err(depth_limit());
             }
             let select = SelectSpec::parse(subquery, depth + 1, joined)?;
             return Ok(Self::Derived(Box::new(select), &alias.name));
@@ -154,12 +202,12 @@ impl<'a> TableRef<'a> {
 
     fn bind(
         self,
-        catalog: &Catalog,
+        sources: &Sources<'_>,
         tables: &mut BTreeSet<usize>,
     ) -> Result<BoundInput, CompileError> {
         let (mut source, qualifier) = match self {
             Self::Table(parts, alias) => {
-                let source = bind_table(&parts, catalog)?;
+                let source = sources.resolve(&parts)?;
                 if let SourcePlan::Table(index) = source.plan
                     && !tables.insert(index)
                 {
@@ -174,7 +222,7 @@ impl<'a> TableRef<'a> {
                 };
                 (source, qualifier)
             }
-            Self::Derived(select, alias) => (select.bind(catalog, tables)?, alias_name(alias)?),
+            Self::Derived(select, alias) => (select.bind(sources, tables)?, alias_name(alias)?),
         };
         for (name, column) in &mut source.columns {
             column.expr = Expr::Column(Column::new(Some(qualifier.as_str()), name));
@@ -235,10 +283,10 @@ impl<'a> JoinSpec<'a> {
     fn bind(
         self,
         left: &BoundInput,
-        catalog: &Catalog,
+        sources: &Sources<'_>,
         tables: &mut BTreeSet<usize>,
     ) -> Result<BoundJoin, CompileError> {
-        let mut right = self.right.bind(catalog, tables)?;
+        let mut right = self.right.bind(sources, tables)?;
         if left.qualifier == right.qualifier {
             return Err(CompileError::new(
                 ErrorCode::InvalidDefinition,
@@ -321,9 +369,52 @@ fn projection(item: &SelectItem) -> Result<Projection<'_>, CompileError> {
     })
 }
 
-pub(crate) fn bind(query: &Query, catalog: &Catalog) -> Result<BoundSource, CompileError> {
-    let mut joined = false;
-    SelectSpec::parse(query, 0, &mut joined)?.bind(catalog, &mut BTreeSet::new())
+pub(crate) fn bind(query: &mut Query, catalog: &Catalog) -> Result<BoundSource, CompileError> {
+    let with = query.with.take();
+    let mut declarations = Vec::new();
+    if let Some(with) = &with {
+        if with.recursive {
+            return Err(unsupported("SQL来源不支持递归CTE"));
+        }
+        if with.cte_tables.len() > MAX_CTES {
+            return Err(CompileError::new(
+                ErrorCode::ResourceLimit,
+                Stage::Request,
+                SOURCE_PATH,
+                format!("CTE数量超过上限{MAX_CTES}"),
+            ));
+        }
+        for cte in &with.cte_tables {
+            if !cte.alias.columns.is_empty()
+                || cte.alias.at.is_some()
+                || cte.from.is_some()
+                || cte.materialized.is_some()
+            {
+                return Err(unsupported("CTE只支持名称和AS (SELECT ...)"));
+            }
+            let name = alias_name(&cte.alias.name)?;
+            let select = SelectSpec::parse(&cte.query, 0, &mut false)?;
+            declarations.push((name, select));
+        }
+    }
+    let body = SelectSpec::parse(query, 0, &mut false)?;
+    let mut sources = Sources {
+        catalog,
+        ctes: BTreeMap::new(),
+    };
+    for (name, select) in declarations {
+        if sources.ctes.contains_key(&name) {
+            return Err(CompileError::new(
+                ErrorCode::InvalidDefinition,
+                Stage::Definition,
+                SOURCE_PATH,
+                format!("CTE名称{name}重复"),
+            ));
+        }
+        let source = sources.bind(select)?;
+        sources.ctes.insert(name, source);
+    }
+    sources.bind(body)
 }
 
 struct SelectSpec<'a> {
@@ -391,13 +482,13 @@ impl<'a> SelectSpec<'a> {
 
     fn bind(
         self,
-        catalog: &Catalog,
+        sources: &Sources<'_>,
         tables: &mut BTreeSet<usize>,
     ) -> Result<BoundSource, CompileError> {
-        let input = self.table.bind(catalog, tables)?;
+        let input = self.table.bind(sources, tables)?;
         let join = self
             .join
-            .map(|spec| spec.bind(&input, catalog, tables))
+            .map(|spec| spec.bind(&input, sources, tables))
             .transpose()?;
         let relations = std::iter::once(&input)
             .chain(join.as_ref().map(|join| &join.right))
