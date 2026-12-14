@@ -4,7 +4,7 @@
 
 ## 迭代顺序
 
-下一规划切片为 **023 来源 UNION**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
+下一规划切片为 **024 时间类型与时区**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | M6 高级分析指标 | 待拆分 | 支持跨时间、跨粒度的分析 |
 | M7 指标资产管理与服务治理 | 待拆分 | 管理模型版本、依赖和服务生命周期 |
 
-023 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
+024 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
 
 ## M1 基础语义编译
 
@@ -107,12 +107,12 @@
 |---|---|---|
 | P1 · [021 sql-source-derived-tables](../../specs/021-sql-source-derived-tables/spec.md) | 来源子查询，已[验收](../../specs/021-sql-source-derived-tables/evidence.md) | 验证嵌套投影、别名遮蔽、可见列边界和 LEFT JOIN 补空前后的过滤 |
 | P1 · [022 sql-source-cte](../../specs/022-sql-source-cte/spec.md) | 顶层非递归 CTE，已[验收](../../specs/022-sql-source-cte/evidence.md) | 验证依赖顺序、名称作用域、同表重复引用和展开预算 |
-| P1 · 023 sql-source-union | UNION | 验证关系实例隔离、输出类型对齐和重复行处理 |
+| P1 · [023 sql-source-union](../../specs/023-sql-source-union/spec.md) | 顶层 UNION，已[验收](../../specs/023-sql-source-union/evidence.md) | 验证关系实例隔离、输出类型对齐、保留重复行与整行去重 |
 | P0 · 024 temporal-types | Date、Timestamp 与时区 | 明确业务日期、时间点和会话时区，验证跨日及夏令时边界 |
 | P0 · 025 time-grain | 时间分桶 | 验证日、周、月、季度、年分组的起点及跨年边界 |
 | P0 · 026 temporal-filter | 时间过滤与日期函数 | 验证时间范围端点、时区转换及过滤与分桶的一致性 |
 
-024—026 按时间类型、分桶、过滤的顺序验证。如果首批模型优先需要月报或按日筛选，可将时间能力提前至 023 之前。
+024—026 按时间类型、分桶、过滤的顺序验证。
 
 ## M5 多后端执行与一致性
 

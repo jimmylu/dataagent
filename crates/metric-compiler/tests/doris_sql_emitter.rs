@@ -30,6 +30,7 @@ fn emits_without_execution() -> TestResult {
         "sql_source",
         "derived_tables",
         "source_cte",
+        "source_union",
         "computed_dimension",
         "scalar_dimension",
         "arithmetic_dimension",
@@ -287,6 +288,94 @@ fn emits_measure_filtering() -> TestResult {
             .ok_or("unexpected SQL")?;
         assert_eq!(error.reason, Reason::DataLoss);
     }
+    Ok(())
+}
+
+#[test]
+fn emits_source_union() -> TestResult {
+    let mut input = request("source_union")?;
+    input.metric_view.definition = input
+        .metric_view
+        .definition
+        .replace("AS net FROM", "AS net, quantity FROM")
+        .replace("views FROM", "views, clicks FROM")
+        .replace("dimensions:", "filter: net > -10\ndimensions:");
+    let all = compile(&input)?;
+    let candidate = all.emit_doris(&target())?;
+    assert!(candidate.sql.contains("`items` AS t0"));
+    assert!(candidate.sql.contains(" UNION ALL "));
+    assert!(candidate.sql.contains("`ad_events` AS t1"));
+    assert!(!candidate.sql.contains("`clicks`"));
+    assert_eq!(
+        candidate.params,
+        [0, 1, -10].map(|value| ScalarValue::Int64(Some(value)))
+    );
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|detail| detail.operation == Operation::UnionAll)
+    );
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|detail| detail.operation == Operation::Sum && detail.sources == [(0, 2), (1, 1)])
+    );
+    input.metric_view.definition = input.metric_view.definition.replace("UNION ALL", "UNION");
+    let distinct = compile(&input)?;
+    let candidate = distinct.emit_doris(&target())?;
+    assert!(candidate.sql.contains(" UNION DISTINCT "));
+    assert!(candidate.sql.contains("`clicks`"));
+    assert!(
+        candidate
+            .report
+            .details
+            .iter()
+            .any(|detail| detail.operation == Operation::UnionDistinct
+                && detail.conditions.contains(&Condition::ExactDistinct))
+    );
+    for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+        let mut snapshot = target();
+        snapshot.policy = policy;
+        snapshot.approximate_distinct_only = true;
+        all.emit_doris(&snapshot)?;
+        let error = distinct
+            .emit_doris(&snapshot)
+            .err()
+            .ok_or("accepted approximate row deduplication")?;
+        assert_eq!(error.reason, Reason::LossyOperation);
+        snapshot.approximate_distinct_only = false;
+        for key in [(0, 3), (1, 2)] {
+            snapshot.columns.insert(key, false);
+            all.emit_doris(&snapshot)?;
+            let error = distinct
+                .emit_doris(&snapshot)
+                .err()
+                .ok_or("lost distinct key")?;
+            assert_eq!(error.reason, Reason::DataLoss);
+            snapshot.columns.remove(&key);
+        }
+        for key in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 3)] {
+            snapshot.columns.insert(key, false);
+            let error = all.emit_doris(&snapshot).err().ok_or("lost input")?;
+            assert_eq!(error.reason, Reason::DataLoss);
+            snapshot.columns.remove(&key);
+        }
+    }
+    let mut joined = request("source_cte")?;
+    joined.metric_view.definition = joined.metric_view.definition.replace(
+        "\ndimensions:",
+        "\n  UNION ALL SELECT peer.group_id, peer.net, base.net AS other FROM peers peer JOIN eligible base ON peer.group_id = base.group_id\ndimensions:",
+    );
+    let candidate = compile(&joined)?.emit_doris(&target())?;
+    assert!(
+        candidate
+            .sql
+            .contains("`items` AS t2 INNER JOIN `items` AS t3")
+    );
     Ok(())
 }
 

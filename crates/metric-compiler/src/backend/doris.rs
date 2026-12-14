@@ -12,7 +12,9 @@ pub(super) fn assess(target: &BackendTarget, detail: &mut Detail) {
         Reason::MissingSetting
     } else if target.time_zone.as_deref() != Some("+00:00") {
         Reason::SettingMismatch
-    } else if detail.operation == Operation::CountDistinct && target.approximate_distinct_only {
+    } else if target.approximate_distinct_only
+        && detail.conditions.contains(&Condition::ExactDistinct)
+    {
         detail.candidate = Some(Candidate::Unsupported);
         Reason::LossyOperation
     } else {

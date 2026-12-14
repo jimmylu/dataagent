@@ -69,6 +69,8 @@ pub enum Operation {
     Scan(usize),
     InnerJoin,
     LeftJoin,
+    UnionAll,
+    UnionDistinct,
     Filter,
     Project,
     Group,

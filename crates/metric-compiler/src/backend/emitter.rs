@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
+
 use datafusion::common::{DFSchema, JoinType, ScalarValue};
-use datafusion::logical_expr::{Expr, LogicalPlan};
+use datafusion::logical_expr::{Aggregate, Expr, LogicalPlan, Union};
 
 use super::{
     BackendTarget, CapabilityReport, CompiledQuery, Detail, Operation, Phase, Reason, requirements,
@@ -127,10 +129,92 @@ struct Source {
     params: Vec<ScalarValue>,
 }
 
-fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Source, Reason> {
+impl Source {
+    fn select(&self, fields: &[String]) -> String {
+        let mut sql = format!("SELECT {} FROM {}", fields.join(", "), self.from);
+        if !self.predicates.is_empty() {
+            sql.push_str(&format!(" WHERE {}", self.predicates.join(" AND ")));
+        }
+        sql
+    }
+}
+
+struct SourceContext<'a> {
+    tables: std::iter::Enumerate<std::slice::Iter<'a, String>>,
+    required: BTreeSet<String>,
+}
+
+impl SourceContext<'_> {
+    fn require(&mut self, expr: &Expr) {
+        self.required.extend(
+            expr.column_refs()
+                .into_iter()
+                .map(|column| column.name.clone()),
+        );
+    }
+}
+
+fn aggregate_source(aggregate: &Aggregate, tables: &[String]) -> Result<Source, Reason> {
+    let mut context = SourceContext {
+        tables: tables.iter().enumerate(),
+        required: BTreeSet::new(),
+    };
+    for expr in aggregate.group_expr.iter().chain(&aggregate.aggr_expr) {
+        context.require(expr);
+    }
+    source(&aggregate.input, &mut context)
+}
+
+fn union_source(
+    union: &Union,
+    distinct: bool,
+    context: &mut SourceContext<'_>,
+) -> Result<Source, Reason> {
+    let positions = union
+        .schema
+        .fields()
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| distinct || context.required.contains(field.name()))
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    let mut branches = Vec::new();
+    let mut params = Vec::new();
+    for input in &union.inputs {
+        let branch = source(input, context)?;
+        let mut fields = Vec::new();
+        for index in &positions {
+            let value = branch.columns.get(*index).ok_or(Reason::UnknownLineage)?;
+            fields.push(format!("{value} AS c{index}"));
+        }
+        if fields.is_empty() {
+            fields.push("1 AS unit_row".into());
+        }
+        branches.push(branch.select(&fields));
+        params.extend(branch.params);
+    }
+    let operator = if distinct {
+        " UNION DISTINCT "
+    } else {
+        " UNION ALL "
+    };
+    Ok(Source {
+        from: format!("({}) AS merged", branches.join(operator)),
+        columns: (0..union.schema.fields().len())
+            .map(|index| format!("merged.c{index}"))
+            .collect(),
+        predicates: Vec::new(),
+        params,
+    })
+}
+
+fn source(plan: &LogicalPlan, context: &mut SourceContext<'_>) -> Result<Source, Reason> {
+    if let Some((union, distinct)) = requirements::union(plan) {
+        return union_source(union, distinct, context);
+    }
     match plan {
         LogicalPlan::TableScan(scan) if scan.filters.is_empty() && scan.fetch.is_none() => {
-            let table = tables.get(position).ok_or(Reason::UnknownLineage)?;
+            let (position, table) = context.tables.next().ok_or(Reason::UnknownLineage)?;
             let name = table.split('.').map(quote).collect::<Vec<_>>().join(".");
             let columns = plan
                 .schema()
@@ -145,7 +229,7 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
                 params: Vec::new(),
             })
         }
-        LogicalPlan::SubqueryAlias(alias) => source(&alias.input, tables, position),
+        LogicalPlan::SubqueryAlias(alias) => source(&alias.input, context),
         LogicalPlan::Join(join) => {
             let kind = match join.join_type {
                 JoinType::Inner => "INNER",
@@ -155,8 +239,8 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
             let [(left_key, right_key)] = join.on.as_slice() else {
                 return Err(Reason::UnknownOperator);
             };
-            let mut left = source(&join.left, tables, 0)?;
-            let mut right = source(&join.right, tables, 1)?;
+            let mut left = source(&join.left, context)?;
+            let mut right = source(&join.right, context)?;
             if join.filter.is_some() {
                 return Err(Reason::UnknownOperator);
             }
@@ -175,7 +259,7 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
             Ok(left)
         }
         LogicalPlan::Projection(project) => {
-            let mut input = source(&project.input, tables, position)?;
+            let mut input = source(&project.input, context)?;
             input.columns = project
                 .expr
                 .iter()
@@ -184,7 +268,8 @@ fn source(plan: &LogicalPlan, tables: &[String], position: usize) -> Result<Sour
             Ok(input)
         }
         LogicalPlan::Filter(filter) => {
-            let mut input = source(&filter.input, tables, position)?;
+            context.require(&filter.predicate);
+            let mut input = source(&filter.input, context)?;
             let scope = Scope {
                 schema: filter.input.schema(),
                 columns: &input.columns,
@@ -244,7 +329,7 @@ fn render(
     let LogicalPlan::Aggregate(aggregate) = input else {
         return Err(Reason::UnknownOperator);
     };
-    let input = source(&aggregate.input, &query.table_names, 0)?;
+    let input = aggregate_source(aggregate, &query.table_names)?;
     let row = Scope {
         schema: aggregate.input.schema(),
         columns: &input.columns,
@@ -286,10 +371,7 @@ fn render(
     if fields.is_empty() {
         fields.push("1 AS unit_row".into());
     }
-    let mut rows = format!("SELECT {} FROM {}", fields.join(", "), input.from);
-    if !input.predicates.is_empty() {
-        rows.push_str(&format!(" WHERE {}", input.predicates.join(" AND ")));
-    }
+    let rows = input.select(&fields);
     params.extend(input.params);
     let mut grouped = format!("SELECT {} FROM ({rows}) AS src", aggregates.join(", "));
     if !groups.is_empty() {

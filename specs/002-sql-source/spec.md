@@ -41,6 +41,8 @@ Rust 库增加 `compile_with_sources(&CompileRequest, &BTreeMap<usize, Arc<dyn T
 
 ## 来源语法和作用域
 
+[023](../023-sql-source-union/spec.md) 在来源顶层允许一次 UNION，以下 SELECT 规则分别适用于两个分支。
+
 1. 对完整标量先尝试多段表名，成功即沿用 001，即使 catalog 查无此表也不再尝试 SQL。否则按 PG 解析完整输入，只接受一条顶层 `SELECT`，允许末尾有一个分号。YAML 单行和块标量等价。
 2. `FROM` 引用一张表，可再用一次 `JOIN`、`INNER JOIN` 或 `LEFT [OUTER] JOIN` 引用另一张不同的表。按 SQL 中出现顺序逐表应用 001 的全名匹配和整表列校验。保留 001 的视图名冲突检查。不存在默认 schema、外部文件扫描、表函数、会话表或视图递归展开。
 3. 每张表可取别名，省略时以表名最后一段限定列。显式别名遮蔽原表名。限定名在本层必须唯一。列可写 `列` 或 `限定名.列`，未限定时必须恰好命中一张表。不带引号的标识符折为小写，双引号精确匹配。表和投影别名均可省略 AS，折叠后沿用 001 的名称规则。
@@ -48,7 +50,7 @@ Rust 库增加 `compile_with_sources(&CompileRequest, &BTreeMap<usize, Arc<dyn T
 5. 可选 `WHERE` 复用 001 的谓词子集，作用于连接完成后的输入列。`SELECT` 仅投影列，可取别名，按书写顺序产生唯一列名。投影别名仅供外层使用，不可在同层 `WHERE`、`ON` 或其他投影中引用。所有投影都要绑定，包括定义未使用的列。
 6. 定义的 filter、维度和度量仅绑定来源投影后的非限定列。消费查询仍只看公开维度与度量。示例中的 `s.amount` 只在来源内可见，`net` 只在定义内可见。执行顺序为连接 → 来源 WHERE → 投影 → 定义 filter → 消费 WHERE → 001 的聚合、输出、排序与 LIMIT。
 
-[021](../021-sql-source-derived-tables/spec.md) 允许带别名的受限 SELECT 子查询。[022](../022-sql-source-cte/spec.md) 允许顶层非递归 WITH，同一 CTE 可重复引用，同一 catalog 索引可复用 `compile_with_source` 的 provider。其余语法均拒绝，包括外层括号包裹的查询、星号、计算列、聚合、MEASURE、DISTINCT、无 FROM、逗号连接、直接物理表自连接、多次 JOIN、USING、表达式子查询、集合操作、窗口、排序、分页、锁定、SELECT INTO、DDL、DML 和多语句。消费查询仍不支持 JOIN。目录持久化、DDL 管理、目标 SQL、后端执行、跨引擎关联、自动去重或粒度修正均在范围外。
+[021](../021-sql-source-derived-tables/spec.md) 允许带别名的受限 SELECT 子查询。[022](../022-sql-source-cte/spec.md) 允许顶层非递归 WITH，同一 CTE 可重复引用，同一 catalog 索引可复用 `compile_with_source` 的 provider。其余语法均拒绝，包括外层括号包裹的查询、星号、计算列、聚合、MEASURE、SELECT DISTINCT、无 FROM、逗号连接、直接物理表自连接、分支内多次 JOIN、USING、表达式子查询、其他集合操作、窗口、排序、分页、锁定、SELECT INTO、DDL、DML 和多语句。消费查询仍不支持 JOIN。目录持久化、DDL 管理、目标 SQL、后端执行、跨引擎关联、自动去重或粒度修正均在范围外。
 
 ## 错误与预算
 

@@ -6,7 +6,7 @@
 
 允许两侧通过 CTE 引用同一物理表，按各自的过滤条件和 JOIN 粒度保留所有匹配行。直接物理表自连接仍拒绝。`compile_with_source` 的同一个 provider 可供同一 catalog 索引重复使用，`compile_with_sources` 仍按索引注入。生产只编译。能力标识、HTTP、CLI 和消费查询语法不变。
 
-最多 8 个 CTE。每个定义与主查询展开后各自最多一次 JOIN，派生表和 CTE 引用合计每条路径最多 8 层，主查询根不计。沿用 16 KiB、128 列和表达式预算。递归、嵌套 WITH、物化提示、列名列表、DML 和集合操作均拒绝。
+最多 8 个 CTE。每个定义与主查询的每个 SELECT 分支展开后各自最多一次 JOIN，派生表和 CTE 引用合计每条路径最多 8 层，主查询根不计。沿用 16 KiB、128 列和表达式预算。递归、嵌套 WITH、物化提示、列名列表、DML 和 CTE 内集合操作均拒绝。[023](../023-sql-source-union/spec.md) 允许主查询顶层 UNION。
 
 错误沿用 002，默认 `definition` 和 `/metric_view/definition/source`。未知或尚不可见的关系报 `UNKNOWN_RELATION`，隐藏列报 `UNKNOWN_FIELD`，重复名及歧义报 `INVALID_DEFINITION`，语法超范围或多次 JOIN 报 `UNSUPPORTED_SYNTAX`，预算超限报 `RESOURCE_LIMIT/request`。
 

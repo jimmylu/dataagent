@@ -38,8 +38,9 @@ curl -sS -H 'Content-Type: application/json' \
 | [受限 SELECT](specs/002-sql-source/spec.md) | [sql_source.json](crates/metric-cli/tests/fixtures/sql_source.json) | `semantic_compile_sql_source_v1` |
 | [带来源子查询的 SELECT](specs/021-sql-source-derived-tables/spec.md) | [derived_tables.json](crates/metric-cli/tests/fixtures/derived_tables.json) | `semantic_compile_sql_source_v1` |
 | [带非递归 CTE 的 SELECT](specs/022-sql-source-cte/spec.md) | [source_cte.json](crates/metric-cli/tests/fixtures/source_cte.json) | `semantic_compile_sql_source_v1` |
+| [合并两个 SELECT](specs/023-sql-source-union/spec.md) | [source_union.json](crates/metric-cli/tests/fixtures/source_union.json) | `semantic_compile_sql_source_v1` |
 
-SQL 来源允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和聚合参数只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN。
+SQL 来源的每个 SELECT 分支允许显式投影列、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义中的 filter、维度和聚合参数只能引用投影后的列。消费查询只能访问视图公开的维度和度量，仍不支持 JOIN 或 UNION。
 
 双表示例把 `sales` 左连接到 `customers`，按地区统计收入和订单数。未匹配的订单保留，输出列 `region` 可为空。每个匹配行都会参与后续过滤和聚合，客户编号重复可能导致订单被重复计入。
 
@@ -69,11 +70,24 @@ SELECT base.group_id AS category, base.net AS own_price, peer.net AS peer_price
 FROM eligible AS base LEFT JOIN peers AS peer ON base.group_id = peer.group_id
 ```
 
-最多声明 8 个 CTE。每条路径的子查询与 CTE 引用合计最多 8 层，每层最多投影 128 列。每个定义和主查询展开后各限一次 JOIN。暂不支持递归或嵌套 WITH、直接物理表自连接、LATERAL、相关引用、集合操作和子查询内聚合。
+最多声明 8 个 CTE。每条路径的子查询与 CTE 引用合计最多 8 层，每层最多投影 128 列。每个定义和主查询的每个分支展开后各限一次 JOIN。暂不支持递归或嵌套 WITH、直接物理表自连接、LATERAL、相关引用和子查询内聚合。
+
+### 合并两个来源
+
+在 `source` 顶层用 `UNION ALL` 保留两个分支的全部明细。各分支可以使用同一批顶层 CTE。列按位置对齐，列数与对应类型须相同，Decimal 的精度和小数位也须一致。定义使用左侧的列名，任一侧可空则该列可空。
+
+```sql
+SELECT category, amount FROM current_orders
+UNION ALL
+SELECT product_group, paid FROM archived_orders
+```
+
+`UNION` 和 `UNION DISTINCT` 在聚合前按整行去重，相同位置的 NULL 视为相等。例如两笔订单的分类和金额都相同时，只投影这两列会把它们合并。要保留两笔订单，可使用 `UNION ALL` 或在两侧都投影订单编号。暂不支持连续 UNION、CTE 本体或子查询内的集合操作。
 
 ```sh
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/derived_tables.json
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/source_cte.json
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/source_union.json
 ```
 
 ## 定义计算维度
@@ -366,7 +380,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[49 个用例](specs/022-sql-source-cte/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询和 CTE 重复引用。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[55 个用例](specs/023-sql-source-union/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用和 UNION。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

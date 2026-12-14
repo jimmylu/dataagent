@@ -28,7 +28,8 @@
 - [020 业务模型综合验收](../specs/020-business-metric-parity/spec.md) 用订单和广告的 17 个指标验证全局、单维、双维、空集和溢出。固定数据在 DataFusion 和 Doris 上通过[适配后对照](../specs/020-business-metric-parity/evidence.md)。生产编译仍只生成计划，后端结论保持 `Unverified`。
 - [021 来源子查询](../specs/021-sql-source-derived-tables/spec.md) 允许 `FROM` 和 `JOIN` 引用带别名的 SELECT。各层只暴露投影列，最多嵌套 8 层，整条来源仍限一次 JOIN。见[本地与 Doris 差分验收](../specs/021-sql-source-derived-tables/evidence.md)。
 - [022 来源 CTE](../specs/022-sql-source-cte/spec.md) 允许顶层非递归 `WITH` 按声明顺序引用和复用明细。最多 8 个定义，引用和子查询合计最多 8 层，展开后仍限一次 JOIN。见[本地与 Doris 差分验收](../specs/022-sql-source-cte/evidence.md)。
-- 当前不连接数据目录、不持久化模型。集合操作、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
+- [023 来源 UNION](../specs/023-sql-source-union/spec.md) 允许顶层合并两个 SELECT，每个分支展开后各限一次 JOIN。按位置对齐同类型列，ALL 保留重复行，UNION 和 UNION DISTINCT 按整行去重。见[本地与 Doris 差分验收](../specs/023-sql-source-union/evidence.md)。
+- 当前不连接数据目录、不持久化模型。其他集合操作、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。
 - Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。

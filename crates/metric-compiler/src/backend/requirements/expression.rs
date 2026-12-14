@@ -24,6 +24,8 @@ impl Operation {
             Self::Count => &[IgnoreNulls, EmptyZero],
             Self::CountAll => &[EmptyZero, PreserveGrain],
             Self::CountDistinct => &[IgnoreNulls, EmptyZero, ExactDistinct],
+            Self::UnionAll => &[PreserveGrain, PreserveNulls],
+            Self::UnionDistinct => &[ExactDistinct, PreserveNulls],
             Self::Sort { .. } => &[NullOrdering],
             _ => &[],
         }

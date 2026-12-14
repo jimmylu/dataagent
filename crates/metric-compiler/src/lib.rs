@@ -308,10 +308,10 @@ fn build(
 ) -> Result<CompiledQuery, CompileError> {
     let definition = definition::bind(request)?;
     let (mut frame, tables) = source_frame(request, &definition, provider)?;
-    let capability_set = if matches!(definition.input.plan, sql_source::SourcePlan::Select(_)) {
-        contract::SQL_SOURCE_CAPABILITY_SET
-    } else {
+    let capability_set = if matches!(definition.input.plan, sql_source::SourcePlan::Table(_)) {
         contract::CAPABILITY_SET
+    } else {
+        contract::SQL_SOURCE_CAPABILITY_SET
     };
     let mut query = query::bind(&definition, &request.query)?;
     for predicate in [definition.filter.as_ref(), query.filter.as_ref()]

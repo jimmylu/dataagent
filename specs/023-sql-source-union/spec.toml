@@ -1,0 +1,37 @@
+id = "023-sql-source-union"
+status = "implemented"
+
+[[acceptance]]
+id = "H2301"
+test_file = "crates/metric-compiler/tests/sql_source/union.rs"
+test_name = "combines_source_rows"
+
+[[acceptance]]
+id = "H2302"
+test_file = "crates/metric-compiler/tests/sql_source/union.rs"
+test_name = "aligns_union_inputs"
+
+[[acceptance]]
+id = "H2303"
+test_file = "crates/metric-compiler/tests/sql_source/union.rs"
+test_name = "rejects_invalid_unions"
+
+[[acceptance]]
+id = "H2304"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_source_union"
+
+[[acceptance]]
+id = "H2305"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_source_union"
+
+[[acceptance]]
+id = "H2306"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_source_union"
+
+[[acceptance]]
+id = "H2307"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"

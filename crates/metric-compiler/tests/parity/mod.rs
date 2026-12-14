@@ -282,7 +282,7 @@ pub async fn source_cte() -> Result<Vec<Case>> {
     Ok(cases)
 }
 
-pub async fn derived_tables() -> Result<Vec<Case>> {
+fn item_and_ad_providers() -> Result<BTreeMap<usize, Arc<dyn TableProvider>>> {
     let mut providers: BTreeMap<usize, Arc<dyn TableProvider>> = BTreeMap::new();
     for (index, batch) in [business::ad_events()?, items()?].into_iter().enumerate() {
         providers.insert(
@@ -290,6 +290,63 @@ pub async fn derived_tables() -> Result<Vec<Case>> {
             Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?),
         );
     }
+    Ok(providers)
+}
+
+pub async fn source_union() -> Result<Vec<Case>> {
+    let providers = item_and_ad_providers()?;
+    let mut cases = Vec::new();
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../../metric-cli/tests/fixtures/source_union.json"
+    ))?;
+    let definition = request.metric_view.definition.clone();
+    for (name, source, expected) in [
+        ("union_all", definition.clone(), "1 230\n2 5\nNULL -5"),
+        (
+            "union_distinct",
+            definition.replace("UNION ALL", "UNION"),
+            "1 130\n2 5\nNULL -5",
+        ),
+        (
+            "union_full_row",
+            definition
+                .replace("UNION ALL", "UNION DISTINCT")
+                .replace("AS net FROM", "AS net, quantity FROM")
+                .replace("views FROM", "views, clicks FROM"),
+            "1 230\n2 5\nNULL -5",
+        ),
+        (
+            "union_empty",
+            definition
+                .replace("cost >= 0", "cost > 100")
+                .replace("channel = 1", "channel = 99"),
+            "",
+        ),
+        (
+            "union_decimal",
+            definition
+                .replace("price AS net", "amount AS net")
+                .replace("UNION ALL", "UNION")
+                .replace(
+                    "region, views FROM ad_events WHERE channel = 1",
+                    "bucket, amount FROM items WHERE cost >= 0",
+                ),
+            "1 3.011\n2 NULL\nNULL -1.005",
+        ),
+    ] {
+        request.metric_view.definition = source;
+        let compiled = compile_with_sources(&request, &providers)?;
+        cases.push(check_compiled(name, compiled, rows(expected)).await?);
+    }
+    request.metric_view.definition = definition.replace("SUM(net)", "COUNT(*)");
+    request.query = "SELECT MEASURE(total) AS total FROM sales_metrics".into();
+    let compiled = compile_with_sources(&request, &providers)?;
+    cases.push(check_compiled("union_count", compiled, rows("7")).await?);
+    Ok(cases)
+}
+
+pub async fn derived_tables() -> Result<Vec<Case>> {
+    let providers = item_and_ad_providers()?;
     let mut cases = Vec::new();
     for (name, join, predicate, expected) in [
         (

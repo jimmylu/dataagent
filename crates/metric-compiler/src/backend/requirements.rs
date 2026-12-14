@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use datafusion::common::{DFSchema, JoinType, ScalarValue};
-use datafusion::logical_expr::{Expr, ExprSchemable, LogicalPlan};
+use datafusion::logical_expr::{Distinct, Expr, ExprSchemable, LogicalPlan, Union};
 
 use super::{CompiledQuery, Detail, Operation, Phase, Reason, SourceColumn, ValueType};
 
@@ -10,6 +10,17 @@ pub(super) use expression::classify;
 
 type Outputs = BTreeSet<usize>;
 type Sources = BTreeSet<SourceColumn>;
+
+pub(super) fn union(plan: &LogicalPlan) -> Option<(&Union, bool)> {
+    match plan {
+        LogicalPlan::Union(union) => Some((union, false)),
+        LogicalPlan::Distinct(Distinct::All(input)) => match input.as_ref() {
+            LogicalPlan::Union(union) => Some((union, true)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 pub(super) fn filter_predicate(predicate: &Expr) -> &Expr {
     match predicate {
@@ -110,6 +121,38 @@ impl Walker<'_> {
 
     fn walk(&mut self, plan: &LogicalPlan, mut outputs: Vec<Outputs>) -> Vec<Sources> {
         let all: Outputs = (0..self.query.output_schema.len()).collect();
+        if let Some((union, distinct)) = union(plan) {
+            let operation = if distinct {
+                outputs.fill(all.clone());
+                self.path.push(0);
+                Operation::UnionDistinct
+            } else {
+                Operation::UnionAll
+            };
+            let mut columns = vec![Sources::new(); outputs.len()];
+            let mut detail = Detail::new(Phase::Source, operation);
+            for (position, branch) in union.inputs.iter().enumerate() {
+                let origins = self.child(position, branch, outputs.clone());
+                if origins.len() != columns.len() {
+                    detail.reasons.insert(Reason::UnknownLineage);
+                }
+                for (column, sources) in columns.iter_mut().zip(origins) {
+                    column.extend(sources);
+                }
+            }
+            if distinct {
+                self.path.pop();
+            }
+            detail.sources = columns
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Sources>()
+                .into_iter()
+                .collect();
+            self.emit(detail, &all);
+            return columns;
+        }
         match plan {
             LogicalPlan::TableScan(scan) => {
                 let Some(&table) = self.scans.next() else {

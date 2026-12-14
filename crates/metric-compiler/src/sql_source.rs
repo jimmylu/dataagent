@@ -7,7 +7,7 @@ use datafusion::logical_expr::Expr;
 use datafusion::prelude::DataFrame;
 use datafusion::sql::sqlparser::ast::{
     BinaryOperator, Expr as AstExpr, GroupByExpr, Ident, Join, JoinConstraint, JoinOperator, Query,
-    SelectItem, SetExpr, TableFactor,
+    SelectItem, SetExpr, SetOperator, SetQuantifier, TableFactor,
 };
 
 use crate::contract::Catalog;
@@ -22,6 +22,11 @@ const MAX_CTES: usize = 8;
 pub(crate) enum SourcePlan {
     Table(usize),
     Select(Box<BoundSelect>),
+    Union {
+        left: Box<BoundSource>,
+        right: Box<BoundSource>,
+        distinct: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -59,6 +64,45 @@ impl BoundInput {
 }
 
 impl BoundSource {
+    fn union(self, right: Self, distinct: bool) -> Result<Self, CompileError> {
+        let left_fields = self.schema.fields();
+        let right_fields = right.schema.fields();
+        if left_fields.len() != right_fields.len() {
+            return Err(CompileError::new(
+                ErrorCode::InvalidDefinition,
+                Stage::Definition,
+                SOURCE_PATH,
+                "UNION两侧投影列数不一致",
+            ));
+        }
+        let mut columns = self.columns.clone();
+        let mut fields = Vec::with_capacity(left_fields.len());
+        for (index, (left, other)) in left_fields.iter().zip(right_fields).enumerate() {
+            if left.data_type() != other.data_type() {
+                return Err(CompileError::new(
+                    ErrorCode::TypeError,
+                    Stage::Definition,
+                    SOURCE_PATH,
+                    format!("UNION第{}列类型不一致", index + 1),
+                ));
+            }
+            let column = columns
+                .get_mut(left.name())
+                .ok_or_else(|| CompileError::internal("UNION投影缺少绑定列"))?;
+            column.nullable |= other.is_nullable();
+            fields.push(left.as_ref().clone().with_nullable(column.nullable));
+        }
+        Ok(Self {
+            plan: SourcePlan::Union {
+                left: Box::new(self),
+                right: Box::new(right),
+                distinct,
+            },
+            columns,
+            schema: Arc::new(Schema::new(fields)),
+        })
+    }
+
     fn check_expansion(&self, depth: usize, joined: &mut bool) -> Result<(), CompileError> {
         let SourcePlan::Select(select) = &self.plan else {
             return Ok(());
@@ -88,12 +132,38 @@ impl BoundSource {
         &self,
         read: &mut impl FnMut(usize, &SchemaRef) -> Result<DataFrame, CompileError>,
     ) -> Result<DataFrame, CompileError> {
-        let select = match &self.plan {
+        let frame = match &self.plan {
             SourcePlan::Table(index) => return read(*index, &self.schema),
-            SourcePlan::Select(select) => select,
+            SourcePlan::Select(select) => select.frame(read)?,
+            SourcePlan::Union {
+                left,
+                right,
+                distinct,
+            } => {
+                let first = left.frame(read)?;
+                let second = right.frame(read)?;
+                if *distinct {
+                    first.union_distinct(second)
+                } else {
+                    first.union(second)
+                }
+                .map_err(CompileError::planner)?
+            }
         };
-        let mut frame = select.input.frame(read)?;
-        if let Some(join) = &select.join {
+        if frame.schema().fields() != self.schema.fields() {
+            return Err(CompileError::internal("SQL来源投影与绑定的列不一致"));
+        }
+        Ok(frame)
+    }
+}
+
+impl BoundSelect {
+    fn frame(
+        &self,
+        read: &mut impl FnMut(usize, &SchemaRef) -> Result<DataFrame, CompileError>,
+    ) -> Result<DataFrame, CompileError> {
+        let mut frame = self.input.frame(read)?;
+        if let Some(join) = &self.join {
             frame = frame
                 .join(
                     join.right.frame(read)?,
@@ -104,18 +174,14 @@ impl BoundSource {
                 )
                 .map_err(CompileError::planner)?;
         }
-        if let Some(filter) = &select.filter {
+        if let Some(filter) = &self.filter {
             frame = frame
                 .filter(filter.clone())
                 .map_err(CompileError::planner)?;
         }
-        let frame = frame
-            .select(select.projection.clone())
-            .map_err(CompileError::planner)?;
-        if frame.schema().fields() != self.schema.fields() {
-            return Err(CompileError::internal("SQL来源投影与绑定的列不一致"));
-        }
-        Ok(frame)
+        frame
+            .select(self.projection.clone())
+            .map_err(CompileError::planner)
     }
 }
 
@@ -397,7 +463,22 @@ pub(crate) fn bind(query: &mut Query, catalog: &Catalog) -> Result<BoundSource, 
             declarations.push((name, select));
         }
     }
-    let body = SelectSpec::parse(query, 0, &mut false)?;
+    let (body, union) = match query.body.as_ref() {
+        SetExpr::SetOperation {
+            left,
+            op: SetOperator::Union,
+            set_quantifier:
+                quantifier @ (SetQuantifier::All | SetQuantifier::Distinct | SetQuantifier::None),
+            right,
+        } => (
+            SelectSpec::branch(query, left, 0, &mut false)?,
+            Some((
+                SelectSpec::branch(query, right, 0, &mut false)?,
+                *quantifier != SetQuantifier::All,
+            )),
+        ),
+        _ => (SelectSpec::parse(query, 0, &mut false)?, None),
+    };
     let mut sources = Sources {
         catalog,
         ctes: BTreeMap::new(),
@@ -414,7 +495,11 @@ pub(crate) fn bind(query: &mut Query, catalog: &Catalog) -> Result<BoundSource, 
         let source = sources.bind(select)?;
         sources.ctes.insert(name, source);
     }
-    sources.bind(body)
+    let left = sources.bind(body)?;
+    match union {
+        Some((right, distinct)) => left.union(sources.bind(right)?, distinct),
+        None => Ok(left),
+    }
 }
 
 struct SelectSpec<'a> {
@@ -426,8 +511,17 @@ struct SelectSpec<'a> {
 
 impl<'a> SelectSpec<'a> {
     fn parse(query: &'a Query, depth: usize, joined: &mut bool) -> Result<Self, CompileError> {
-        let SetExpr::Select(select) = query.body.as_ref() else {
-            return Err(unsupported("SQL来源只支持顶层SELECT"));
+        Self::branch(query, &query.body, depth, joined)
+    }
+
+    fn branch(
+        query: &'a Query,
+        body: &'a SetExpr,
+        depth: usize,
+        joined: &mut bool,
+    ) -> Result<Self, CompileError> {
+        let SetExpr::Select(select) = body else {
+            return Err(unsupported("SQL来源只支持SELECT或一次顶层UNION"));
         };
         if let Some(clause) = sql::unsupported_clause(query, select) {
             return Err(unsupported(clause));

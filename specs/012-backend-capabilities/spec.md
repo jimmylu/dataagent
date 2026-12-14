@@ -4,6 +4,8 @@
 
 ## 范围
 
+[023](../023-sql-source-union/spec.md) 增加来源操作 `Operation::UnionAll` 与 `Operation::UnionDistinct`。按位置合并血缘，后者需要完整投影行保真。
+
 首版在 `metric-compiler` 提供只读 Rust 评估接口，消费 001—011 编译出的同一份类型化计划。支持表名来源、受限 SELECT、一次 INNER 或 LEFT JOIN。首个目标是 Doris。Druid、PrestoDB 的远端操作均标为未验证，已知的源数据损失仍单独报告。
 
 保留现有 HTTP、CLI、请求 JSON、结果 schema、错误、`capability_set` 和空 `diagnostics`。不引入连接配置、远端探测、SQL 生成、计划改写、执行或自动回退。013 生成 SQL，014 验证执行等价性。012 只给出判断依据和待验证条件。

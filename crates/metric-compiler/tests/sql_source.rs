@@ -48,6 +48,8 @@ mod measure_inputs;
 mod scalar_dimensions;
 #[path = "sql_source/typed_aggregates.rs"]
 mod typed_aggregates;
+#[path = "sql_source/union.rs"]
+mod union;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 type Providers = BTreeMap<usize, Arc<dyn TableProvider>>;
@@ -293,7 +295,7 @@ fn rejects_invalid_and_unsupported_source_syntax() -> TestResult {
         "SELECT amount FROM sales WHERE amount IN (SELECT amount FROM sales)",
         "SELECT amount, (SELECT amount FROM sales) AS unused FROM sales",
         "WITH RECURSIVE recent AS (SELECT amount FROM sales) SELECT amount FROM recent",
-        "SELECT amount FROM sales UNION ALL SELECT amount FROM sales",
+        "SELECT amount FROM sales INTERSECT SELECT amount FROM sales",
         "SELECT amount FROM sales INTERSECT SELECT amount FROM sales",
         "SELECT amount FROM sales EXCEPT SELECT amount FROM sales",
         "SELECT amount, ROW_NUMBER() OVER () AS unused FROM sales",
