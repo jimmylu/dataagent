@@ -1,6 +1,6 @@
 # 025 验收记录
 
-2026-12-14。Rust 1.98.1、DataFusion 55.2.0、Arrow 59.3.2，沿用[完整请求](../../crates/metric-cli/tests/fixtures/time_grain.json)的 PostgreSQL 方言与语义 profile，未增加依赖。见[设计及手工基准](plan.md)和[明细输入](../../crates/metric-compiler/tests/parity/calendar.rs)。
+2026-12-14。Rust 1.98.1、DataFusion 55.2.0、Arrow 59.3.2，沿用[完整请求](../../crates/metric-cli/tests/fixtures/time_grain.json)的 PostgreSQL 方言与语义 profile，未增加依赖。见[设计及手工基准](plan.md)和[明细输入](../../crates/test-support/oracle/calendar.rs)。
 
 ## 基线与失败
 

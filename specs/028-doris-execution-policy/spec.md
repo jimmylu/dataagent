@@ -2,6 +2,8 @@
 
 状态为 `implemented`。见[验收记录](evidence.md)与[实际查询结果](results.txt)。
 
+[031](../031-doris-business-e2e/spec.md) 增加 `LocalReader::bind(Model, ItemsBinding)`，沿用下述绑定与逐次核验规则。`bind_items` 等价于选择 `Model::Items`。
+
 在 [027](../027-doris-readonly-execution/spec.md) 的本机只读连接上增加执行许可。部署侧用 `LocalReader::bind_items(ItemsBinding)` 固定 `internal.readonly_lab` 下的物理表、明细粒度和逐列保真依据。`Some(true)` 表示保真，`Some(false)` 表示已损失，缺失表示未知。查询方只能调用 `BoundReader::execute(&CompileRequest)`，不能传入目标、SQL、许可或连接信息。旧快照执行入口只编译进测试。
 
 只许可 [items 请求](../../crates/metric-doris/src/items.json) 在 027 实测的全局、追加 `WHERE category > 100` 和按 category 升序分组的加权价格计划。按绑定后的完整计划、输出和有序 catalog 核对，包含常量。`CompiledQuery::emit_doris_for_table` 对单个指定逻辑表在生成阶段绑定物理表。原 `emit_doris` 和 012 的 `Unverified` 合同不变。

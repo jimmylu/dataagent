@@ -70,6 +70,47 @@ fn cancels_only_owned_connection() -> TestResult {
 }
 
 #[test]
+fn calendar_wire_contract() -> TestResult {
+    let params = parameters(&[
+        ScalarValue::Date32(Some(19782)),
+        ScalarValue::TimestampMicrosecond(Some(-1), Some("UTC".into())),
+        ScalarValue::Utf8(Some("America/New_York".into())),
+    ])?;
+    assert_eq!(
+        params,
+        [
+            Value::from("2024-02-29"),
+            Value::from("1969-12-31 23:59:59.999999"),
+            Value::from("America/New_York"),
+        ]
+    );
+    for invalid in [
+        ScalarValue::Utf8(Some("untrusted".into())),
+        ScalarValue::TimestampMicrosecond(Some(-1), None),
+    ] {
+        assert_eq!(parameters(&[invalid]), Err(Error::UnsupportedType));
+    }
+    let plan = compile(&CompileRequest::from_json(include_bytes!(
+        "../../metric-cli/tests/fixtures/temporal_filter.json"
+    ))?)?;
+    let push = |date: Value, bytes| {
+        let mut output = Output::new(&plan, Limits { bytes, ..LIMITS })?;
+        output.push([Some(&date), Some(&Value::Int(2))].into_iter())
+    };
+    let leap = Value::Date(2024, 2, 29, 0, 0, 0, 0);
+    push(leap.clone(), 11)?;
+    assert_eq!(push(leap, 10), Err(Error::ByteLimit));
+    for invalid in [
+        Value::Date(2023, 2, 29, 0, 0, 0, 0),
+        Value::Date(2024, 2, 29, 0, 0, 0, 1),
+        Value::Date(0, 0, 0, 0, 0, 0, 0),
+    ] {
+        assert_eq!(push(invalid, 11), Err(Error::Value));
+    }
+    Ok(())
+}
+
+#[test]
 fn encodes_lossless_rows() -> TestResult {
     let encode = |kind: &str, value: ScalarValue| {
         QueryResult {
@@ -365,9 +406,10 @@ fn rejects_invalid_inputs() -> TestResult {
         reader.execute(&plan, &snapshot),
         Err(Error::Rejected(Reason::DataLoss))
     );
-    let dates = CompileRequest::from_json(include_bytes!(
+    let mut dates = CompileRequest::from_json(include_bytes!(
         "../../metric-cli/tests/fixtures/time_grain.json"
     ))?;
+    dates.query = dates.query.replace("week_start", "day_start");
     assert_eq!(
         reader.execute(&compile(&dates)?, &target()),
         Err(Error::UnsupportedType)

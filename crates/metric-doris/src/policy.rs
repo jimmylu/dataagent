@@ -6,7 +6,7 @@ use metric_compiler::{CompiledQuery, compile};
 use mysql::prelude::Queryable;
 use mysql::{Conn, Row};
 
-use super::{Control, Error, LocalReader, QueryResult};
+use super::{Control, Error, LocalReader, Model, QueryResult};
 
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
 const DENIED: Error = Error::Rejected(Reason::ReadBlocked);
@@ -20,6 +20,7 @@ pub struct ItemsBinding {
 
 pub struct BoundReader {
     reader: LocalReader,
+    logical: String,
     table: String,
     columns: Vec<Column>,
     target: BackendTarget,
@@ -28,6 +29,10 @@ pub struct BoundReader {
 
 impl LocalReader {
     pub fn bind_items(self, binding: ItemsBinding) -> Result<BoundReader, Error> {
+        self.bind(Model::Items, binding)
+    }
+
+    pub fn bind(mut self, model: Model, binding: ItemsBinding) -> Result<BoundReader, Error> {
         let table = binding.table;
         if table.is_empty()
             || table.len() > 64
@@ -37,20 +42,7 @@ impl LocalReader {
         {
             return Err(Error::Configuration);
         }
-        let mut template = CompileRequest::from_json(include_bytes!("items.json"))
-            .map_err(|_| Error::Configuration)?;
-        let mut approved = Vec::new();
-        for query in [
-            template.query.clone(),
-            format!("{} WHERE category > 100", template.query),
-            "SELECT category, MEASURE(weighted_price) AS price FROM sales_metrics GROUP BY category ORDER BY category".into(),
-        ] {
-            template.query = query;
-            approved.push(compile(&template).map_err(|_| Error::Configuration)?);
-        }
-        let [logical] = template.catalog.tables.as_slice() else {
-            return Err(Error::Configuration);
-        };
+        let (logical, approved) = model.approved()?;
         let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
         target.build = Some(BUILD.into());
         target.time_zone = Some("+00:00".into());
@@ -65,10 +57,14 @@ impl LocalReader {
         if target.columns.len() != binding.columns.len() {
             return Err(Error::Configuration);
         }
+        if model != Model::Items {
+            self.idle = Some(std::sync::Mutex::new(None));
+        }
         Ok(BoundReader {
             reader: self,
+            logical: logical.name,
             table,
-            columns: logical.columns.clone(),
+            columns: logical.columns,
             target,
             approved,
         })
@@ -110,7 +106,7 @@ impl BoundReader {
         let [table] = request.catalog.tables.as_slice() else {
             return Err(DENIED);
         };
-        if table.name != "items" {
+        if table.name != self.logical {
             return Err(DENIED);
         }
         if table.columns != self.columns {
@@ -125,7 +121,7 @@ impl BoundReader {
         }
         let physical = format!("internal.readonly_lab.{}", self.table);
         let candidate = plan
-            .emit_doris_for_table(&self.target, "items", &physical)
+            .emit_doris_for_table(&self.target, &self.logical, &physical)
             .map_err(|error| Error::Rejected(error.reason))?;
         if candidate
             .report
@@ -179,10 +175,12 @@ fn describe(row: &Row) -> Result<Column, Error> {
     let kind = text(row, "Type").ok_or(Error::Schema)?;
     Ok(Column {
         name: text(row, "Field").ok_or(Error::Schema)?,
-        data_type: if kind == "bigint" {
-            "int64".into()
-        } else {
-            kind
+        data_type: match kind.as_str() {
+            "bigint" => "int64".into(),
+            "datetime(6)" => "timestamp".into(),
+            "date" => kind,
+            decimal if decimal.starts_with("decimal(") => kind,
+            _ => return Err(Error::Schema),
         },
         nullable: match text(row, "Null").as_deref() {
             Some("Yes") => true,

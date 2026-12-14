@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use metric_compiler::ErrorCode;
-use metric_doris::{BoundReader, Error, ItemsBinding, Limits, LocalReader, QueryResponse};
+use metric_doris::{BoundReader, Error, ItemsBinding, Limits, LocalReader, Model, QueryResponse};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -21,6 +21,8 @@ pub struct QueryArgs {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
+    #[serde(default)]
+    model: Model,
     port: u16,
     table: String,
     grain: Option<bool>,
@@ -39,11 +41,14 @@ pub fn reader() -> Result<BoundReader, Error> {
         bytes: source.max_bytes,
         timeout_secs: source.timeout_secs,
     };
-    LocalReader::new(source.port, &password, limits)?.bind_items(ItemsBinding {
-        table: source.table,
-        grain: source.grain,
-        columns: source.columns,
-    })
+    LocalReader::new(source.port, &password, limits)?.bind(
+        source.model,
+        ItemsBinding {
+            table: source.table,
+            grain: source.grain,
+            columns: source.columns,
+        },
+    )
 }
 
 struct Failure {

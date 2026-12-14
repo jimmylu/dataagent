@@ -17,7 +17,7 @@
 
 ## H2605—H2606
 
-`TZ=Pacific/Auckland DORIS_STRICT_PARITY=1 target/debug/deps/doris_execution_parity-14e112da87ae932d --ignored --nocapture` 运行专项构建的集成测试。重建可用 `TZ=Pacific/Auckland DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture`。本机镜像 `apache/doris:all-in-one-4.1.3`，构建 `doris-4.1.3-rc02-7126cf65d96`，会话 `+00:00`，查询超时 15 秒。使用[日历明细](../../crates/metric-compiler/tests/parity/calendar.rs)与[夏令时事件](../../crates/metric-compiler/tests/parity/mod.rs)。测试驱动将 DATE 和 UTC DATETIME(6) 以规范文本绑定到占位符，后者固定六位小数，由候选 SQL 显式转换。
+`TZ=Pacific/Auckland DORIS_STRICT_PARITY=1 target/debug/deps/doris_execution_parity-14e112da87ae932d --ignored --nocapture` 运行专项构建的集成测试。重建可用 `TZ=Pacific/Auckland DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture`。本机镜像 `apache/doris:all-in-one-4.1.3`，构建 `doris-4.1.3-rc02-7126cf65d96`，会话 `+00:00`，查询超时 15 秒。使用[日历明细](../../crates/test-support/oracle/calendar.rs)与[夏令时事件](../../crates/test-support/oracle.rs)。测试驱动将 DATE 和 UTC DATETIME(6) 以规范文本绑定到占位符，后者固定六位小数，由候选 SQL 显式转换。
 
 | 场景 | 手算、DataFusion 和 Doris 的共同结果 |
 |---|---|

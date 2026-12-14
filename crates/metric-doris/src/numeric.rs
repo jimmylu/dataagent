@@ -1,4 +1,6 @@
-use datafusion::arrow::datatypes::{DataType, FieldRef};
+use datafusion::arrow::compute::kernels::cast_utils::Parser;
+use datafusion::arrow::datatypes::{DataType, Date32Type, FieldRef};
+use datafusion::arrow::temporal_conversions::timestamp_us_to_datetime;
 use datafusion::arrow::util::display::array_value_to_string;
 use metric_compiler::CompiledQuery;
 use metric_compiler::backend::DorisCandidate;
@@ -13,10 +15,21 @@ pub(super) fn parameters(params: &[ScalarValue]) -> Result<Vec<Value>, Error> {
         .map(|param| match param {
             ScalarValue::Int64(None) | ScalarValue::Decimal128(None, ..) => Ok(Value::NULL),
             ScalarValue::Int64(Some(number)) => Ok(Value::Int(*number)),
-            ScalarValue::Decimal128(Some(_), ..) => {
+            ScalarValue::Decimal128(Some(_), ..) | ScalarValue::Date32(Some(_)) => {
                 let array = param.to_array().map_err(|_| Error::Value)?;
                 let text = array_value_to_string(&array, 0).map_err(|_| Error::Value)?;
                 Ok(Value::Bytes(text.into_bytes()))
+            }
+            ScalarValue::TimestampMicrosecond(Some(micros), Some(zone))
+                if zone.as_ref() == "UTC" =>
+            {
+                let instant = timestamp_us_to_datetime(*micros).ok_or(Error::Value)?;
+                Ok(Value::from(
+                    instant.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+                ))
+            }
+            ScalarValue::Utf8(Some(zone)) if zone == "America/New_York" => {
+                Ok(Value::from(zone.as_str()))
             }
             _ => Err(Error::UnsupportedType),
         })
@@ -30,6 +43,9 @@ pub(super) fn wire_column(column: &mysql::Column) -> Result<Column, Error> {
     }
     let data_type = match column.column_type() {
         ColumnType::MYSQL_TYPE_LONGLONG => "int64".into(),
+        ColumnType::MYSQL_TYPE_DATE if column.column_length() == 10 && column.decimals() == 0 => {
+            "date".into()
+        }
         ColumnType::MYSQL_TYPE_NEWDECIMAL => {
             let scale = column.decimals();
             let precision = column
@@ -81,6 +97,13 @@ pub(super) fn decimal(bytes: &[u8], precision: u8, scale: u8) -> Result<ScalarVa
 fn decode(kind: &DataType, value: &Value) -> Result<(Option<ScalarValue>, usize), Error> {
     match (kind, value) {
         (_, Value::NULL) => Ok((None, 1)),
+        (DataType::Date32, Value::Date(year, month, day, 0, 0, 0, 0))
+            if (1..=9999).contains(year) =>
+        {
+            let text = format!("{year:04}-{month:02}-{day:02}");
+            let days = Date32Type::parse(&text).ok_or(Error::Value)?;
+            Ok((Some(ScalarValue::Date32(Some(days))), text.len()))
+        }
         (DataType::Int64, Value::Int(number)) => Ok((
             Some(ScalarValue::Int64(Some(*number))),
             number.to_string().len(),
@@ -105,7 +128,7 @@ impl<'plan> Output<'plan> {
         if fields.iter().any(|field| {
             !matches!(
                 field.data_type(),
-                DataType::Int64 | DataType::Decimal128(..)
+                DataType::Int64 | DataType::Decimal128(..) | DataType::Date32
             )
         }) {
             return Err(Error::UnsupportedType);

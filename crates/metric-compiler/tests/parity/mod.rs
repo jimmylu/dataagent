@@ -1,95 +1,22 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use datafusion::arrow::array::{Date32Array, TimestampMicrosecondArray};
-use datafusion::arrow::datatypes::{DataType, TimeUnit};
-use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::catalog::TableProvider;
 use datafusion::datasource::MemTable;
-use datafusion::prelude::SessionContext;
-use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy};
+use metric_compiler::compile_with_sources;
 use metric_compiler::contract::{Column, CompileRequest};
-use metric_compiler::{CompiledQuery, compile_with_source, compile_with_sources};
 
-mod business;
-mod calendar;
 #[path = "../../../test-support/doris.rs"]
 mod cluster;
 mod lab;
-pub use business::business_cases;
-pub use calendar::{temporal_filter, time_grain};
+#[path = "../../../test-support/oracle.rs"]
+mod oracle;
 use cluster::items;
 pub use lab::Lab;
-
-pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
-type Rows = Vec<Vec<Option<String>>>;
-const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
-#[derive(Debug)]
-pub enum Outcome {
-    Rows(Rows),
-    Error(&'static str),
-}
-
-pub struct Case {
-    pub name: &'static str,
-    pub candidate: DorisCandidate,
-    pub expected: Outcome,
-}
-
-impl Case {
-    pub fn compare(&self, schema: &[Column], rows: &Rows) -> Result<()> {
-        let Outcome::Rows(expected) = &self.expected else {
-            return Err("unexpected success".into());
-        };
-        if self.candidate.output_schema != schema || expected != rows {
-            return Err(format!(
-                "{} expected {:?} {expected:?}, got {schema:?} {rows:?}",
-                self.name, self.candidate.output_schema
-            )
-            .into());
-        }
-        Ok(())
-    }
-}
-
-fn rows(text: &str) -> Outcome {
-    Outcome::Rows(
-        text.lines()
-            .map(|line| {
-                line.split_whitespace()
-                    .map(|value| (value != "NULL").then(|| value.to_owned()))
-                    .collect()
-            })
-            .collect(),
-    )
-}
-
-fn batch_schema(batch: &RecordBatch) -> Result<Vec<Column>> {
-    batch
-        .schema()
-        .fields()
-        .iter()
-        .map(|field| {
-            let data_type = match field.data_type() {
-                DataType::Int64 => "int64".to_owned(),
-                DataType::Date32 => "date".into(),
-                DataType::Timestamp(TimeUnit::Microsecond, Some(zone))
-                    if zone.as_ref() == "UTC" =>
-                {
-                    "timestamp".into()
-                }
-                DataType::Decimal128(precision, scale) => format!("decimal({precision},{scale})"),
-                _ => return Err("unexpected Arrow type".into()),
-            };
-            Ok(Column {
-                name: field.name().clone(),
-                data_type,
-                nullable: field.is_nullable(),
-            })
-        })
-        .collect()
-}
+use oracle::calendar::calendar_events;
+use oracle::{BUILD, Rows, business, check_case, check_compiled, rows, temporal_events};
+pub use oracle::{Case, Outcome, Result, business::business_cases, calendar::temporal_filter};
 
 pub async fn cases() -> Result<Vec<Case>> {
     let batch = items()?;
@@ -274,36 +201,73 @@ fn item_and_ad_providers() -> Result<BTreeMap<usize, Arc<dyn TableProvider>>> {
     Ok(providers)
 }
 
-fn temporal_events() -> Result<RecordBatch> {
-    let dates = Date32Array::from(vec![
-        Some(19792),
-        Some(19792),
-        Some(19792),
-        Some(19792),
-        Some(19793),
-        Some(20030),
-        Some(20030),
-        Some(20030),
-        Some(20031),
-        None,
-    ]);
-    let instants = TimestampMicrosecondArray::from(vec![
-        Some(1710046799999999),
-        Some(1710046800000000),
-        Some(1710053999999999),
-        Some(1710054000000000),
-        Some(1710131400000000),
-        Some(1730608200000000),
-        Some(1730611800000000),
-        Some(1730615400000000),
-        Some(1730694600000000),
-        None,
-    ])
-    .with_timezone("UTC");
-    Ok(RecordBatch::try_from_iter_with_nullable([
-        ("recorded_on", Arc::new(dates) as _, true),
-        ("occurred_at", Arc::new(instants) as _, true),
-    ])?)
+pub async fn time_grain() -> Result<Vec<Case>> {
+    let batch = calendar_events()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../../metric-cli/tests/fixtures/time_grain.json"
+    ))?;
+    let mut cases = Vec::new();
+    let grouped = request.query.clone();
+    for (name, dimension, expected) in [
+        (
+            "grain_day",
+            "day_start",
+            "1969-12-31T00:00:00.000000Z 1
+            2020-12-31T00:00:00.000000Z 1
+            2021-01-01T00:00:00.000000Z 1
+            2021-01-03T00:00:00.000000Z 1
+            2021-01-04T00:00:00.000000Z 1
+            2024-02-29T00:00:00.000000Z 1
+            2024-03-31T00:00:00.000000Z 1
+            2024-04-01T00:00:00.000000Z 2
+            NULL 0",
+        ),
+        (
+            "grain_week",
+            "week_start",
+            "1969-12-29 1\n2020-12-28 3\n2021-01-04 1\n2024-02-26 1\n2024-03-25 1\n2024-04-01 2\nNULL 0",
+        ),
+        (
+            "grain_month",
+            "month_start",
+            "1969-12-01 1\n2020-12-01 1\n2021-01-01 3\n2024-02-01 1\n2024-03-01 1\n2024-04-01 2\nNULL 0",
+        ),
+        (
+            "grain_quarter",
+            "quarter_start",
+            "1969-10-01 1\n2020-10-01 1\n2021-01-01 3\n2024-01-01 2\n2024-04-01 2\nNULL 0",
+        ),
+        (
+            "grain_year",
+            "year_start",
+            "1969-01-01T00:00:00.000000Z 1
+            2020-01-01T00:00:00.000000Z 1
+            2021-01-01T00:00:00.000000Z 3
+            2024-01-01T00:00:00.000000Z 4
+            NULL 0",
+        ),
+        (
+            "grain_ny_week",
+            "local_week",
+            "1969-12-29 1\n2020-12-28 4\n2024-02-26 1\n2024-03-25 2\n2024-04-01 1\nNULL 0",
+        ),
+        (
+            "grain_ny_quarter",
+            "local_quarter",
+            "1969-10-01 1\n2020-10-01 2\n2021-01-01 2\n2024-01-01 3\n2024-04-01 1\nNULL 0",
+        ),
+    ] {
+        request.query = grouped.replace("week_start", dimension);
+        cases.push(check_case(name, &request, table.clone(), rows(expected)).await?);
+    }
+    request.query = "SELECT MEASURE(active_weeks) AS weeks FROM sales_metrics".into();
+    cases.push(check_case("grain_distinct", &request, table.clone(), rows("6")).await?);
+    request
+        .query
+        .push_str(" WHERE week_start IS NULL AND week_start IS NOT NULL");
+    cases.push(check_case("grain_empty", &request, table, rows("0")).await?);
+    Ok(cases)
 }
 
 pub async fn temporal_types() -> Result<Vec<Case>> {
@@ -406,12 +370,12 @@ pub async fn source_union() -> Result<Vec<Case>> {
     ] {
         request.metric_view.definition = source;
         let compiled = compile_with_sources(&request, &providers)?;
-        cases.push(check_compiled(name, compiled, rows(expected)).await?);
+        cases.push(check_compiled(name, &request, compiled, rows(expected)).await?);
     }
     request.metric_view.definition = definition.replace("SUM(net)", "COUNT(*)");
     request.query = "SELECT MEASURE(total) AS total FROM sales_metrics".into();
     let compiled = compile_with_sources(&request, &providers)?;
-    cases.push(check_compiled("union_count", compiled, rows("7")).await?);
+    cases.push(check_compiled("union_count", &request, compiled, rows("7")).await?);
     Ok(cases)
 }
 
@@ -442,80 +406,9 @@ pub async fn derived_tables() -> Result<Vec<Case>> {
             .replace("LEFT JOIN", join)
             .replace(") AS matched", &format!(") AS matched{predicate}"));
         let compiled = compile_with_sources(&request, &providers)?;
-        cases.push(check_compiled(name, compiled, rows(expected)).await?);
+        cases.push(check_compiled(name, &request, compiled, rows(expected)).await?);
     }
     Ok(cases)
-}
-
-async fn check_case(
-    name: &'static str,
-    request: &CompileRequest,
-    table: Arc<MemTable>,
-    expected: Outcome,
-) -> Result<Case> {
-    check_compiled(name, compile_with_source(request, table)?, expected).await
-}
-
-async fn check_compiled(
-    name: &'static str,
-    compiled: CompiledQuery,
-    expected: Outcome,
-) -> Result<Case> {
-    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
-    target.build = Some(BUILD.into());
-    target.time_zone = Some("+00:00".into());
-    let candidate = compiled.emit_doris(&target)?;
-    let execution = SessionContext::new()
-        .execute_logical_plan(compiled.logical_plan().clone())
-        .await?
-        .collect()
-        .await;
-    let case = Case {
-        name,
-        candidate,
-        expected,
-    };
-    match (&case.expected, execution) {
-        (Outcome::Rows(_), Ok(batches)) => {
-            let mut actual = Vec::new();
-            for batch in batches {
-                assert_eq!(batch_schema(&batch)?, compiled.output_schema());
-                for index in 0..batch.num_rows() {
-                    let mut values = Vec::new();
-                    for column in batch.columns() {
-                        values.push(if column.is_null(index) {
-                            None
-                        } else if let Some(times) =
-                            column.as_any().downcast_ref::<TimestampMicrosecondArray>()
-                        {
-                            Some(
-                                times
-                                    .value_as_datetime(index)
-                                    .ok_or("timestamp range")?
-                                    .format("%Y-%m-%dT%H:%M:%S%.6fZ")
-                                    .to_string(),
-                            )
-                        } else {
-                            Some(array_value_to_string(column, index)?)
-                        });
-                    }
-                    actual.push(values);
-                }
-            }
-            case.compare(compiled.output_schema(), &actual)?;
-        }
-        (Outcome::Error(kind), Err(error)) if error.to_string().to_lowercase().contains(kind) => {
-            println!("{name} DataFusion {error}");
-        }
-        (_, other) => {
-            return Err(format!("{name}: unexpected DataFusion outcome {other:?}").into());
-        }
-    }
-    println!(
-        "{name} local={:?} sql={} params={:?}",
-        case.expected, case.candidate.sql, case.candidate.params
-    );
-    Ok(case)
 }
 
 pub struct Budget {

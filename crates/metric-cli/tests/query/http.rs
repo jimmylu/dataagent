@@ -6,6 +6,9 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
+#[path = "business.rs"]
+mod business;
+
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 struct Server(Child, String);

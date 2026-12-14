@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn calendar_events() -> Result<RecordBatch> {
+pub fn calendar_events() -> Result<RecordBatch> {
     let dates = Date32Array::from(vec![
         Some(-1),
         Some(18627),
@@ -32,80 +32,11 @@ pub(super) fn calendar_events() -> Result<RecordBatch> {
     ])?)
 }
 
-pub async fn time_grain() -> Result<Vec<Case>> {
-    let batch = calendar_events()?;
-    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
-    let mut request = CompileRequest::from_json(include_bytes!(
-        "../../../metric-cli/tests/fixtures/time_grain.json"
-    ))?;
-    let mut cases = Vec::new();
-    let grouped = request.query.clone();
-    for (name, dimension, expected) in [
-        (
-            "grain_day",
-            "day_start",
-            "1969-12-31T00:00:00.000000Z 1
-            2020-12-31T00:00:00.000000Z 1
-            2021-01-01T00:00:00.000000Z 1
-            2021-01-03T00:00:00.000000Z 1
-            2021-01-04T00:00:00.000000Z 1
-            2024-02-29T00:00:00.000000Z 1
-            2024-03-31T00:00:00.000000Z 1
-            2024-04-01T00:00:00.000000Z 2
-            NULL 0",
-        ),
-        (
-            "grain_week",
-            "week_start",
-            "1969-12-29 1\n2020-12-28 3\n2021-01-04 1\n2024-02-26 1\n2024-03-25 1\n2024-04-01 2\nNULL 0",
-        ),
-        (
-            "grain_month",
-            "month_start",
-            "1969-12-01 1\n2020-12-01 1\n2021-01-01 3\n2024-02-01 1\n2024-03-01 1\n2024-04-01 2\nNULL 0",
-        ),
-        (
-            "grain_quarter",
-            "quarter_start",
-            "1969-10-01 1\n2020-10-01 1\n2021-01-01 3\n2024-01-01 2\n2024-04-01 2\nNULL 0",
-        ),
-        (
-            "grain_year",
-            "year_start",
-            "1969-01-01T00:00:00.000000Z 1
-            2020-01-01T00:00:00.000000Z 1
-            2021-01-01T00:00:00.000000Z 3
-            2024-01-01T00:00:00.000000Z 4
-            NULL 0",
-        ),
-        (
-            "grain_ny_week",
-            "local_week",
-            "1969-12-29 1\n2020-12-28 4\n2024-02-26 1\n2024-03-25 2\n2024-04-01 1\nNULL 0",
-        ),
-        (
-            "grain_ny_quarter",
-            "local_quarter",
-            "1969-10-01 1\n2020-10-01 2\n2021-01-01 2\n2024-01-01 3\n2024-04-01 1\nNULL 0",
-        ),
-    ] {
-        request.query = grouped.replace("week_start", dimension);
-        cases.push(check_case(name, &request, table.clone(), rows(expected)).await?);
-    }
-    request.query = "SELECT MEASURE(active_weeks) AS weeks FROM sales_metrics".into();
-    cases.push(check_case("grain_distinct", &request, table.clone(), rows("6")).await?);
-    request
-        .query
-        .push_str(" WHERE week_start IS NULL AND week_start IS NOT NULL");
-    cases.push(check_case("grain_empty", &request, table, rows("0")).await?);
-    Ok(cases)
-}
-
 pub async fn temporal_filter() -> Result<Vec<Case>> {
     let batch = calendar_events()?;
     let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
     let mut request = CompileRequest::from_json(include_bytes!(
-        "../../../metric-cli/tests/fixtures/temporal_filter.json"
+        "../../metric-cli/tests/fixtures/temporal_filter.json"
     ))?;
     let mut cases = vec![
         check_case(
@@ -132,7 +63,7 @@ pub async fn temporal_filter() -> Result<Vec<Case>> {
     request.query = request.query.replace("2024-03-31", "2024-04-01");
     cases.push(check_case("filter_group_empty", &request, table.clone(), rows("")).await?);
     request = CompileRequest::from_json(include_bytes!(
-        "../../../metric-cli/tests/fixtures/temporal_types.json"
+        "../../metric-cli/tests/fixtures/temporal_types.json"
     ))?;
     request.catalog.tables[0].name = "calendar_events".into();
     request.metric_view.definition = request
@@ -160,7 +91,7 @@ pub async fn temporal_filter() -> Result<Vec<Case>> {
     let batch = temporal_events()?;
     let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
     let mut request = CompileRequest::from_json(include_bytes!(
-        "../../../metric-cli/tests/fixtures/temporal_types.json"
+        "../../metric-cli/tests/fixtures/temporal_types.json"
     ))?;
     let grouped = request.query.clone();
     for (name, predicate, expected) in [

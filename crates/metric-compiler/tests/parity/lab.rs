@@ -83,7 +83,7 @@ impl Lab {
         load_table(
             &mut connection,
             "calendar_events",
-            super::calendar::calendar_events()?,
+            super::calendar_events()?,
         )?;
         Ok(Self {
             connection,

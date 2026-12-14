@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::time::Duration;
 
 use datafusion::common::ScalarValue;
@@ -11,6 +12,8 @@ use mysql::{Conn, OptsBuilder};
 
 mod control;
 pub use control::{CancelHandle, Control, control};
+mod models;
+pub use models::Model;
 mod numeric;
 use numeric::{Output, parameters, wire_column};
 mod policy;
@@ -96,6 +99,7 @@ fn query_error(error: mysql::Error) -> Error {
 pub struct LocalReader {
     options: OptsBuilder,
     limits: Limits,
+    idle: Option<Mutex<Option<Conn>>>,
 }
 
 impl LocalReader {
@@ -119,7 +123,23 @@ impl LocalReader {
                 u64::from(limits.timeout_secs) + 5,
             )))
             .write_timeout(Some(Duration::from_secs(5)));
-        Ok(Self { options, limits })
+        Ok(Self {
+            options,
+            limits,
+            idle: None,
+        })
+    }
+
+    fn checkout(&self) -> Result<Conn, Error> {
+        if let Some(idle) = &self.idle {
+            let cached = idle.lock().map_err(|_| Error::Session)?.take();
+            if let Some(mut connection) = cached
+                && connection.ping().is_ok()
+            {
+                return Ok(connection);
+            }
+        }
+        Conn::new(self.options.clone()).map_err(|_| Error::Connection)
     }
 
     #[cfg(test)]
@@ -174,16 +194,23 @@ impl LocalReader {
         }
         let output = Output::new(plan, self.limits)?;
         let params = parameters(&candidate.params)?;
-        let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
+        let mut connection = self.checkout()?;
         let execute = |connection: &mut Conn| {
             self.configure(connection)?;
             verify(connection)?;
             Self::read(connection, output, candidate, params)
         };
-        match control {
+        let result = match control {
             Some(control) => control.run(self, &mut connection, execute),
             None => execute(&mut connection),
+        }?;
+        if let Some(idle) = &self.idle {
+            let mut slot = idle.lock().map_err(|_| Error::Session)?;
+            if slot.is_none() {
+                *slot = Some(connection);
+            }
         }
+        Ok(result)
     }
 
     fn read(
@@ -192,8 +219,9 @@ impl LocalReader {
         candidate: DorisCandidate,
         params: Vec<mysql::Value>,
     ) -> Result<QueryResult, Error> {
+        let statement = connection.prep(&candidate.sql).map_err(query_error)?;
         let mut result = connection
-            .exec_iter(&candidate.sql, params)
+            .exec_iter(&statement, params)
             .map_err(query_error)?;
         let wire = result
             .columns()
@@ -211,6 +239,8 @@ impl LocalReader {
         if result.iter().is_some() {
             return Err(Error::Schema);
         }
+        drop(result);
+        connection.close(statement).map_err(query_error)?;
         output.finish(&candidate, wire)
     }
 }

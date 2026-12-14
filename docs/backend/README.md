@@ -428,13 +428,13 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 [示例请求](crates/metric-doris/src/items.json) 经编译、参数绑定和只读执行，返回加权单价 `8.5000`、金额合计 `2.006` 和去重人数 `2`。测试还检查分组、空集、写入拒绝、超时、结果预算及错误后的重新查询。见[验收记录](specs/027-doris-readonly-execution/evidence.md)。
 
-这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 和 `POST /v1/compile` 保持离线。
+027 验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 和 `POST /v1/compile` 保持离线。
 
 ### Doris 数据源绑定与执行许可
 
 [028](specs/028-doris-execution-policy/spec.md) 将执行权限限定在 `metric-doris` 的 `BoundReader`。部署侧调用 `LocalReader::bind_items` 时提供 `ItemsBinding`，其中 `table` 是 `internal.readonly_lab` 下的物理表名，`grain` 声明是否保留原始明细，`columns` 按逻辑列名声明值是否保真。`false` 表示已损失，缺失表示未知。两种情况都会阻止依赖该信息的查询。部署方需另行核实上游装载过程。
 
-查询侧向 `BoundReader::execute` 传入原 `CompileRequest`。目前只接受示例 `items` 的全局计划、追加 `WHERE category > 100` 的计划和按 `category` 升序分组的加权单价计划。每次执行都用只读连接检查 FE/BE 构建、会话、DUP 表模型和有序列定义。`emit_doris` 生成的候选本身没有执行权限。
+查询侧向 `BoundReader::execute` 传入原 `CompileRequest`。默认 `items` 只接受全局计划、追加 `WHERE category > 100` 的计划和按 `category` 升序分组的加权单价计划。每次执行都用只读连接检查 FE/BE 构建、会话、DUP 表模型和有序列定义。`emit_doris` 生成的候选本身没有执行权限。
 
 在上述本机 Docker 环境中单独运行绑定、表结构漂移与撤权测试。
 
@@ -481,6 +481,30 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 提交期间可从另一个终端对同一个 URL 发送带相同认证头的 `DELETE`。202 只表示已受理，原 POST 返回 409 `CANCELLED` 才表示取消完成。两个工作名额独立于编译接口。`timeout_secs` 同时约束整个 HTTP 查询，504 后清理可能仍在进行。若返回 `CANCEL_UNCONFIRMED`，需核查后端会话、控制权限和连接状态，确认清理完成后重启服务。详见 [030 查询合同](specs/030-doris-query-api/spec.md)。
 
 为避免静默截断，CLI 和 HTTP 都要求 Doris 会话保留 `sql_select_limit=9223372036854775807` 与 `default_order_by_limit=-1`。其他设置会返回 `SESSION_FAILED`，应用不会覆盖部署方的行数限制。
+
+### Doris 业务模型
+
+[031](specs/031-doris-business-e2e/spec.md) 在 `METRIC_DORIS_CONFIG` 中增加可选的 `model`。每个进程绑定一张逻辑表，`table` 仍是部署方核验过的物理表。修改配置后需重启 HTTP 服务。业务模型每个绑定最多保留一条空闲连接，复用时重新检查会话和物理表。失败的查询不会自动重试。
+
+| `model` | 已验证请求 |
+|---|---|
+| `items`（默认） | 028 的三个计划 |
+| `order_lines`、`ad_events` | [订单](crates/metric-doris/src/models/commerce_metrics.json)与[广告](crates/metric-doris/src/models/advertising_metrics.json)各六个计划，含分组、空集及溢出 |
+| `calendar_events` | [季度过滤](crates/metric-doris/src/models/temporal_filter.json)、闰日、纪元前一微秒及空集，共六个计划 |
+| `temporal_events` | [纽约春秋时间区间、业务日和重复小时](crates/test-support/oracle/calendar.rs)，共五个计划 |
+
+以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
+
+```sh
+export METRIC_DORIS_CONFIG='{"model":"order_lines","port":9030,"table":"detail_order_lines","grain":true,"columns":{"region":true,"channel":true,"order_id":true,"user_id":true,"paid":true,"unit_price":true,"quantity":true,"discount":true,"refund":true,"line_cost":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/models/commerce_metrics.json
+```
+
+时间表要求 `recorded_on` 为 DATE，`occurred_at` 为存放 UTC 微秒的 DATETIME(6)。只有与许可计划匹配的时间边界可执行。日期输出 `YYYY-MM-DD` 计 10 字节。用本机临时容器复验全部业务请求及连接恢复，无需手动配库。
+
+```sh
+cargo test --workspace --all-features --locked --test query -- --include-ignored http::business --test-threads=1 --nocapture
+```
 
 ### 在本机对照 Doris 与 DataFusion
 

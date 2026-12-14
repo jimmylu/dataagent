@@ -1,6 +1,6 @@
 # 020 验收记录
 
-2026-12-14，Cargo 1.98.1，DataFusion 55.2.0，使用锁定依赖、PostgreSQL 方言及现有语义 profile。测试请求为[订单](../../crates/metric-cli/tests/fixtures/commerce_metrics.json)和[广告](../../crates/metric-cli/tests/fixtures/advertising_metrics.json)。见[口径](decision.md)、[固定输入](plan.md)、[分组人工期望及类型](../../crates/metric-compiler/tests/parity/business.rs)和[自动 SQL、参数、协议与实测记录](results.txt)。
+2026-12-14，Cargo 1.98.1，DataFusion 55.2.0，使用锁定依赖、PostgreSQL 方言及现有语义 profile。测试请求为[订单](../../crates/metric-cli/tests/fixtures/commerce_metrics.json)和[广告](../../crates/metric-cli/tests/fixtures/advertising_metrics.json)。见[口径](decision.md)、[固定输入](plan.md)、[分组人工期望及类型](../../crates/test-support/oracle/business.rs)和[自动 SQL、参数、协议与实测记录](results.txt)。
 
 ## H2001 与 H2004
 

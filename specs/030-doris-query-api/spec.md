@@ -2,6 +2,8 @@
 
 状态为 `implemented`，见[本机验收记录](evidence.md)和[实际响应](results.jsonl)。
 
+[031](../031-doris-business-e2e/spec.md) 在同一路由下增加可选的业务模型绑定及空闲连接复用。默认 `items` 仍沿用下述三个计划和每次新建连接的行为。
+
 `metric serve` 默认只提供原有编译和探活接口。显式 `--enable-query` 要求回环监听、[029 部署配置](../029-doris-query-cli/spec.md)和独立的 `METRIC_QUERY_TOKEN`（32 至 128 位 ASCII 字母或数字，部署方随机生成）。单个 Bearer 身份仅可访问 `local`，仅可取消该身份在本进程提交的活动任务。配置错误拒绝启动。`/readyz` 继续只证明离线编译可用。
 
 `POST /v1/query/local/{id}` 和同路径 `DELETE` 要求唯一的 `Authorization: Bearer <token>`。每次 POST 由调用方生成新的规范小写 UUID v4，便于请求未返回时取消。POST 采用 `application/json`，正文沿用 [001 编译请求](../001-semantic-compile/spec.md) 和 256 KiB 上限。只执行 [028 许可](../028-doris-execution-policy/spec.md) 的三个计划。成功 200 与 029 共用 `query_id`、`schema`、`rows`。错误只含 `query_id`（身份、来源或标识无效时为 null）和 `error.code/stage`。

@@ -7,6 +7,7 @@ async fn checks_temporal_filter() -> Result<()> {
     let cases = parity::temporal_filter().await?;
     assert_eq!(cases.len(), 11);
     for case in cases {
+        metric_compiler::contract::CompileRequest::from_json(case.request.as_bytes())?;
         assert_eq!(
             case.candidate.report.conclusion,
             metric_compiler::backend::Conclusion::Unverified

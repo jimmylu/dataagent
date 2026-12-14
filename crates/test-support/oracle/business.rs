@@ -16,7 +16,7 @@ fn money(cents: [Option<i128>; 5]) -> Result<ArrayRef> {
     ))
 }
 
-pub(super) fn order_lines() -> Result<RecordBatch> {
+pub fn order_lines() -> Result<RecordBatch> {
     Ok(RecordBatch::try_from_iter_with_nullable([
         ("region", integers([1, 1, 1, 2, 2]), true),
         ("channel", integers([1, 1, 2, 1, 2]), true),
@@ -43,7 +43,7 @@ pub(super) fn order_lines() -> Result<RecordBatch> {
     ])?)
 }
 
-pub(super) fn ad_events() -> Result<RecordBatch> {
+pub fn ad_events() -> Result<RecordBatch> {
     Ok(RecordBatch::try_from_iter_with_nullable([
         ("region", integers([1, 1, 1, 2, 2]), true),
         ("channel", integers([1, 1, 2, 1, 2]), true),
@@ -72,7 +72,7 @@ fn table(batch: RecordBatch) -> Result<Arc<MemTable>> {
 
 fn commerce() -> Result<Model> {
     Ok(Model {
-        request: include_bytes!("../../../metric-cli/tests/fixtures/commerce_metrics.json"),
+        request: include_bytes!("../../metric-cli/tests/fixtures/commerce_metrics.json"),
         table: table(order_lines()?)?,
         measures: &[
             ("gmv", "decimal(38,2)", true),
@@ -91,7 +91,7 @@ fn commerce() -> Result<Model> {
 
 fn advertising() -> Result<Model> {
     Ok(Model {
-        request: include_bytes!("../../../metric-cli/tests/fixtures/advertising_metrics.json"),
+        request: include_bytes!("../../metric-cli/tests/fixtures/advertising_metrics.json"),
         table: table(ad_events()?)?,
         measures: &[
             ("impressions", "int64", true),

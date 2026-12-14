@@ -1,7 +1,7 @@
 # 020 实施计划
 
 1. 在 `metric-cli/tests/fixtures` 下提供可直接编译的全局查询，用 `compile.rs` 和 `doris_sql_emitter.rs` 覆盖传输、错误、候选和零扫描。
-2. 在 `metric-compiler/tests/parity/business.rs` 固定原始数据、各粒度查询及人工期望。共用同一批 Arrow 数值创建 MemTable 与临时 Doris 表，避免两份输入漂移。期望列独立于编译结果。
+2. 在 `test-support/oracle/business.rs` 固定原始数据、各粒度查询及人工期望。共用同一批 Arrow 数值创建 MemTable 与临时 Doris 表，避免两份输入漂移。期望列独立于编译结果。
 3. 复用 014 的本地执行、预算、协议验证及清理。维度升序并在第二维降序。独立验证分组空集、聚合溢出、NULL 和精确计数。对比业务样本不能证明所有数据等价。
 4. 跑专项、Docker 差分及 `python3 scripts/check.py`，保存实际命令与结果。无新依赖，不开放生产远端执行。
 

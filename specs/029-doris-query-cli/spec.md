@@ -2,6 +2,8 @@
 
 状态为 `implemented`，见[验收记录](evidence.md)和[实际查询响应](results.jsonl)。
 
+[031](../031-doris-business-e2e/spec.md) 在下述配置中增加可选的 `model`，补充业务与日期计划。省略该字段时保持 029 的 `items` 合同。
+
 `metric query --source local` 接受 [001](../001-semantic-compile/spec.md) 的两种输入合同。完整请求 `--request <文件|->`，或 `--name <名称> --metric-view <YAML文件> --catalog <JSON文件> --query <文件|->`。`-` 读取 stdin。沿用请求大小与结构预算。原 `metric compile` 和 HTTP 编译继续离线。
 
 仅部署环境可配置 `METRIC_DORIS_CONFIG` JSON 和独立的 `METRIC_DORIS_PASSWORD`。前者含 `port`、`table`、`grain`、按列名声明保真的 `columns`、`max_rows`、`max_bytes`、`timeout_secs`。沿用 [027](../027-doris-readonly-execution/spec.md) 预算和 [028](../028-doris-execution-policy/spec.md) 许可。未选择数据源、配置缺失或无证明均不得自动执行。无自由地址、凭据参数、物理 SQL、请求内许可、其他模型、回退或新增 HTTP 路由。
