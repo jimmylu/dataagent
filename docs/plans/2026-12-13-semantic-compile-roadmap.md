@@ -4,20 +4,20 @@
 
 ## 迭代顺序
 
-下一规划切片为 **020 业务模型综合验收**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
+下一规划切片为 **021 来源子查询**。后续新增语义逐项在 Doris 上回归，保留 [014 的受检算术、计数列非空约束及原始协议对照](../../specs/014-doris-execution-parity/evidence.md)。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
 | M1 基础语义编译 | 001—005 | 已完成本地验收 |
 | M2 常用业务指标编译 | 006—011 | 已完成本地验收，生产入口只编译 |
 | M3 首个后端执行验证 | 012—014 | 单节点差分 13 例适配后通过，原始协议仍缺计数列非空标记 |
-| M3.5 核心业务语义增强 | 015—020 | 用电商和广告模型验收精确金额、比例及派生度量 |
+| M3.5 核心业务语义增强 | 015—020 | 电商和广告模型的 17 个指标已通过固定数据的本地与 Doris 差分验收 |
 | M4 复杂数据来源与时间语义 | 021—026 | 补齐复杂 SQL 来源和按业务时间分析的能力 |
 | M5 多后端执行与一致性 | 待拆分 | 扩展到 Druid、PrestoDB，验证补偿边界 |
 | M6 高级分析指标 | 待拆分 | 支持跨时间、跨粒度的分析 |
 | M7 指标资产管理与服务治理 | 待拆分 | 管理模型版本、依赖和服务生命周期 |
 
-原计划的来源子查询顺延至 021。020 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
+原计划的来源子查询顺延至 021。021 起均为规划，表中编号表示建议实施顺序，优先级表示业务重要性。每个切片启动时按实际依赖与验证结果复核范围。
 
 ## M1 基础语义编译
 
@@ -90,7 +90,7 @@
 | P0 · [017 aggregate-scalar-expressions](../../specs/017-aggregate-scalar-expressions/spec.md) | 聚合后常量与标量表达式，已[验收](../../specs/017-aggregate-scalar-expressions/evidence.md) | 支持单位换算、百分比、外层 ROUND、COALESCE 和 CASE。验证常量定型、条件分支、空集和舍入顺序 |
 | P0 · [018 derived-measures](../../specs/018-derived-measures/spec.md) | 同一模型内的度量互引，已[验收](../../specs/018-derived-measures/evidence.md) | 支持从收入和成本派生利润，再从利润和收入派生毛利率。区分来源列和度量名称，验证依赖展开、循环检测、复用、深度及规模限制 |
 | P1 · [019 measure-filtering](../../specs/019-measure-filtering/spec.md) | HAVING 度量过滤，已[验收](../../specs/019-measure-filtering/evidence.md) | WHERE 先过滤明细行，HAVING 按聚合及派生度量结果筛选分组，最后排序并应用 LIMIT。覆盖隐藏度量、别名作用域和 NULL 行为 |
-| P0 · 020 business-metric-parity | 业务模型综合验收 | 用下列电商和广告模型对照 DataFusion 与 Doris，记录每个指标的定义、输入、人工预期和两端实际结果 |
+| P0 · [020 business-metric-parity](../../specs/020-business-metric-parity/spec.md) | 业务模型综合验收，已[验收](../../specs/020-business-metric-parity/evidence.md) | 用下列电商和广告模型对照 DataFusion 与 Doris，记录每个指标的定义、输入、人工预期和两端实际结果 |
 
 ### 020 业务试点验收
 

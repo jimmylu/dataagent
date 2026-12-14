@@ -7,7 +7,10 @@ use mysql::consts::{ColumnFlags, ColumnType};
 use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder, Row, Value};
 
-use super::{BUILD, Budget, Case, Column, DATA, Outcome, Result, Rows};
+use super::{
+    BUILD, Budget, Case, Column, DataType, Outcome, RecordBatch, Result, Rows,
+    array_value_to_string, business, items,
+};
 
 fn docker(args: &[&str]) -> Result<String> {
     let output = Command::new("docker").args(args).output()?;
@@ -104,6 +107,45 @@ fn cell(value: &Value) -> Result<Option<String>> {
     }
 }
 
+fn load_table(connection: &mut Conn, name: &str, batch: RecordBatch) -> Result<()> {
+    let schema = batch.schema();
+    let key = schema.field(0).name();
+    let mut columns = Vec::new();
+    for field in schema.fields() {
+        let data_type = match field.data_type() {
+            DataType::Int64 => "BIGINT".to_owned(),
+            DataType::Decimal128(precision, scale) => format!("DECIMAL({precision},{scale})"),
+            _ => return Err("expected numeric fixture".into()),
+        };
+        let nullable = if field.is_nullable() {
+            "NULL"
+        } else {
+            "NOT NULL"
+        };
+        columns.push(format!("`{}` {data_type} {nullable}", field.name()));
+    }
+    connection.query_drop(format!(
+        "CREATE TABLE `{name}` ({}) DUPLICATE KEY(`{key}`) DISTRIBUTED BY HASH(`{key}`) BUCKETS 1 PROPERTIES ('replication_num'='1')",
+        columns.join(", ")
+    ))?;
+    let mut values = Vec::new();
+    for index in 0..batch.num_rows() {
+        let mut fields = Vec::new();
+        for column in batch.columns() {
+            fields.push(if column.is_null(index) {
+                "NULL".to_owned()
+            } else {
+                array_value_to_string(column, index)?
+            });
+        }
+        values.push(format!("({})", fields.join(", ")));
+    }
+    connection.query_drop(format!("INSERT INTO `{name}` VALUES {}", values.join(", ")))?;
+    let count: Option<usize> = connection.query_first(format!("SELECT COUNT(*) FROM `{name}`"))?;
+    assert_eq!(count, Some(batch.num_rows()));
+    Ok(())
+}
+
 impl Lab {
     pub fn start() -> Result<Self> {
         let container = Container(docker(&[
@@ -131,28 +173,9 @@ impl Lab {
         let mut connection = wait_ready(&options)?;
         connection.query_drop("CREATE DATABASE parity")?;
         connection.query_drop("USE parity")?;
-        connection.query_drop("CREATE TABLE items (bucket BIGINT NULL, price BIGINT NULL, quantity BIGINT NULL, cost BIGINT NOT NULL, buyer BIGINT NULL, amount DECIMAL(12,3) NULL) DUPLICATE KEY(bucket) DISTRIBUTED BY HASH(bucket) BUCKETS 1 PROPERTIES ('replication_num'='1')")?;
-        let mut values = Vec::new();
-        for row in DATA {
-            let fields = row
-                .into_iter()
-                .enumerate()
-                .map(|(index, value)| match value {
-                    None => "NULL".into(),
-                    Some(number) if index == 5 => format!(
-                        "{}{}.{:03}",
-                        if number < 0 { "-" } else { "" },
-                        number.abs() / 1000,
-                        number.abs() % 1000
-                    ),
-                    Some(number) => number.to_string(),
-                })
-                .collect::<Vec<_>>();
-            values.push(format!("({})", fields.join(", ")));
-        }
-        connection.query_drop(format!("INSERT INTO items VALUES {}", values.join(", ")))?;
-        let count: Option<usize> = connection.query_first("SELECT COUNT(*) FROM items")?;
-        assert_eq!(count, Some(DATA.len()));
+        load_table(&mut connection, "items", items()?)?;
+        load_table(&mut connection, "order_lines", business::order_lines()?)?;
+        load_table(&mut connection, "ad_events", business::ad_events()?)?;
         Ok(Self {
             connection,
             options,

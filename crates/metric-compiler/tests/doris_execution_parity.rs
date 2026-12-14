@@ -1,6 +1,19 @@
 mod parity;
 
-use parity::{Budget, Lab, Outcome, Result, cases};
+use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
+
+#[tokio::test]
+async fn checks_business_metrics() -> Result<()> {
+    let cases = business_cases().await?;
+    assert_eq!(cases.len(), 12);
+    for case in cases {
+        assert_eq!(
+            case.candidate.report.conclusion,
+            metric_compiler::backend::Conclusion::Unverified
+        );
+    }
+    Ok(())
+}
 
 #[tokio::test]
 async fn checks_local_oracle() -> Result<()> {
@@ -54,7 +67,8 @@ fn rejects_partial_results() -> Result<()> {
 #[tokio::test]
 #[ignore = "requires local Docker and apache/doris:all-in-one-4.1.3"]
 async fn executes_doris_candidates() -> Result<()> {
-    let cases = cases().await?;
+    let mut cases = cases().await?;
+    cases.extend(business_cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

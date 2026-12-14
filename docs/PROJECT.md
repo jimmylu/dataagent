@@ -25,6 +25,7 @@
 - [017 聚合后常量与标量表达式](../specs/017-aggregate-scalar-expressions/spec.md) 支持单位换算、百分比、外层 ROUND、COALESCE 和搜索式 CASE。每个度量展开后至少包含一次聚合。见[本地与 Doris 差分验收](../specs/017-aggregate-scalar-expressions/evidence.md)。
 - [018 同模型派生度量](../specs/018-derived-measures/spec.md) 支持聚合外 `MEASURE(name)` 和前向引用。收入、成本、利润与毛利率按查询粒度计算，共享相同聚合。编译器拒绝环和超预算展开。见[本地与 Doris 差分验收](../specs/018-derived-measures/evidence.md)。
 - [019 HAVING 度量过滤](../specs/019-measure-filtering/spec.md) 支持消费查询在分组或全局聚合后按基础及派生度量过滤。可只输出维度，筛选度量无需出现在结果中。见[本地与 Doris 差分验收](../specs/019-measure-filtering/evidence.md)。
+- [020 业务模型综合验收](../specs/020-business-metric-parity/spec.md) 用订单和广告的 17 个指标验证全局、单维、双维、空集和溢出。固定数据在 DataFusion 和 Doris 上通过[适配后对照](../specs/020-business-metric-parity/evidence.md)。生产编译仍只生成计划，后端结论保持 `Unverified`。
 - 当前不连接数据目录、不持久化模型。来源子查询、CTE、更多 JOIN 形式、`CREATE VIEW ... WITH METRICS` DDL 和完整的模型管理工作流延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 后端目标Doris、Druid、PrestoDB；Presto详细验证按用户决定推迟至实际适配实现。

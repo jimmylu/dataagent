@@ -451,6 +451,31 @@ async fn api_and_cli_share_decimal_arithmetic() -> TestResult {
 }
 
 #[tokio::test]
+async fn api_and_cli_share_business_models() -> TestResult {
+    let app = metric_api::app()?;
+    for (model, count, amount) in [
+        ("commerce_metrics", 9, "net_sales"),
+        ("advertising_metrics", 8, "cpc"),
+    ] {
+        let path = format!("tests/fixtures/{model}.json");
+        let mut input = CompileRequest::from_json(&fs::read(path)?)?;
+        let result = compile_sql_source(&app, &input, 200).await?;
+        assert_eq!(
+            result["output_schema"].as_array().ok_or("schema")?.len(),
+            count
+        );
+        input
+            .query
+            .push_str(&format!(" HAVING MEASURE({amount}) > 0.001"));
+        let result = compile_sql_source(&app, &input, 422).await?;
+        assert_eq!(result["error"]["code"], "TYPE_ERROR");
+        assert_eq!(result["error"]["stage"], "plan");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn api_and_cli_share_measure_filtering() -> TestResult {
     let app = metric_api::app()?;
     let mut input = CompileRequest::from_json(include_bytes!("fixtures/measure_filtering.json"))?;

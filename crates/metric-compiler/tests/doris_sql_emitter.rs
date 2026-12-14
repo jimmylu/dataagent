@@ -40,6 +40,8 @@ fn emits_without_execution() -> TestResult {
         "aggregate_scalars",
         "derived_measures",
         "measure_filtering",
+        "commerce_metrics",
+        "advertising_metrics",
         "average_measures",
         "composite_measures",
     ] {
@@ -517,6 +519,39 @@ fn validates_only_direct_count_outputs() -> TestResult {
     wire.swap(0, 2);
     wire[0].data_type = "utf8".into();
     assert!(candidate.validate_result(&wire, &rows).is_err());
+    Ok(())
+}
+
+#[test]
+fn rejects_lossy_business_metrics() -> TestResult {
+    for (model, amount) in [
+        ("commerce_metrics", "unit_price"),
+        ("advertising_metrics", "spend"),
+    ] {
+        let input = request(model)?;
+        let compiled = compile(&input)?;
+        let index = input.catalog.tables[0]
+            .columns
+            .iter()
+            .position(|column| column.name == amount)
+            .ok_or("missing amount")?;
+        for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
+            let mut snapshot = target();
+            snapshot.policy = policy;
+            snapshot.columns.insert((0, index), false);
+            let error = compiled.emit_doris(&snapshot).err().ok_or("lost amount")?;
+            assert_eq!(error.reason, Reason::DataLoss);
+            if model == "commerce_metrics" {
+                snapshot.columns.clear();
+                snapshot.approximate_distinct_only = true;
+                let error = compiled
+                    .emit_doris(&snapshot)
+                    .err()
+                    .ok_or("approximation")?;
+                assert_eq!(error.reason, Reason::LossyOperation);
+            }
+        }
+    }
     Ok(())
 }
 

@@ -279,6 +279,18 @@ ORDER BY total DESC LIMIT 1
 target/debug/metric compile --request crates/metric-cli/tests/fixtures/measure_filtering.json
 ```
 
+### 编译电商与广告模型
+
+电商请求按已支付明细计算 GMV、净销售额、支付订单和用户数、客单价、毛利润、毛利率、ARPU 与加权单价。广告请求计算展示量、点击量、CTR、CPC、CPM、转化率、投入产出比与 CPA。两份请求默认查询全局指标。
+
+```sh
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/commerce_metrics.json
+target/debug/metric compile --request crates/metric-cli/tests/fixtures/advertising_metrics.json
+cargo test --workspace --all-features --locked --test doris_execution_parity checks_business_metrics
+```
+
+前两条命令输出 schema 和计划。第三条在内存中对照[样本数据](specs/020-business-metric-parity/plan.md)和[指标口径](specs/020-business-metric-parity/decision.md)。例如用户 7 在两个区域下单，按区域统计分别有 2 人和 1 人，全局重新去重得到 2 人。
+
 ### 评估后端能力
 
 Rust 调用方可在同一份编译结果上评估不同目标。下面使用历史 Doris 探针的构建号和时区。`request` 为已有的 `CompileRequest`。
@@ -312,16 +324,16 @@ assert_eq!(candidate.report, report);
 
 ### 在本机对照 Doris 与 DataFusion
 
-[014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成订单，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
+[014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成订单和广告数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
 
 ```bash
 cargo test --workspace --all-features --locked --test doris_execution_parity -- --include-ignored --nocapture
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[31 个用例](specs/019-measure-filtering/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING 与空集。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[43 个用例](specs/020-business-metric-parity/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集与两套业务模型。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-Doris 的 MySQL 协议在四个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+Doris 的 MySQL 协议在九个计数用例和两个 COALESCE 用例中缺少非空标记。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

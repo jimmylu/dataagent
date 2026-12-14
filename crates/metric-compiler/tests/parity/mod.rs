@@ -10,7 +10,9 @@ use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy};
 use metric_compiler::compile_with_source;
 use metric_compiler::contract::{Column, CompileRequest};
 
+mod business;
 mod lab;
+pub use business::business_cases;
 pub use lab::Lab;
 
 pub type Result<Value> = std::result::Result<Value, Box<dyn std::error::Error>>;
@@ -31,7 +33,7 @@ const DATA: [[Option<i64>; 6]; 5] = [
     ],
 ];
 
-fn orders() -> Result<MemTable> {
+fn items() -> Result<RecordBatch> {
     let integers = |index: usize| Arc::new(Int64Array::from_iter(DATA.map(|row| row[index])));
     let amounts = Decimal128Array::from_iter(DATA.map(|row| row[5].map(i128::from)))
         .with_precision_and_scale(12, 3)?;
@@ -43,7 +45,7 @@ fn orders() -> Result<MemTable> {
         ("buyer", integers(4) as _, true),
         ("amount", Arc::new(amounts) as _, true),
     ])?;
-    Ok(MemTable::try_new(batch.schema(), vec![vec![batch]])?)
+    Ok(batch)
 }
 
 #[derive(Debug)]
@@ -107,10 +109,8 @@ fn batch_schema(batch: &RecordBatch) -> Result<Vec<Column>> {
 }
 
 pub async fn cases() -> Result<Vec<Case>> {
-    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
-    target.build = Some(BUILD.into());
-    target.time_zone = Some("+00:00".into());
-    let table = Arc::new(orders()?);
+    let batch = items()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
     let measures = "MEASURE(weighted_price) AS price, MEASURE(total) AS total, MEASURE(mean) AS mean_amount, MEASURE(buyers) AS buyers";
     let global = format!("SELECT {measures} FROM sales_metrics");
     let derived = "MEASURE(profit) AS profit, MEASURE(profit_pct) AS pct";
@@ -246,53 +246,63 @@ measures:
 "
         );
         request.query = query;
-        let compiled = compile_with_source(&request, table.clone())?;
-        let candidate = compiled.emit_doris(&target)?;
-        let execution = SessionContext::new()
-            .execute_logical_plan(compiled.logical_plan().clone())
-            .await?
-            .collect()
-            .await;
-        let case = Case {
-            name,
-            candidate,
-            expected,
-        };
-        match (&case.expected, execution) {
-            (Outcome::Rows(_), Ok(batches)) => {
-                let mut actual = Vec::new();
-                for batch in batches {
-                    assert_eq!(batch_schema(&batch)?, compiled.output_schema());
-                    for index in 0..batch.num_rows() {
-                        let mut values = Vec::new();
-                        for column in batch.columns() {
-                            values.push(if column.is_null(index) {
-                                None
-                            } else {
-                                Some(array_value_to_string(column, index)?)
-                            });
-                        }
-                        actual.push(values);
-                    }
-                }
-                case.compare(compiled.output_schema(), &actual)?;
-            }
-            (Outcome::Error(kind), Err(error))
-                if error.to_string().to_lowercase().contains(kind) =>
-            {
-                println!("{name} DataFusion {error}");
-            }
-            (_, other) => {
-                return Err(format!("{name}: unexpected DataFusion outcome {other:?}").into());
-            }
-        }
-        println!(
-            "{name} local={:?} sql={} params={:?}",
-            case.expected, case.candidate.sql, case.candidate.params
-        );
-        cases.push(case);
+        cases.push(check_case(name, &request, table.clone(), expected).await?);
     }
     Ok(cases)
+}
+
+async fn check_case(
+    name: &'static str,
+    request: &CompileRequest,
+    table: Arc<MemTable>,
+    expected: Outcome,
+) -> Result<Case> {
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let compiled = compile_with_source(request, table)?;
+    let candidate = compiled.emit_doris(&target)?;
+    let execution = SessionContext::new()
+        .execute_logical_plan(compiled.logical_plan().clone())
+        .await?
+        .collect()
+        .await;
+    let case = Case {
+        name,
+        candidate,
+        expected,
+    };
+    match (&case.expected, execution) {
+        (Outcome::Rows(_), Ok(batches)) => {
+            let mut actual = Vec::new();
+            for batch in batches {
+                assert_eq!(batch_schema(&batch)?, compiled.output_schema());
+                for index in 0..batch.num_rows() {
+                    let mut values = Vec::new();
+                    for column in batch.columns() {
+                        values.push(if column.is_null(index) {
+                            None
+                        } else {
+                            Some(array_value_to_string(column, index)?)
+                        });
+                    }
+                    actual.push(values);
+                }
+            }
+            case.compare(compiled.output_schema(), &actual)?;
+        }
+        (Outcome::Error(kind), Err(error)) if error.to_string().to_lowercase().contains(kind) => {
+            println!("{name} DataFusion {error}");
+        }
+        (_, other) => {
+            return Err(format!("{name}: unexpected DataFusion outcome {other:?}").into());
+        }
+    }
+    println!(
+        "{name} local={:?} sql={} params={:?}",
+        case.expected, case.candidate.sql, case.candidate.params
+    );
+    Ok(case)
 }
 
 pub struct Budget {
