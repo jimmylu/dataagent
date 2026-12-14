@@ -111,6 +111,24 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (
+                Operation::Rank {
+                    dense,
+                    ascending,
+                    nulls_first,
+                },
+                [partition @ .., value],
+            ) => {
+                let function = if dense { "DENSE_RANK" } else { "RANK" };
+                let partition = match partition {
+                    [] => String::new(),
+                    [key] => format!("PARTITION BY {key} "),
+                    _ => return Err(Reason::UnknownOperator),
+                };
+                let direction = if ascending { "ASC" } else { "DESC" };
+                let nulls = if nulls_first { "FIRST" } else { "LAST" };
+                format!("{function}() OVER ({partition}ORDER BY {value} {direction} NULLS {nulls})")
+            }
             (Operation::RunningSum(unit), [value, day]) => format!(
                 "SUM({value}) OVER (PARTITION BY DATE_TRUNC({day}, '{}') ORDER BY {day} ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
                 unit.unit()

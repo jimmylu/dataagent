@@ -1,5 +1,7 @@
 # 013 生成 Doris SQL
 
+[035](../035-ranking-top-n/spec.md) 原生执行排名，分别在窗口前后生成 HAVING 和 Top N 过滤。
+
 [034](../034-rolling-window/spec.md) 将展示日期集合与有界历史明细关联，按展示日执行条件聚合。
 
 [033](../033-period-to-date/spec.md) 按月或年分区累计日聚合结果，展示过滤位于窗口外层。

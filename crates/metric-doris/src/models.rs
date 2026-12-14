@@ -15,6 +15,7 @@ pub enum Model {
     PeriodSales,
     ActivityEvents,
     RollingEvents,
+    StoreSales,
 }
 
 fn template(bytes: &[u8]) -> Result<CompileRequest, Error> {
@@ -36,6 +37,7 @@ impl Model {
             Self::PeriodSales => include_bytes!("models/period_sales.json"),
             Self::ActivityEvents => include_bytes!("models/activity_events.json"),
             Self::RollingEvents => include_bytes!("models/rolling_events.json"),
+            Self::StoreSales => include_bytes!("models/store_sales.json"),
         })?;
         let plans = match self {
             Self::Items => {
@@ -53,6 +55,7 @@ impl Model {
             Self::PeriodSales => comparisons(&mut request)?,
             Self::ActivityEvents => to_date(&mut request)?,
             Self::RollingEvents => rolling(&mut request)?,
+            Self::StoreSales => ranking(&mut request)?,
         };
         let [table]: [Table; 1] = request
             .catalog
@@ -61,6 +64,26 @@ impl Model {
             .map_err(|_| Error::Configuration)?;
         Ok((table, plans))
     }
+}
+
+fn ranking(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {
+    let original = request.query.clone();
+    let mut plans = vec![plan(request)?];
+    for query in [
+        original.replace(" QUALIFY place <= 2", ""),
+        original
+            .replace("RANK()", "DENSE_RANK()")
+            .replace("QUALIFY", "HAVING MEASURE(gmv) <= 30 QUALIFY"),
+        original
+            .replace("PARTITION BY region ", "")
+            .replace("DESC NULLS LAST", "ASC NULLS FIRST")
+            .replace("2 ORDER BY region, place", "3 ORDER BY place LIMIT 3"),
+        original.replace("< 90", "< 0"),
+    ] {
+        request.query = query;
+        plans.push(plan(request)?);
+    }
+    Ok(plans)
 }
 
 fn rolling(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {

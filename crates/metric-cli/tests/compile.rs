@@ -120,6 +120,52 @@ async fn compile_sql_source(
 }
 
 #[tokio::test]
+async fn ranking_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/store_sales.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(
+        result["output_schema"][3],
+        json!({"name":"place","type":"int64","nullable":false})
+    );
+    let original = request.query.clone();
+    for (from, to, code) in [
+        ("RANK()", "RANK(1)", "INVALID_QUERY"),
+        (" AS place", "", "INVALID_QUERY"),
+        ("place <= 2", "sales <= 2", "INVALID_QUERY"),
+        ("place <= 2", "place <= 0", "INVALID_QUERY"),
+        ("place <= 2", "place <= 10001", "INVALID_QUERY"),
+        ("MEASURE(gmv) DESC", "MEASURE(1) DESC", "INVALID_MEASURE"),
+        (
+            "PARTITION BY region",
+            "PARTITION BY MEASURE(gmv)",
+            "INVALID_MEASURE",
+        ),
+        ("MEASURE(gmv) DESC", "store_id DESC", "INVALID_QUERY"),
+        (
+            "MEASURE(gmv) AS sales",
+            "MTD(gmv) AS sales",
+            "INVALID_QUERY",
+        ),
+        ("NULLS LAST)", "NULLS LAST, store_id)", "INVALID_QUERY"),
+        (
+            "NULLS LAST)",
+            "NULLS LAST ROWS CURRENT ROW)",
+            "INVALID_QUERY",
+        ),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn rolling_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let mut request = CompileRequest::from_json(include_bytes!(

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use datafusion::common::{DFSchema, JoinType, ScalarValue};
-use datafusion::logical_expr::{Aggregate, Expr, LogicalPlan, Union};
+use datafusion::logical_expr::{Aggregate, Expr, ExprSchemable, LogicalPlan, Union};
 
 use super::{
     BackendTarget, CapabilityReport, CompiledQuery, Detail, Operation, Phase, Reason, requirements,
@@ -409,6 +409,23 @@ fn aggregate_input(
             Ok(result)
         }
         LogicalPlan::Join(_) => period_join(query, tables, plan, &mut 0),
+        LogicalPlan::Filter(filter)
+            if matches!(filter.input.as_ref(), LogicalPlan::Aggregate(_)) =>
+        {
+            let mut result = aggregate_input(query, tables, &filter.input)?;
+            let scope = Scope {
+                schema: filter.input.schema(),
+                columns: &result.columns,
+                phase: Phase::PostAggregate,
+            };
+            let predicate = scope.render(&filter.predicate, &mut result.params)?;
+            result.from = format!(
+                "(SELECT {} FROM {} WHERE {predicate}) AS eligible",
+                result.columns.join(", "),
+                result.from
+            );
+            Ok(result)
+        }
         LogicalPlan::Window(window) => {
             let mut result = aggregate_input(query, tables, &window.input)?;
             let scope = Scope {
@@ -494,7 +511,11 @@ fn render(
             && matches!(function.args.last(), Some(Expr::Literal(
                 ScalarValue::Int64(Some(_)) | ScalarValue::Decimal128(Some(_), ..), _
             ))));
-        if !field.nullable && (direct_count || fallback) {
+        let rank = matches!(unalias(expr), Expr::Cast(cast)
+            if matches!(input, LogicalPlan::Window(_))
+                && cast.expr.try_as_col().is_some()
+                && matches!(cast.expr.get_type(post.schema), Ok(datafusion::arrow::datatypes::DataType::UInt64)));
+        if !field.nullable && (direct_count || rank || fallback) {
             non_null_outputs.push(outputs.len());
         }
         let value = post.render(expr, &mut ordered)?;

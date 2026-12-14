@@ -33,7 +33,7 @@ impl Operation {
             Self::CountDistinct => &[IgnoreNulls, EmptyZero, ExactDistinct],
             Self::UnionAll => &[PreserveGrain, PreserveNulls],
             Self::UnionDistinct => &[ExactDistinct, PreserveNulls],
-            Self::Sort { .. } => &[NullOrdering],
+            Self::Sort { .. } | Self::Rank { .. } => &[NullOrdering],
             _ => &[],
         }
     }
@@ -97,12 +97,29 @@ pub(in crate::backend) fn classify<'expr>(
     detail.operation = match expr {
         Expr::WindowFunction(window) if phase == Phase::PostAggregate => {
             let params = &window.params;
-            if window.fun.name() != "sum"
-                || params.distinct
-                || params.filter.is_some()
-                || params.null_treatment.is_some()
-                || params.window_frame != WindowFrame::new(Some(true))
+            if params.distinct || params.filter.is_some() || params.null_treatment.is_some() {
+                return children;
+            }
+            if matches!(window.fun.name(), "rank" | "dense_rank")
+                && params.args.is_empty()
+                && params.partition_by.len() <= 1
+                && params
+                    .partition_by
+                    .iter()
+                    .all(|key| key.try_as_col().is_some())
+                && let [order] = params.order_by.as_slice()
+                && params.window_frame == WindowFrame::new(Some(false))
             {
+                detail.operation = Operation::Rank {
+                    dense: window.fun.name() == "dense_rank",
+                    ascending: order.asc,
+                    nulls_first: order.nulls_first,
+                };
+                children = params.partition_by.iter().collect();
+                children.push(&order.expr);
+                return children;
+            }
+            if window.fun.name() != "sum" || params.window_frame != WindowFrame::new(Some(true)) {
                 return children;
             }
             let ([value], [Expr::ScalarFunction(partition)], [order]) = (

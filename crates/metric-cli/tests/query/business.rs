@@ -180,6 +180,17 @@ async fn period_queries() -> TestResult {
 
 #[tokio::test]
 #[ignore = "requires Docker and the local Doris 4.1.3 image"]
+async fn ranking_queries() -> TestResult {
+    let cases = oracle::ranking::cases().await?;
+    let mut lab = Lab::new()?;
+    lab.load("store_sales", oracle::ranking::sales()?)?;
+    let request = std::str::from_utf8(oracle::ranking::REQUEST)?;
+    reject_range(&mut lab, request, "place <= 2", "place <= 1")?;
+    compare_entries(&lab, cases)
+}
+
+#[tokio::test]
+#[ignore = "requires Docker and the local Doris 4.1.3 image"]
 async fn rolling_queries() -> TestResult {
     let cases = oracle::rolling::cases().await?;
     let mut lab = Lab::new()?;

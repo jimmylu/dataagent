@@ -363,10 +363,9 @@ pub(crate) fn unsupported_clause(query: &Query, select: &Select) -> Option<&'sta
         || !select.distribute_by.is_empty()
         || !select.sort_by.is_empty()
         || !select.named_window.is_empty()
-        || select.qualify.is_some()
         || select.value_table_mode.is_some()
     {
-        return Some("WINDOW、QUALIFY等子句");
+        return Some("WINDOW等子句");
     }
     None
 }

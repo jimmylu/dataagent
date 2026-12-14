@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+[035](../035-ranking-top-n/spec.md) 增加聚合后 `RANK()`、`DENSE_RANK()` 和按排名别名筛选的 `QUALIFY`。
+
 [034](../034-rolling-window/spec.md) 增加按业务日滚动的 `ROLLING_7D` 和 `ROLLING_30D`，支持 SUM 和窗口内精确去重。
 
 [033](../033-period-to-date/spec.md) 增加按业务日累计的 `MTD`、`YTD` 度量引用，展示过滤在累计后生效。

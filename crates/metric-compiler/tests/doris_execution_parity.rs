@@ -3,6 +3,72 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_ranking() -> Result<()> {
+    use datafusion::datasource::MemTable;
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, ranking, rows};
+    use std::sync::Arc;
+
+    assert_eq!(ranking::cases().await?.len(), 5);
+    let batch = ranking::sales()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(ranking::REQUEST)?;
+    request.query = "SELECT region, store_id, RANK() OVER (PARTITION BY region ORDER BY \
+        MEASURE(gmv) DESC) AS place FROM store_metrics WHERE store_id < 90 \
+        GROUP BY region, store_id QUALIFY place <= 1"
+        .into();
+    let expected = rows("1 14 1\n2 23 1");
+    check_case("ranking_hidden", &request, table, expected).await?;
+    Ok(())
+}
+
+#[test]
+fn ranking_candidates() -> Result<()> {
+    use metric_compiler::backend::{BackendTarget, Conclusion, Engine, Operation, Policy, Reason};
+    use metric_compiler::contract::CompileRequest;
+
+    let request = CompileRequest::from_json(parity::oracle::ranking::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(parity::oracle::BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "store_sales", "lab.actual")?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 1);
+    assert_eq!(candidate.sql.matches("SUM(").count(), 1);
+    assert!(candidate.sql.contains("RANK() OVER (PARTITION BY g0"));
+    assert!(!candidate.sql.contains("QUALIFY"));
+    let window = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| matches!(detail.operation, Operation::Rank { .. }))
+        .ok_or("missing ranking")?;
+    assert_eq!(window.sources, [(0, 0), (0, 3)]);
+    let mut wire = candidate.output_schema.clone();
+    wire[3].nullable = true;
+    assert!(
+        candidate
+            .validate_result(&wire, &[vec![None::<i64>; 4]])
+            .is_err()
+    );
+    assert_eq!(candidate.sql.matches('?').count(), candidate.params.len());
+    assert_eq!(
+        candidate.params,
+        [1, 90, 2].map(|value| datafusion::common::ScalarValue::Int64(Some(value)))
+    );
+    for index in 0..4 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_rolling() -> Result<()> {
     use datafusion::arrow::compute::kernels::cast_utils::Parser;
     use datafusion::arrow::datatypes::Date32Type;
@@ -415,6 +481,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::period::comparisons().await?);
     cases.extend(parity::oracle::to_date::cases().await?);
     cases.extend(parity::oracle::rolling::cases().await?);
+    cases.extend(parity::oracle::ranking::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

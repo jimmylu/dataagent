@@ -1,5 +1,7 @@
 # 012 后端能力判断
 
+[035](../035-ranking-top-n/spec.md) 记录排名方式、排序方向、NULL 位置及分区和排序度量血缘。
+
 [034](../034-rolling-window/spec.md) 追踪滚动范围连接、业务日回退及窗口内精确聚合的血缘。
 
 [033](../033-period-to-date/spec.md) 增加 `RunningSum(TimeGrain)`，追踪聚合后的累计窗口、日期键和输入血缘。

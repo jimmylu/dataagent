@@ -16,6 +16,8 @@ use crate::sql::grain::TimeGrain;
 use crate::sql::{self, BoundColumn, Relation, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage};
 
+mod ranking;
+
 const MAX_LIMIT: usize = 10_000;
 const QUERY_PATH: &str = "/query";
 
@@ -25,6 +27,7 @@ pub(crate) enum MeasureMode {
     Compare(Comparison),
     ToDate(TimeGrain),
     Rolling(i32),
+    Rank(ranking::Ranking),
 }
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
@@ -53,6 +56,7 @@ pub(crate) struct BoundQuery {
     /// 公开维度上的消费过滤，聚合之前生效。
     pub filter: Option<Expr>,
     pub having: Option<Expr>,
+    pub top_n: Option<i64>,
     pub order_by: Vec<Order>,
     pub limit: Option<usize>,
 }
@@ -152,14 +156,15 @@ fn check_measures(
         }
         ControlFlow::Continue(())
     });
-    let projected = select
-        .projection
-        .iter()
-        .filter_map(projection_expr)
-        .filter(
-            |expr| matches!(expr, AstExpr::Function(function) if measure_mode(function).is_some()),
-        )
-        .count();
+    let mut projected = 0;
+    for expr in select.projection.iter().filter_map(projection_expr) {
+        if let AstExpr::Function(function) = expr
+            && (measure_mode(function).is_some()
+                || (ranking::is_rank(function) && ranking::ordering(function).is_some()))
+        {
+            projected += 1;
+        }
+    }
     // 仅被括号包裹的MEASURE形状合规，由通用白名单按不支持的SELECT项拒绝。
     let wrapped = select
         .projection
@@ -219,7 +224,8 @@ fn check_shape(
     for item in &select.projection {
         let supported = projection_expr(item).is_some_and(|expr| {
             is_reference(expr)
-                || matches!(expr, AstExpr::Function(function) if measure_mode(function).is_some())
+                || matches!(expr, AstExpr::Function(function)
+                    if measure_mode(function).is_some() || ranking::is_rank(function))
         });
         if !supported {
             return Err(unsupported("SELECT项"));
@@ -375,7 +381,15 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         };
         let output = match expr {
             AstExpr::Function(function) => {
-                let measure = resolve_measure(function)?;
+                let (measure, mode) = if ranking::is_rank(function) {
+                    let (metric, ranking) = ranking::bind(function, public_dimension)?;
+                    (resolve_measure(metric)?, MeasureMode::Rank(ranking))
+                } else {
+                    (
+                        resolve_measure(function)?,
+                        measure_mode(function).ok_or_else(|| internal("未知度量函数"))?,
+                    )
+                };
                 let Some(name) = alias else {
                     return Err(error(
                         ErrorCode::InvalidQuery,
@@ -385,7 +399,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                 Output::Measure {
                     measure,
                     name,
-                    mode: measure_mode(function).ok_or_else(|| internal("未知度量函数"))?,
+                    mode,
                 }
             }
             _ => {
@@ -476,11 +490,13 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         }
     }
 
+    let top_n = ranking::finish(&outputs, &group, select.qualify.as_ref(), &mut order_by)?;
     Ok(BoundQuery {
         outputs,
         group,
         filter,
         having,
+        top_n,
         order_by,
         limit,
     })

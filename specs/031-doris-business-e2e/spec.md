@@ -1,5 +1,7 @@
 # 031 Doris 业务端到端验收
 
+[035](../035-ranking-top-n/spec.md) 增加 `store_sales` 分区及全局排名许可计划。
+
 [034](../034-rolling-window/spec.md) 增加 `rolling_events` 的固定滚动查询。
 
 [033](../033-period-to-date/spec.md) 新增 `activity_events` 的月初及年初至今查询计划。

@@ -92,8 +92,8 @@ pub(crate) fn build(
                         outputs.push(value.alias(name));
                         continue;
                     }
-                    MeasureMode::Compare(_) | MeasureMode::Rolling(_) => return Err(invalid()),
                     MeasureMode::ToDate(unit) => *unit,
+                    _ => return Err(invalid()),
                 };
                 let windows = if unit == TimeGrain::Month {
                     &mut months

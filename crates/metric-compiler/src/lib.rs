@@ -398,14 +398,25 @@ fn project(
         })
         .collect();
     let mut outputs = Vec::with_capacity(query.outputs.len());
+    let mut ranking = None;
     for output in &query.outputs {
         let (expr, name) = match output {
             query::Output::Dimension { dimension, name } => {
                 (exact_column(group_name(*dimension)), name)
             }
-            query::Output::Measure { measure, name, .. } => {
+            query::Output::Measure {
+                measure,
+                name,
+                mode,
+            } => {
                 let expr = definition.measures[*measure].value.expr.clone();
-                (aggregates.project(expr)?, name)
+                let value = aggregates.project(expr)?;
+                if let query::MeasureMode::Rank(spec) = mode {
+                    ranking = Some(spec.window(value).alias("METRIC_RANK"));
+                    (cast(exact_column("METRIC_RANK"), DataType::Int64), name)
+                } else {
+                    (value, name)
+                }
             }
         };
         outputs.push(expr.alias(name));
@@ -420,6 +431,15 @@ fn project(
         .map_err(CompileError::planner)?;
     if let Some(predicate) = having {
         frame = frame.filter(predicate).map_err(CompileError::planner)?;
+    }
+    if let Some(window) = ranking {
+        frame = frame.window(vec![window]).map_err(CompileError::planner)?;
+        if let Some(limit) = query.top_n {
+            let rank = cast(exact_column("METRIC_RANK"), DataType::Int64);
+            frame = frame
+                .filter(rank.lt_eq(datafusion::logical_expr::lit(limit)))
+                .map_err(CompileError::planner)?;
+        }
     }
     frame.select(outputs).map_err(CompileError::planner)
 }
@@ -449,7 +469,9 @@ fn output_columns(
                     mode,
                 } => {
                     let bound = &definition.measures[*measure].value;
-                    if matches!(mode, query::MeasureMode::Compare(kind) if kind.growth()) {
+                    if matches!(mode, query::MeasureMode::Rank(_)) {
+                        (name, ScalarType::Int64, false)
+                    } else if matches!(mode, query::MeasureMode::Compare(kind) if kind.growth()) {
                         (name, ScalarType::Decimal(38, 6), true)
                     } else {
                         (name, bound.data_type, bound.nullable)

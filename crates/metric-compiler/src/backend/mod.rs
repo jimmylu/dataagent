@@ -89,6 +89,11 @@ pub enum Operation {
     PeriodShift(TimeGrain),
     DaysBefore(i32),
     RunningSum(TimeGrain),
+    Rank {
+        dense: bool,
+        ascending: bool,
+        nulls_first: bool,
+    },
     Round,
     Add,
     Subtract,
@@ -103,7 +108,10 @@ pub enum Operation {
     Count,
     CountDistinct,
     Ratio,
-    Sort { ascending: bool, nulls_first: bool },
+    Sort {
+        ascending: bool,
+        nulls_first: bool,
+    },
     Limit(usize),
     Unknown,
 }
