@@ -58,7 +58,7 @@ fn read(path: &Path, allow_stdin: bool) -> Result<Vec<u8>, CompileError> {
 }
 
 impl Inputs {
-    fn load(self) -> Result<CompileRequest, CompileError> {
+    pub(crate) fn load(self) -> Result<CompileRequest, CompileError> {
         if let Some(path) = self.request {
             return CompileRequest::from_json(&read(&path, true)?);
         }

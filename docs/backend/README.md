@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust 语义层后端提供 HTTP 和离线 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。生产路径不扫描数据、不执行查询，也不持久化模型。
+Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。独立的 [Doris 查询 CLI](#doris-查询-cli) 可在已配置的本机只读库执行三个已验证计划。
 
 ## 开始
 
@@ -428,7 +428,7 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 [示例请求](crates/metric-doris/src/items.json) 经编译、参数绑定和只读执行，返回加权单价 `8.5000`、金额合计 `2.006` 和去重人数 `2`。测试还检查分组、空集、写入拒绝、超时、结果预算及错误后的重新查询。见[验收记录](specs/027-doris-readonly-execution/evidence.md)。
 
-这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。API 与 CLI 保持离线编译。
+这条路径只验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 和 `POST /v1/compile` 保持离线。
 
 ### Doris 数据源绑定与执行许可
 
@@ -440,6 +440,25 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 ```sh
 cargo test --workspace --all-features --locked --lib -- executes_bound_queries --ignored --nocapture
+```
+
+### Doris 查询 CLI
+
+[029 查询合同](specs/029-doris-query-cli/spec.md) 要求显式选择 `--source local`。部署方负责进程环境、数据装载和只读权限。固定连接 `127.0.0.1`，数据库 `readonly_lab`，账号 `metric_reader`。`METRIC_DORIS_PASSWORD` 由部署方单独注入，不能通过参数或请求指定。控制进程环境的人也能改变绑定与保真声明，因此此入口限受信本机环境。
+
+以下示例假定本机端口 9030，物理表 `sales_detail` 已按 [014 明细](specs/014-doris-execution-parity/plan.md) 建好，且已核实粒度和各列保真。按实际部署设置端口、表名和声明。`max_bytes` 按 [027](specs/027-doris-readonly-execution/spec.md) 的单元格预算计量，`timeout_secs` 是 Doris 单条语句的查询时限。
+
+```sh
+export METRIC_DORIS_CONFIG='{"port":9030,"table":"sales_detail","grain":true,"columns":{"bucket":true,"price":true,"quantity":true,"cost":true,"buyer":true,"amount":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/items.json
+```
+
+也可用 `--request -` 从 stdin 读取，或沿用 `compile` 的 `--name`、`--metric-view`、`--catalog`、`--query` 分文件形式。成功退出 0，stdout 输出 `query_id`、有序 `schema` 和 `rows`。示例行是 `[["8.5000","2.006","2"]]`。数字按字符串传输，空值为 JSON null。失败只向 stderr 输出关联标识、错误码和阶段。输入及许可错误退出 2，配置、执行或结果错误退出 1。
+
+如需在临时库完整验证，可用本机 Docker 和已有的 `apache/doris:all-in-one-4.1.3` 镜像运行下列测试。测试创建并清理容器，自动准备只读账号，无需设置上面的环境变量。
+
+```sh
+cargo test --workspace --all-features --locked --test query -- --include-ignored --nocapture
 ```
 
 ### 在本机对照 Doris 与 DataFusion

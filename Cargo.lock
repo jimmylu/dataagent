@@ -2063,11 +2063,16 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "clap",
+ "datafusion",
  "metric-api",
  "metric-compiler",
+ "metric-doris",
+ "mysql",
+ "serde",
  "serde_json",
  "tokio",
  "tower",
+ "uuid",
 ]
 
 [[package]]

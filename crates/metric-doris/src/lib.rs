@@ -13,6 +13,7 @@ mod numeric;
 use numeric::{Output, parameters, wire_column};
 mod policy;
 pub use policy::{BoundReader, ItemsBinding};
+mod text;
 
 #[cfg(test)]
 mod tests;

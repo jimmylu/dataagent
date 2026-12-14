@@ -1,0 +1,22 @@
+id = "029-doris-query-cli"
+status = "implemented"
+
+[[acceptance]]
+id = "H2901"
+test_file = "crates/metric-cli/tests/query.rs"
+test_name = "restricts_query_inputs"
+
+[[acceptance]]
+id = "H2902"
+test_file = "crates/metric-cli/tests/query.rs"
+test_name = "classifies_query_errors"
+
+[[acceptance]]
+id = "H2903"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "encodes_lossless_rows"
+
+[[acceptance]]
+id = "H2904"
+test_file = "crates/metric-cli/tests/query.rs"
+test_name = "queries_local_doris"

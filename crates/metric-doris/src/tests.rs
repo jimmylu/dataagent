@@ -18,6 +18,81 @@ const LIMITS: Limits = Limits {
     timeout_secs: 15,
 };
 
+#[test]
+fn encodes_lossless_rows() -> TestResult {
+    let encode = |kind: &str, value: ScalarValue| {
+        QueryResult {
+            wire: Vec::new(),
+            schema: vec![Column {
+                name: "value".into(),
+                data_type: kind.into(),
+                nullable: true,
+            }],
+            rows: vec![vec![Some(value)], vec![None]],
+        }
+        .text_rows()
+    };
+    let large = "9".repeat(38);
+    for (kind, value, expected) in [
+        (
+            "int64",
+            ScalarValue::Int64(Some(i64::MAX)),
+            "9223372036854775807",
+        ),
+        (
+            "int64",
+            ScalarValue::Int64(Some(i64::MIN)),
+            "-9223372036854775808",
+        ),
+        (
+            "decimal(38,0)",
+            ScalarValue::Decimal128(Some(large.parse()?), 38, 0),
+            large.as_str(),
+        ),
+        (
+            "decimal(8,4)",
+            ScalarValue::Decimal128(Some(-100), 8, 4),
+            "-0.0100",
+        ),
+        ("date", ScalarValue::Date32(Some(-1)), "1969-12-31"),
+        (
+            "timestamp",
+            ScalarValue::TimestampMicrosecond(Some(-1), Some("UTC".into())),
+            "1969-12-31T23:59:59.999999Z",
+        ),
+        (
+            "timestamp",
+            ScalarValue::TimestampMicrosecond(Some(1), Some("UTC".into())),
+            "1970-01-01T00:00:00.000001Z",
+        ),
+    ] {
+        assert_eq!(
+            encode(kind, value)?,
+            [vec![Some(expected.to_owned())], vec![None]]
+        );
+    }
+    assert_eq!(
+        encode("date", ScalarValue::Date32(Some(i32::MAX))),
+        Err(Error::Value)
+    );
+    assert_eq!(
+        encode(
+            "timestamp",
+            ScalarValue::TimestampMicrosecond(Some(1), None)
+        ),
+        Err(Error::UnsupportedType)
+    );
+    assert_eq!(
+        encode("int64", ScalarValue::Float64(Some(1.0))),
+        Err(Error::UnsupportedType)
+    );
+    assert_eq!(
+        encode("decimal(8,4)", ScalarValue::Decimal128(Some(1), 8, 3)),
+        Err(Error::Schema)
+    );
+    Ok(())
+}
+
 fn target() -> BackendTarget {
     let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
     target.build = Some(BUILD.into());
