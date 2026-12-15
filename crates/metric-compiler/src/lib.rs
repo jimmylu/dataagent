@@ -244,6 +244,12 @@ pub fn validate_model(input: ModelInput<'_>) -> Result<ValidatedModel<'_>, Compi
 }
 
 impl ValidatedModel<'_> {
+    pub fn referenced_tables(&self) -> std::collections::BTreeSet<usize> {
+        let mut indices = std::collections::BTreeSet::new();
+        self.definition.input.collect_tables(&mut indices);
+        indices
+    }
+
     pub fn compile(&self, query: &str) -> Result<CompiledQuery, CompileError> {
         planner::build(self, query, |_, schema| {
             Some(Arc::new(SchemaOnlySource::new(Arc::clone(schema))))

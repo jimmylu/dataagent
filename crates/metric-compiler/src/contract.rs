@@ -17,7 +17,7 @@ pub const SQL_SOURCE_CAPABILITY_SET: &str = "semantic_compile_sql_source_v1";
 #[serde(bound(deserialize = "T: Deserialize<'de>"))]
 struct Object<T>(#[serde(deserialize_with = "object")] T);
 
-fn object<'de, Data: Deserializer<'de>, Model: Deserialize<'de>>(
+pub fn object<'de, Data: Deserializer<'de>, Model: Deserialize<'de>>(
     data: Data,
 ) -> Result<Model, Data::Error> {
     struct ObjectVisitor<Model>(std::marker::PhantomData<Model>);
@@ -37,7 +37,7 @@ fn object<'de, Data: Deserializer<'de>, Model: Deserialize<'de>>(
     data.deserialize_map(ObjectVisitor(std::marker::PhantomData))
 }
 
-fn objects<'de, Data: Deserializer<'de>, Model: Deserialize<'de>>(
+pub fn objects<'de, Data: Deserializer<'de>, Model: Deserialize<'de>>(
     data: Data,
 ) -> Result<Vec<Model>, Data::Error> {
     let items = Vec::<Object<Model>>::deserialize(data)?;
@@ -110,7 +110,7 @@ impl Catalog {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
     /// 以点分隔的1—3段全名，例如`main.shop.sales`。

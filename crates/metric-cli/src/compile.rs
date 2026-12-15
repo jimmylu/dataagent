@@ -42,7 +42,7 @@ fn input_error(error: impl std::fmt::Display) -> CompileError {
     )
 }
 
-fn read(path: &Path, allow_stdin: bool) -> Result<Vec<u8>, CompileError> {
+pub(crate) fn read(path: &Path, allow_stdin: bool) -> Result<Vec<u8>, CompileError> {
     let input: Box<dyn Read> = if allow_stdin && path == Path::new("-") {
         Box::new(io::stdin().lock())
     } else {

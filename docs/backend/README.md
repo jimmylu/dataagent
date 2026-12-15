@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行各模型的固定许可计划。
+Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行各模型的固定许可计划。
 
 ## 开始
 
@@ -29,6 +29,41 @@ curl -sS -H 'Content-Type: application/json' \
 ```
 
 `GET /healthz` 报告进程存活。服务启动时编译本地样例，成功后 `GET /readyz` 返回 200 并仅声明 `compile` 能力。
+
+## 模型目录
+
+[038 合同](specs/038-model-catalog/spec.md) 使用独立的本机 PostgreSQL 元数据库。只在新库中由库管理员执行一次 `psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/schema.sql`。为独立登录角色 `metric_service` 配置密码并在该库内授权。
+
+```sql
+GRANT USAGE ON SCHEMA metric TO metric_service;
+GRANT SELECT ON ALL TABLES IN SCHEMA metric TO metric_service;
+GRANT INSERT ON metric.revisions, metric.source_versions TO metric_service;
+```
+
+用 `cargo build --locked -p metric-cli` 构建。服务端从环境读取 `METRIC_CATALOG_PASSWORD` 与 `METRIC_CATALOG_CONFIG`。下例为配置结构，部署时将 `token` 替换成随机生成的 32—128 位 ASCII 字母数字串。保护配置文件与环境，不将真实凭据写入仓库。
+
+```json
+{
+  "database": {"port":5432, "user":"metric_service", "dbname":"metric_meta"},
+  "sources": [
+    {"workspace":"shop", "id":"sales", "version":1,
+     "table":{"name":"sales","columns":[{"name":"amount","type":"int64","nullable":true}]}}
+  ],
+  "identities": [
+    {"workspace":"shop","actor":"author","write":true,"sources":["sales"],"token":"<随机令牌>"}
+  ]
+}
+```
+
+启动 `target/debug/metric serve --enable-catalog --bind 127.0.0.1:8080`。客户端只需设置 `METRIC_CATALOG_ADDR=127.0.0.1:8080` 和对应的 `METRIC_CATALOG_TOKEN`。把规格中的写请求保存为 `sales.json`，在客户端运行以下命令。
+
+```sh
+target/debug/metric model create --request sales.json --key sales-first
+target/debug/metric model list
+target/debug/metric model show sales_metrics 1
+```
+
+将请求的 `expected_head` 改为 1，修改定义或登记查询，再运行 `target/debug/metric model save sales_metrics --request sales.json --key sales-second`。响应丢失时原样重试并保留键。冲突时先读最新版本再合并。表结构变更使用新的来源版本。保存和读取只做离线验证，不访问 Doris 或授予执行权限。
 
 ## 选择来源
 

@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 
 mod compile;
+mod model;
 mod query;
 
 #[derive(Parser)]
@@ -22,12 +23,20 @@ enum Commands {
     Compile(compile::Inputs),
     #[command(about = "对已配置的本机 Doris 数据源执行只读查询")]
     Query(query::QueryArgs),
+    #[command(about = "通过本机目录服务管理模型版本", subcommand)]
+    Model(model::Command),
     /// 启动HTTP接口，默认仅监听本机。
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
         bind: SocketAddr,
         #[arg(long, help = "在回环地址启用需认证的 Doris 查询接口")]
         enable_query: bool,
+        #[arg(
+            long,
+            conflicts_with = "enable_query",
+            help = "仅在回环地址启用模型目录"
+        )]
+        enable_catalog: bool,
     },
 }
 
@@ -35,6 +44,12 @@ enum Commands {
 async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
+        Err(error)
+            if error.use_stderr()
+                && std::env::args_os().nth(1).is_some_and(|arg| arg == "model") =>
+        {
+            return Ok(model::invalid_arguments());
+        }
         Err(error)
             if error.use_stderr()
                 && std::env::args_os().nth(1).is_some_and(|arg| arg == "query") =>
@@ -46,8 +61,28 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
     match cli.command {
         Commands::Compile(inputs) => return Ok(compile::run(inputs)?),
         Commands::Query(inputs) => return Ok(query::run(inputs)?),
-        Commands::Serve { bind, enable_query } => {
+        Commands::Model(command) => return Ok(model::run(command).await),
+        Commands::Serve {
+            bind,
+            enable_query,
+            enable_catalog,
+        } => {
             let mut app = metric_api::app()?;
+            if enable_catalog {
+                if !bind.ip().is_loopback() {
+                    return Err("目录只允许回环监听".into());
+                }
+                let config = std::env::var("METRIC_CATALOG_CONFIG").map_err(|_| "缺少目录配置")?;
+                let password =
+                    std::env::var("METRIC_CATALOG_PASSWORD").map_err(|_| "缺少目录密码")?;
+                let directory = metric_catalog::Directory::new(&config, &password)
+                    .map_err(|_| "目录配置无效")?;
+                app = app.merge(
+                    metric_api::catalog_routes(directory)
+                        .await
+                        .map_err(|_| "目录不可用")?,
+                );
+            }
             if enable_query {
                 if !bind.ip().is_loopback() {
                     return Err("查询只允许回环监听".into());

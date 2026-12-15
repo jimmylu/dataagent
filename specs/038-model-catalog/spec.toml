@@ -1,0 +1,22 @@
+id = "038-model-catalog"
+status = "implemented"
+
+[[acceptance]]
+id = "H3801"
+test_file = "crates/metric-catalog/src/tests.rs"
+test_name = "validates_snapshot"
+
+[[acceptance]]
+id = "H3802"
+test_file = "crates/metric-catalog/src/tests.rs"
+test_name = "restricts_access"
+
+[[acceptance]]
+id = "H3803"
+test_file = "crates/metric-cli/tests/catalog.rs"
+test_name = "postgres_revisions"
+
+[[acceptance]]
+id = "H3804"
+test_file = "crates/metric-cli/tests/catalog.rs"
+test_name = "catalog_mode"

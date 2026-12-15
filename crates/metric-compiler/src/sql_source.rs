@@ -64,6 +64,24 @@ impl BoundInput {
 }
 
 impl BoundSource {
+    pub(crate) fn collect_tables(&self, indices: &mut BTreeSet<usize>) {
+        match &self.plan {
+            SourcePlan::Table(index) => {
+                indices.insert(*index);
+            }
+            SourcePlan::Select(select) => {
+                select.input.source.collect_tables(indices);
+                if let Some(join) = &select.join {
+                    join.right.source.collect_tables(indices);
+                }
+            }
+            SourcePlan::Union { left, right, .. } => {
+                left.collect_tables(indices);
+                right.collect_tables(indices);
+            }
+        }
+    }
+
     fn union(self, right: Self, distinct: bool) -> Result<Self, CompileError> {
         let left_fields = self.schema.fields();
         let right_fields = right.schema.fields();

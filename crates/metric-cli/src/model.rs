@@ -1,0 +1,117 @@
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
+
+use clap::{Args, Subcommand};
+use metric_catalog::valid_name;
+use metric_compiler::contract::MAX_REQUEST_BYTES;
+use reqwest::{Client, redirect};
+use serde_json::Value;
+
+#[derive(Subcommand)]
+pub enum Command {
+    Create(WriteArgs),
+    Save {
+        name: String,
+        #[command(flatten)]
+        input: WriteArgs,
+    },
+    Show {
+        name: String,
+        revision: i64,
+    },
+    List {
+        #[arg(long)]
+        after: Option<String>,
+    },
+}
+
+#[derive(Args)]
+pub struct WriteArgs {
+    #[arg(long)]
+    request: PathBuf,
+    #[arg(long)]
+    key: String,
+}
+
+enum Failure {
+    Input,
+    Service,
+}
+
+async fn request(command: Command) -> Result<(u16, Value), Failure> {
+    let address = std::env::var("METRIC_CATALOG_ADDR")
+        .ok()
+        .and_then(|raw| raw.parse::<SocketAddr>().ok())
+        .filter(|address| address.ip().is_loopback() && address.port() != 0)
+        .ok_or(Failure::Service)?;
+    let token = std::env::var("METRIC_CATALOG_TOKEN").map_err(|_| Failure::Service)?;
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(redirect::Policy::none())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .map_err(|_| Failure::Service)?;
+    let url = format!("http://{address}/v1/assets/models");
+    let write = |url: String, input: WriteArgs| {
+        let body = crate::compile::read(&input.request, true).map_err(|_| Failure::Input)?;
+        Ok(client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .header("Idempotency-Key", input.key)
+            .body(body))
+    };
+    let builder = match command {
+        Command::Create(input) => write(url, input)?,
+        Command::Save { name, input } if valid_name(&name) => {
+            write(format!("{url}/{name}/revisions"), input)?
+        }
+        Command::Show { name, revision } if valid_name(&name) && revision > 0 => {
+            client.get(format!("{url}/{name}/revisions/{revision}"))
+        }
+        Command::List { after: Some(after) } if valid_name(&after) => {
+            client.get(format!("{url}?after={after}"))
+        }
+        Command::List { after: None } => client.get(url),
+        _ => return Err(Failure::Input),
+    };
+    let mut response = builder
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| Failure::Service)?;
+    let status = response.status().as_u16();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Service)? {
+        if chunk.len() > MAX_REQUEST_BYTES + 1024 - bytes.len() {
+            return Err(Failure::Service);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let value = serde_json::from_slice(&bytes).map_err(|_| Failure::Service)?;
+    Ok((status, value))
+}
+
+pub fn invalid_arguments() -> ExitCode {
+    eprintln!(r#"{{"error":{{"code":"INVALID_REQUEST"}}}}"#);
+    ExitCode::from(2)
+}
+
+pub async fn run(command: Command) -> ExitCode {
+    match request(command).await {
+        Ok((200 | 201, body)) => {
+            println!("{body}");
+            ExitCode::SUCCESS
+        }
+        Ok((status, body)) if (400..600).contains(&status) && body["error"]["code"].is_string() => {
+            eprintln!(
+                "{}",
+                serde_json::json!({"error":{"code":body["error"]["code"]}})
+            );
+            ExitCode::from(if status < 500 { 2 } else { 1 })
+        }
+        Err(Failure::Input) => invalid_arguments(),
+        _ => {
+            eprintln!(r#"{{"error":{{"code":"CATALOG_UNAVAILABLE"}}}}"#);
+            ExitCode::FAILURE
+        }
+    }
+}
