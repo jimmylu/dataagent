@@ -15,7 +15,7 @@ pub use source::SchemaOnlySource;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use contract::{Column, CompileRequest, CompileResponse};
+use contract::{Catalog, Column, CompileRequest, CompileResponse, MetricViewInput};
 use datafusion::arrow::datatypes::DataType;
 use datafusion::catalog::TableProvider;
 use datafusion::functions_aggregate::expr_fn::sum;
@@ -147,10 +147,40 @@ impl std::error::Error for CompileError {}
 pub struct CompiledQuery {
     plan: LogicalPlan,
     output_schema: Vec<Column>,
-    capability_set: &'static str,
-    tables: Vec<usize>,
-    table_names: Vec<String>,
+    sources: SourceBindings,
     aggregate_results: BTreeMap<String, Option<DataType>>,
+}
+
+#[derive(Debug, Clone)]
+enum SourceBindings {
+    Direct(SourceBinding),
+    Sql(Vec<SourceBinding>),
+}
+
+impl SourceBindings {
+    fn as_slice(&self) -> &[SourceBinding] {
+        match self {
+            Self::Direct(source) => std::slice::from_ref(source),
+            Self::Sql(sources) => sources,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SourceBinding {
+    catalog_index: usize,
+    logical_name: String,
+    source: Arc<dyn datafusion::logical_expr::TableSource>,
+}
+
+impl std::fmt::Debug for SourceBinding {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SourceBinding")
+            .field("catalog_index", &self.catalog_index)
+            .field("logical_name", &self.logical_name)
+            .finish_non_exhaustive()
+    }
 }
 
 impl CompiledQuery {
@@ -168,7 +198,11 @@ impl CompiledQuery {
     pub fn response(&self) -> CompileResponse {
         CompileResponse {
             semantic_profile: contract::SEMANTIC_PROFILE.to_owned(),
-            capability_set: self.capability_set.to_owned(),
+            capability_set: match self.sources {
+                SourceBindings::Direct(_) => contract::CAPABILITY_SET,
+                SourceBindings::Sql(_) => contract::SQL_SOURCE_CAPABILITY_SET,
+            }
+            .to_owned(),
             output_schema: self.output_schema.clone(),
             logical_plan: contract::LogicalPlanDescription {
                 format: "datafusion_logical_plan_text".to_owned(),
@@ -179,11 +213,47 @@ impl CompiledQuery {
     }
 }
 
+pub struct ModelInput<'model> {
+    pub input_dialect: &'model str,
+    pub semantic_profile: &'model str,
+    pub metric_view: &'model MetricViewInput,
+    pub catalog: &'model Catalog,
+}
+
+impl<'model> From<&'model CompileRequest> for ModelInput<'model> {
+    fn from(request: &'model CompileRequest) -> Self {
+        Self {
+            input_dialect: &request.input_dialect,
+            semantic_profile: &request.semantic_profile,
+            metric_view: &request.metric_view,
+            catalog: &request.catalog,
+        }
+    }
+}
+
+pub struct ValidatedModel<'model> {
+    definition: definition::BoundDefinition,
+    catalog: &'model Catalog,
+}
+
+pub fn validate_model(input: ModelInput<'_>) -> Result<ValidatedModel<'_>, CompileError> {
+    Ok(ValidatedModel {
+        definition: definition::bind(&input)?,
+        catalog: input.catalog,
+    })
+}
+
+impl ValidatedModel<'_> {
+    pub fn compile(&self, query: &str) -> Result<CompiledQuery, CompileError> {
+        planner::build(self, query, |_, schema| {
+            Some(Arc::new(SchemaOnlySource::new(Arc::clone(schema))))
+        })
+    }
+}
+
 /// 生产编译入口：只规划schema，不扫描数据。
 pub fn compile(request: &CompileRequest) -> Result<CompiledQuery, CompileError> {
-    planner::build(request, |_, schema| {
-        Some(Arc::new(SchemaOnlySource::new(Arc::clone(schema))))
-    })
+    validate_model(request.into())?.compile(&request.query)
 }
 
 /// 使用调用方提供的源表提供器进行同一绑定与规划流程。
@@ -194,16 +264,22 @@ pub fn compile_with_source(
     source: Arc<dyn TableProvider>,
 ) -> Result<CompiledQuery, CompileError> {
     let mut first = None;
-    planner::build(request, |index, _| {
-        (*first.get_or_insert(index) == index).then(|| Arc::clone(&source))
-    })
+    planner::build(
+        &validate_model(request.into())?,
+        &request.query,
+        |index, _| (*first.get_or_insert(index) == index).then(|| Arc::clone(&source)),
+    )
 }
 
 pub fn compile_with_sources(
     request: &CompileRequest,
     sources: &BTreeMap<usize, Arc<dyn TableProvider>>,
 ) -> Result<CompiledQuery, CompileError> {
-    planner::build(request, |index, _| sources.get(&index).cloned())
+    planner::build(
+        &validate_model(request.into())?,
+        &request.query,
+        |index, _| sources.get(&index).cloned(),
+    )
 }
 
 /// 为已绑定的int64列构造精确SUM，最终转换超出int64范围时返回执行错误。

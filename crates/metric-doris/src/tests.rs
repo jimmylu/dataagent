@@ -12,6 +12,62 @@ mod cluster;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
+
+#[test]
+fn approved_model_contracts() -> TestResult {
+    use Model::*;
+    let mut observed = String::new();
+    for model in [
+        Items,
+        OrderLines,
+        AdEvents,
+        CalendarEvents,
+        TemporalEvents,
+        PeriodSales,
+        ActivityEvents,
+        RollingEvents,
+        StoreSales,
+        StoreLines,
+        InventorySnapshots,
+    ] {
+        let (table, plans) = model.approved()?;
+        for (id, plan) in plans {
+            let candidate = plan.emit_doris(&target())?;
+            let fields = candidate
+                .output_schema
+                .iter()
+                .map(|column| format!("{}:{}:{}", column.name, column.data_type, column.nullable))
+                .collect::<Vec<_>>()
+                .join("|");
+            observed.push_str(&format!(
+                "{} {id} {:?} {fields}\n",
+                table.name, candidate.params
+            ));
+        }
+    }
+    assert_eq!(observed, include_str!("models/expected.txt"));
+    let mut request = CompileRequest::from_json(include_bytes!("models/inventory_snapshots.json"))?;
+    let reader = LocalReader::new(1, "unused", LIMITS)?.bind(
+        InventorySnapshots,
+        ItemsBinding {
+            table: "snapshots".into(),
+            grain: Some(true),
+            columns: request.catalog.tables[0]
+                .columns
+                .iter()
+                .map(|column| (column.name.clone(), true))
+                .collect(),
+        },
+    )?;
+    reader.prepare(&request)?;
+    request.query = request.query.replace("2024-02-28", "2024-02-27");
+    assert_eq!(
+        reader.prepare(&request).err(),
+        Some(Error::Rejected(Reason::UnverifiedCombination))
+    );
+    Ok(())
+}
+
 const LIMITS: Limits = Limits {
     rows: 10,
     bytes: 1024,

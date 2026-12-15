@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn rejects_scan_drift() -> Result<(), Box<dyn std::error::Error>> {
+    let request = crate::contract::CompileRequest::from_json(include_bytes!(
+        "../../../metric-cli/tests/fixtures/source_union.json"
+    ))?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some("doris-4.1.3-rc02-7126cf65d96".into());
+    target.time_zone = Some("+00:00".into());
+    let query = crate::compile(&request)?;
+    query.emit_doris(&target)?;
+    for indices in [vec![0, 1, 1], vec![1, 0], vec![0], vec![0, 0]] {
+        let mut changed = query.clone();
+        changed.sources = crate::SourceBindings::Sql(
+            indices
+                .into_iter()
+                .map(|index| query.sources.as_slice()[index].clone())
+                .collect(),
+        );
+        assert!(
+            changed
+                .assess_backend(&target)
+                .reasons
+                .contains(&Reason::UnknownLineage)
+        );
+        assert!(changed.emit_doris(&target).is_err());
+    }
+    let mut changed = query;
+    let crate::SourceBindings::Sql(sources) = &mut changed.sources else {
+        return Err("expected SQL bindings".into());
+    };
+    sources[0].logical_name = "unrelated".into();
+    assert!(changed.emit_doris(&target).is_err());
+    Ok(())
+}
+
+#[test]
 fn combines_paths_by_evidence_and_policy() {
     for policy in [Policy::RemoteOnly, Policy::AllowLocal] {
         let mut target = BackendTarget::new(Engine::Doris, policy);

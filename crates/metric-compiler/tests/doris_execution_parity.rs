@@ -3,6 +3,12 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn analysis_edge_cases() -> Result<()> {
+    assert_eq!(parity::edges::cases().await?.len(), 4);
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_closing_sum() -> Result<()> {
     use datafusion::datasource::MemTable;
     use metric_compiler::contract::CompileRequest;
@@ -702,6 +708,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::oracle::ranking::cases().await?);
     cases.extend(parity::oracle::fixed::cases().await?);
     cases.extend(parity::oracle::closing::cases().await?);
+    cases.extend(parity::edges::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

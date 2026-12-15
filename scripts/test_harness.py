@@ -19,6 +19,17 @@ def load_checker():
 
 
 class HarnessTests(unittest.TestCase):
+    def test_compile_benchmark(self):
+        import benchmark_compile
+        self.assertEqual(benchmark_compile.percentile([3, 1, 2, 4], 50), 2)
+        self.assertEqual(benchmark_compile.percentile([3, 1, 2, 4], 95), 4)
+        benchmark_compile.verify(b'{"output_schema":[]}', {"output_schema": []})
+        with self.assertRaises(ValueError):
+            benchmark_compile.verify(b'{"error":"unavailable"}', {"output_schema": []})
+        bodies = iter([b'{}', b'{ }'])
+        with self.assertRaisesRegex(ValueError, '大小不稳定'):
+            benchmark_compile.measure(lambda _: next(bodies), b'', {}, 2, 1)
+
     def test_gate_build_environment(self):
         keys = ['CARGO_INCREMENTAL', 'CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG']
         for actions in ['true', 'false']:

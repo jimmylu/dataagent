@@ -430,11 +430,25 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 027 验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 和 `POST /v1/compile` 保持离线。
 
+### 独立校验模型
+
+Rust 调用方可用 [037b](specs/037b-model-validation/spec.md) 的 `metric_compiler::validate_model` 校验定义及其引用的 catalog 表，无需提供消费查询。`ModelInput` 借用 `input_dialect`、`semantic_profile`、`metric_view` 和 `catalog`。已有请求可通过 `ModelInput::from(&request)` 传入。
+
+```rust
+let model = metric_compiler::validate_model((&request).into())?;
+let first = model.compile(&request.query)?;
+let next = model.compile("SELECT MEASURE(margin) AS margin FROM sales_metrics")?;
+```
+
+示例使用 `crates/metric-cli/tests/fixtures/derived_measures.json`。`ValidatedModel` 只在进程内复用绑定结果，每次编译独立构建只读计划。校验成功不会授权执行。HTTP 与 CLI 的请求格式保持不变。
+
 ### Doris 数据源绑定与执行许可
 
 [028](specs/028-doris-execution-policy/spec.md) 将执行权限限定在 `metric-doris` 的 `BoundReader`。部署侧调用 `LocalReader::bind_items` 时提供 `ItemsBinding`，其中 `table` 是 `internal.readonly_lab` 下的物理表名，`grain` 声明是否保留原始明细，`columns` 按逻辑列名声明值是否保真。`false` 表示已损失，缺失表示未知。两种情况都会阻止依赖该信息的查询。部署方需另行核实上游装载过程。
 
 查询侧向 `BoundReader::execute` 传入原 `CompileRequest`。默认 `items` 只接受全局计划、追加 `WHERE category > 100` 的计划和按 `category` 升序分组的加权单价计划。每次执行都用只读连接检查 FE/BE 构建、会话、DUP 表模型和有序列定义。`emit_doris` 生成的候选本身没有执行权限。
+
+[内置清单](crates/metric-doris/src/models/permits.rs) 按 11 个模型列出 52 个许可计划。绑定时校验每组定义，拒绝空清单、重复 ID 和重复逻辑计划。执行时仍逐项比较完整逻辑计划和输出合同。计划 ID 仅供维护与测试定位。
 
 在上述本机 Docker 环境中单独运行绑定、表结构漂移与撤权测试。
 
@@ -656,11 +670,13 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[107 个用例](specs/037-semi-additive/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度、占比与期末汇总。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[111 个用例](specs/037a-analysis-regression/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度、占比与期末汇总。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-50 个用例的 Doris MySQL 协议缺少非空标记，包括全部 4 个固定粒度计划。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列、排名列、直接输出且末参数为非空数字常量的聚合后 COALESCE 和固定粒度内连接左侧直接输出的非空分组键，按绑定位置逐行检查后恢复缺失的逻辑非空约束。意外 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+51 个用例的 Doris MySQL 协议缺少非空标记，包括 5 个执行成功的固定粒度用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列、排名列、直接输出且末参数为非空数字常量的聚合后 COALESCE 和固定粒度内连接左侧直接输出的非空分组键，按绑定位置逐行检查后恢复缺失的逻辑非空约束。意外 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
+
+`cargo build --release --locked -p metric-cli` 后运行 `python3.14 scripts/benchmark_compile.py --samples 30` 可测本机 CLI 和回环 HTTP 的编译延迟。`--reference` 可指定对照版本的可执行文件。见[编译基线与测量限制](specs/037f-compile-baseline/evidence.md)。
 
 [001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 

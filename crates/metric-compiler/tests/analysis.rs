@@ -34,6 +34,26 @@ fn assert_invalid(request: &CompileRequest) -> TestResult {
 }
 
 #[test]
+fn closing_day_grain() -> TestResult {
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/inventory_snapshots.json"
+    ))?;
+    let definition = request.metric_view.definition.clone();
+    for unit in ["week", "month", "quarter", "year", "day"] {
+        request.metric_view.definition = definition.replace(
+            "expr: snapshot_day",
+            &format!("expr: DATE_TRUNC('day', DATE_TRUNC('{unit}', snapshot_day))"),
+        );
+        if unit == "day" {
+            compile(&request)?;
+        } else {
+            assert_invalid(&request)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn analysis_combinations() -> TestResult {
     let rank = "RANK() OVER (ORDER BY MEASURE(gmv))";
     let modes = ["YEAR_AGO(gmv)", "MTD(gmv)", "ROLLING_7D(gmv)", rank];

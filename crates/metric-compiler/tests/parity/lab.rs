@@ -77,6 +77,7 @@ impl Lab {
         connection.query_drop("CREATE DATABASE parity")?;
         connection.query_drop("USE parity")?;
         load_table(&mut connection, "items", items()?)?;
+        load_table(&mut connection, "warehouse_moves", super::edges::moves()?)?;
         load_table(
             &mut connection,
             "inventory_snapshots",
@@ -262,6 +263,9 @@ impl Lab {
 }
 
 fn arithmetic_error(message: &str) -> Option<&'static str> {
+    if message.trim_end().ends_with("[E-255]Arithmetic overflow when converting value 9223372036854775808 from type DECIMAL128I to type bigint") {
+        return Some("overflow");
+    }
     if let Some((_, detail)) =
         message.split_once("[E-255]Arithmetic overflow when converting value ")
         && detail.contains(" from type decimal(")

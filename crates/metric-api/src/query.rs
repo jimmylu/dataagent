@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -15,7 +14,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
-const CAPACITY: usize = 2;
+mod registry;
+use registry::{Admission, Registry};
 
 pub fn query_routes(reader: BoundReader, token: &str) -> Result<Router, Error> {
     if !(32..=128).contains(&token.len()) || !token.bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -37,17 +37,6 @@ struct Service {
     reader: BoundReader,
     token: [u8; 32],
     registry: Mutex<Registry>,
-}
-
-#[derive(Default)]
-struct Registry {
-    active: HashMap<Uuid, Job>,
-    blocked: bool,
-}
-
-struct Job {
-    handle: CancelHandle,
-    cancelled: bool,
 }
 
 struct Disconnect(CancelHandle);
@@ -133,19 +122,17 @@ async fn handle(
 
 impl Service {
     fn cancel(&self, id: Uuid) -> Response {
-        let Ok(mut registry) = self.registry.lock() else {
+        let Ok(found) = self.registry.lock().map(|mut registry| registry.cancel(id)) else {
             return internal(id);
         };
-        let Some(job) = registry.active.get_mut(&id) else {
+        if !found {
             return failure(
                 StatusCode::NOT_FOUND,
                 Some(id),
                 "QUERY_NOT_FOUND",
                 "execute",
             );
-        };
-        job.cancelled = true;
-        job.handle.cancel();
+        }
         (
             StatusCode::ACCEPTED,
             Json(json!({"query_id":id.to_string()})),
@@ -169,11 +156,15 @@ impl Service {
             }
         };
         let (handle, control) = control();
-        {
-            let Ok(mut registry) = self.registry.lock() else {
-                return internal(id);
-            };
-            if registry.blocked {
+        let admission = self
+            .registry
+            .lock()
+            .map_err(|_| ())
+            .map(|mut registry| registry.register(id, handle.clone()));
+        match admission {
+            Err(_) => return internal(id),
+            Ok(Ok(())) => {}
+            Ok(Err(Admission::Blocked)) => {
                 return failure(
                     StatusCode::SERVICE_UNAVAILABLE,
                     Some(id),
@@ -181,7 +172,7 @@ impl Service {
                     "execute",
                 );
             }
-            if registry.active.contains_key(&id) {
+            Ok(Err(Admission::Duplicate)) => {
                 return failure(
                     StatusCode::CONFLICT,
                     Some(id),
@@ -189,7 +180,7 @@ impl Service {
                     "request",
                 );
             }
-            if registry.active.len() >= CAPACITY {
+            Ok(Err(Admission::Busy)) => {
                 return failure(
                     StatusCode::SERVICE_UNAVAILABLE,
                     Some(id),
@@ -197,37 +188,21 @@ impl Service {
                     "request",
                 );
             }
-            registry.active.insert(
-                id,
-                Job {
-                    handle: handle.clone(),
-                    cancelled: false,
-                },
-            );
         }
         let _disconnect = Disconnect(handle);
         tokio::task::spawn_blocking(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.execute(id, bytes, control)
             }));
-            let Ok(mut registry) = self.registry.lock() else {
-                return internal(id);
-            };
-            let Some(job) = registry.active.remove(&id) else {
-                return internal(id);
-            };
-            match result {
-                Err(_) => {
-                    registry.blocked = true;
-                    internal(id)
-                }
-                Ok(Err(Error::CancelUnconfirmed)) => {
-                    registry.blocked = true;
-                    execution_error(id, Error::CancelUnconfirmed)
-                }
-                _ if job.cancelled => execution_error(id, Error::Cancelled),
-                Ok(Err(error)) => execution_error(id, error),
-                Ok(Ok(response)) => response,
+            let finished = self
+                .registry
+                .lock()
+                .ok()
+                .and_then(|mut registry| registry.finish(id, result.ok()));
+            match finished {
+                None => internal(id),
+                Some(Err(error)) => execution_error(id, error),
+                Some(Ok(response)) => response,
             }
         })
         .await

@@ -6,20 +6,13 @@ use super::{calendar, exact_column};
 use crate::definition::BoundDefinition;
 use crate::query::{BoundQuery, ClosingKey, Output};
 use crate::sql::ScalarType;
-use crate::sql::grain::TimeGrain;
 use crate::sql_source::SourcePlan;
 use crate::{CompileError, ErrorCode, Stage};
 
-fn direct_sum(expr: &Expr) -> bool {
-    matches!(expr, Expr::Cast(result)
-        if matches!(result.expr.as_ref(), Expr::AggregateFunction(function)
-            if function.func.name() == "sum"))
-}
-
 pub(super) fn select(
-    mut frame: DataFrame,
+    frame: DataFrame,
     definition: &BoundDefinition,
-    query: &mut BoundQuery,
+    query: &BoundQuery,
     key: ClosingKey,
 ) -> Result<DataFrame, CompileError> {
     let entity = &definition.dimensions[key.entity].value;
@@ -30,10 +23,10 @@ pub(super) fn select(
         || entity.nullable
         || entity.expr.try_as_col().is_none()
         || day.data_type != ScalarType::Date
-        || calendar::grain(&day.expr) != Some(TimeGrain::Day)
+        || !calendar::is_snapshot_day(&day.expr)
         || query.outputs.iter().any(|output| {
             matches!(output, Output::Measure { measure, .. }
-                if !direct_sum(&definition.measures[*measure].value.expr))
+                if super::direct_sum(&definition.measures[*measure].value.expr).is_none())
         })
     {
         return Err(CompileError::new(
@@ -42,9 +35,6 @@ pub(super) fn select(
             "/query",
             "CLOSING_SUM 需要单表、非空整数实体列、业务日和直接 SUM，不支持 HAVING",
         ));
-    }
-    if let Some(predicate) = query.filter.take() {
-        frame = frame.filter(predicate).map_err(CompileError::planner)?;
     }
     let mut window = WindowFunction::new(max_udaf(), vec![day.expr.clone()]);
     window.params.partition_by = query

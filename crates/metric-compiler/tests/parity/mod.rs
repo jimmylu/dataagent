@@ -9,6 +9,7 @@ use metric_compiler::contract::{Column, CompileRequest};
 
 #[path = "../../../test-support/doris.rs"]
 mod cluster;
+pub mod edges;
 mod lab;
 #[path = "../../../test-support/oracle.rs"]
 pub(super) mod oracle;

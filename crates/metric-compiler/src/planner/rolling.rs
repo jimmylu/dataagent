@@ -54,11 +54,9 @@ pub(super) fn build(
     definition: &BoundDefinition,
     query: &BoundQuery,
     longest: RollingWindow,
-    tables: &mut Vec<usize>,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
     let BusinessDays {
-        table,
         key,
         filter,
         first,
@@ -104,7 +102,6 @@ pub(super) fn build(
         .gt_eq(bound(lower))
         .and(key.clone().lt_eq(bound(last)));
     let history = frame.filter(range).map_err(CompileError::planner)?;
-    tables.push(table);
     let window = key
         .clone()
         .gt_eq(start(&day, longest))

@@ -13,7 +13,8 @@ use datafusion::sql::sqlparser::ast::{
     DuplicateTreatment, Expr as AstExpr, FunctionArg, FunctionArgExpr, FunctionArguments,
 };
 
-use crate::contract::{Catalog, CompileRequest, SEMANTIC_PROFILE};
+use crate::ModelInput;
+use crate::contract::{Catalog, SEMANTIC_PROFILE};
 use crate::metric_view;
 use crate::sql::{self, BoundColumn, Relation, ScalarType, Scope, fold, single_ident};
 use crate::{CompileError, ErrorCode, Stage, checked_int64_sum, checked_sum, sql_source};
@@ -174,7 +175,7 @@ pub(crate) fn bind_table(parts: &[String], catalog: &Catalog) -> Result<BoundSou
     })
 }
 
-fn check_profile(request: &CompileRequest) -> Result<(), CompileError> {
+fn check_profile(request: &ModelInput<'_>) -> Result<(), CompileError> {
     if request.input_dialect != "postgresql" {
         return Err(CompileError::new(
             ErrorCode::UnsupportedProfile,
@@ -333,15 +334,15 @@ fn parse_field(
 }
 
 /// 按请求→定义体结构→source及其catalog表→filter、维度、度量的顺序校验并绑定。
-pub(crate) fn bind(request: &CompileRequest) -> Result<BoundDefinition, CompileError> {
+pub(crate) fn bind(request: &ModelInput<'_>) -> Result<BoundDefinition, CompileError> {
     check_profile(request)?;
     metric_view::check_size(&request.metric_view.definition)?;
     let name = &request.metric_view.name;
     check_name(name, VIEW_NAME_PATH)?;
     let view = metric_view::parse(&request.metric_view.definition)?;
     let input = match sql::parse_source(&view.source, SOURCE_PATH)? {
-        sql::Source::Table(parts) => bind_table(&parts, &request.catalog)?,
-        sql::Source::Query(mut query) => sql_source::bind(&mut query, &request.catalog)?,
+        sql::Source::Table(parts) => bind_table(&parts, request.catalog)?,
+        sql::Source::Query(mut query) => sql_source::bind(&mut query, request.catalog)?,
     };
     let (columns, schema) = (&input.columns, &input.schema);
     // 查询的FROM只有视图名可见；与单段表名相同会让引用含义不明确。

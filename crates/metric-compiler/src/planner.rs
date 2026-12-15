@@ -12,10 +12,12 @@ use datafusion::logical_expr::{
 };
 use datafusion::prelude::{DataFrame, SessionConfig, SessionContext};
 
-use crate::contract::{self, Column, CompileRequest};
+use crate::contract::{Catalog, Column};
 use crate::query::Analysis;
 use crate::sql::ScalarType;
-use crate::{CompileError, CompiledQuery, ErrorCode, Stage, definition, query, sql_source};
+use crate::{
+    CompileError, CompiledQuery, ErrorCode, SourceBinding, Stage, definition, query, sql_source,
+};
 
 mod calendar;
 mod closing;
@@ -82,17 +84,28 @@ impl Aggregates {
     }
 }
 
+fn direct_sum(expr: &Expr) -> Option<&Expr> {
+    let Expr::Cast(result) = expr else {
+        return None;
+    };
+    match result.expr.as_ref() {
+        Expr::AggregateFunction(function) if function.func.name() == "sum" => Some(&result.expr),
+        _ => None,
+    }
+}
+
 fn source_frame(
-    request: &CompileRequest,
+    catalog: &Catalog,
     definition: &definition::BoundDefinition,
     mut provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
-) -> Result<(DataFrame, Vec<usize>), CompileError> {
+) -> Result<(DataFrame, crate::SourceBindings), CompileError> {
     let context = SessionContext::new_with_config(
         SessionConfig::new()
             .set_str("datafusion.sql_parser.dialect", "PostgreSQL")
             .set_str("datafusion.execution.time_zone", "UTC"),
     );
-    let mut tables = Vec::new();
+    let direct = matches!(definition.input.plan, sql_source::SourcePlan::Table(_));
+    let mut sources = Vec::new();
     let frame = definition.input.frame(&mut |index, schema| {
         let source = provider(index, schema).ok_or_else(|| {
             CompileError::new(
@@ -110,36 +123,54 @@ fn source_frame(
                 "源表提供器的schema与catalog声明不一致",
             ));
         }
-        tables.push(index);
-        if matches!(definition.input.plan, sql_source::SourcePlan::Table(_)) {
-            return context.read_table(source).map_err(CompileError::planner);
-        }
-        let name = &request.catalog.tables[index].name;
-        let plan = LogicalPlanBuilder::scan(name.as_str(), provider_as_source(source), None)
-            .and_then(|builder| builder.build())
-            .map_err(CompileError::planner)?;
-        Ok(DataFrame::new(context.state(), plan))
+        let name = &catalog.tables[index].name;
+        let frame = if direct {
+            context.read_table(source).map_err(CompileError::planner)?
+        } else {
+            let plan = LogicalPlanBuilder::scan(name.as_str(), provider_as_source(source), None)
+                .and_then(|builder| builder.build())
+                .map_err(CompileError::planner)?;
+            DataFrame::new(context.state(), plan)
+        };
+        let LogicalPlan::TableScan(scan) = frame.logical_plan() else {
+            return Err(CompileError::internal("来源未生成表扫描"));
+        };
+        sources.push(SourceBinding {
+            catalog_index: index,
+            logical_name: name.clone(),
+            source: Arc::clone(&scan.source),
+        });
+        Ok(frame)
     })?;
-    Ok((frame, tables))
+    let bindings = if direct {
+        let [source] = sources
+            .try_into()
+            .map_err(|_| CompileError::internal("单表来源绑定数量错误"))?;
+        crate::SourceBindings::Direct(source)
+    } else {
+        crate::SourceBindings::Sql(sources)
+    };
+    Ok((frame, bindings))
 }
 
 pub(super) fn build(
-    request: &CompileRequest,
+    model: &crate::ValidatedModel<'_>,
+    text: &str,
     provider: impl FnMut(usize, &SchemaRef) -> Option<Arc<dyn TableProvider>>,
 ) -> Result<CompiledQuery, CompileError> {
-    let definition = definition::bind(request)?;
-    let (mut frame, mut tables) = source_frame(request, &definition, provider)?;
-    let table_names = tables
-        .iter()
-        .map(|index| request.catalog.tables[*index].name.clone())
-        .collect();
-    let capability_set = if matches!(definition.input.plan, sql_source::SourcePlan::Table(_)) {
-        contract::CAPABILITY_SET
-    } else {
-        contract::SQL_SOURCE_CAPABILITY_SET
-    };
-    let mut query = query::bind(&definition, &request.query)?;
+    let definition = &model.definition;
+    let (mut frame, sources) = source_frame(model.catalog, definition, provider)?;
+    let mut query = query::bind(definition, text)?;
     if let Some(predicate) = &definition.filter {
+        frame = frame
+            .filter(predicate.clone())
+            .map_err(CompileError::planner)?;
+    }
+    if matches!(
+        query.analysis,
+        Analysis::Aggregate | Analysis::Ranked { .. } | Analysis::Closing(_) | Analysis::Fixed(_)
+    ) && let Some(predicate) = &query.filter
+    {
         frame = frame
             .filter(predicate.clone())
             .map_err(CompileError::planner)?;
@@ -147,38 +178,21 @@ pub(super) fn build(
     let mut aggregates = Aggregates::new("METRIC_AGG");
     frame = match query.analysis {
         Analysis::Closing(key) => {
-            let latest = closing::select(frame, &definition, &mut query, key)?;
-            project(latest, &definition, &mut query, &mut aggregates)?
+            let latest = closing::select(frame, definition, &query, key)?;
+            project(latest, definition, &mut query, &mut aggregates)?
         }
-        Analysis::Fixed(key) => fixed::build(
-            frame,
-            &definition,
-            &query,
-            key,
-            &mut tables,
-            &mut aggregates,
-        )?,
-        Analysis::Rolling(width) => rolling::build(
-            frame,
-            &definition,
-            &query,
-            width,
-            &mut tables,
-            &mut aggregates,
-        )?,
+        Analysis::Fixed(key) => fixed::build(frame, definition, &query, key, &mut aggregates)?,
+        Analysis::Rolling(width) => {
+            rolling::build(frame, definition, &query, width, &mut aggregates)?
+        }
         Analysis::ToDate(start) => {
-            to_date::build(frame, &definition, &query, start, &mut aggregates)?
+            to_date::build(frame, definition, &query, start, &mut aggregates)?
         }
-        Analysis::Compare(periods) => period::build(
-            frame,
-            &definition,
-            &query,
-            periods,
-            &mut tables,
-            &mut aggregates,
-        )?,
+        Analysis::Compare(periods) => {
+            period::build(frame, definition, &query, periods, &mut aggregates)?
+        }
         Analysis::Aggregate | Analysis::Ranked { .. } => {
-            project(frame, &definition, &mut query, &mut aggregates)?
+            project(frame, definition, &mut query, &mut aggregates)?
         }
     };
     if !query.order_by.is_empty() {
@@ -193,13 +207,11 @@ pub(super) fn build(
         frame = frame.limit(0, Some(limit)).map_err(CompileError::planner)?;
     }
     let plan = frame.into_unoptimized_plan();
-    let output_schema = output_columns(&plan, &definition, &query)?;
+    let output_schema = output_columns(&plan, definition, &query)?;
     Ok(CompiledQuery {
-        table_names,
+        sources,
         plan,
         output_schema,
-        capability_set,
-        tables,
         aggregate_results: aggregates.results,
     })
 }
@@ -241,11 +253,6 @@ fn project(
     query: &mut query::BoundQuery,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
-    if let Some(predicate) = &query.filter {
-        frame = frame
-            .filter(predicate.clone())
-            .map_err(CompileError::planner)?;
-    }
     let groups = groups(definition, query);
     let mut outputs = Vec::with_capacity(query.outputs.len());
     let mut ranking = None;

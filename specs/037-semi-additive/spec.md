@@ -2,6 +2,8 @@
 
 状态为 `implemented`。见[验收记录](evidence.md)、[自动 SQL 与结果](results.txt)和[双入口实测](results.jsonl)。
 
+[037a](../037a-analysis-regression/spec.md) 明确日粒度限原始 DATE、时间戳转业务日期或在它们上连续按日截断。内层含更粗分桶或无法确定粒度的表达式仍拒绝。
+
 库存与余额在同一天可以跨实体相加，跨日期累计会重复计算存量。消费 SELECT 支持带显式别名的 `CLOSING_SUM(度量, 实体维度, 日期维度)`。三个参数均为公开标识符，可带当前关系限定名。
 
 ```sql

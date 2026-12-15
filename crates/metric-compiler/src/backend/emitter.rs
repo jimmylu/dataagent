@@ -84,7 +84,13 @@ impl std::error::Error for DorisError {}
 
 impl CompiledQuery {
     pub fn emit_doris(&self, target: &BackendTarget) -> Result<DorisCandidate, DorisError> {
-        self.emit_with_tables(target, &self.table_names)
+        let tables = self
+            .sources
+            .as_slice()
+            .iter()
+            .map(|source| source.logical_name.as_str())
+            .collect::<Vec<_>>();
+        self.emit_with_tables(target, &tables)
     }
 
     pub fn emit_doris_for_table(
@@ -93,19 +99,21 @@ impl CompiledQuery {
         logical: &str,
         physical: &str,
     ) -> Result<DorisCandidate, DorisError> {
-        if self.table_names != [logical] || physical.split('.').any(str::is_empty) {
+        if !matches!(self.sources.as_slice(), [source] if source.logical_name == logical)
+            || physical.split('.').any(str::is_empty)
+        {
             return Err(DorisError {
                 reason: Reason::ReadBlocked,
                 report: Box::new(self.assess_backend(target)),
             });
         }
-        self.emit_with_tables(target, &[physical.to_owned()])
+        self.emit_with_tables(target, &[physical])
     }
 
     fn emit_with_tables(
         &self,
         target: &BackendTarget,
-        tables: &[String],
+        tables: &[&str],
     ) -> Result<DorisCandidate, DorisError> {
         let report = self.assess_backend(target);
         let blocked = [
@@ -163,7 +171,7 @@ impl Source {
 }
 
 struct SourceContext<'a> {
-    tables: std::iter::Enumerate<std::slice::Iter<'a, String>>,
+    tables: std::iter::Enumerate<std::slice::Iter<'a, &'a str>>,
     required: BTreeSet<String>,
 }
 
@@ -180,7 +188,7 @@ impl SourceContext<'_> {
 fn aggregate_source(
     query: &CompiledQuery,
     aggregate: &Aggregate,
-    tables: &[String],
+    tables: &[&str],
 ) -> Result<Source, Reason> {
     let mut context = SourceContext {
         tables: tables.iter().enumerate(),
@@ -189,7 +197,7 @@ fn aggregate_source(
     for expr in aggregate.group_expr.iter().chain(&aggregate.aggr_expr) {
         context.require(expr);
     }
-    if let LogicalPlan::Join(join) = aggregate.input.as_ref()
+    let result = if let LogicalPlan::Join(join) = aggregate.input.as_ref()
         && let LogicalPlan::Aggregate(days) = join.left.as_ref()
         && let Some(predicate) = &join.filter
         && join.join_type == JoinType::Inner
@@ -214,9 +222,14 @@ fn aggregate_source(
         );
         display.params.extend(history.params);
         history.params = display.params;
-        return Ok(history);
+        history
+    } else {
+        source(&aggregate.input, &mut context)?
+    };
+    if context.tables.next().is_some() {
+        return Err(Reason::UnknownLineage);
     }
-    source(&aggregate.input, &mut context)
+    Ok(result)
 }
 
 fn union_source(
@@ -394,7 +407,7 @@ struct Grouped {
 
 fn aggregate_join(
     query: &CompiledQuery,
-    tables: &[String],
+    tables: &[&str],
     plan: &LogicalPlan,
     position: &mut usize,
 ) -> Result<Grouped, Reason> {
@@ -456,7 +469,7 @@ fn aggregate_join(
 
 fn aggregate_input(
     query: &CompiledQuery,
-    tables: &[String],
+    tables: &[&str],
     plan: &LogicalPlan,
 ) -> Result<Grouped, Reason> {
     match plan {
@@ -518,7 +531,7 @@ fn aggregate_input(
 
 fn render(
     query: &CompiledQuery,
-    tables: &[String],
+    tables: &[&str],
     report: &CapabilityReport,
     non_null_outputs: &mut Vec<usize>,
 ) -> Result<(String, Vec<ScalarValue>), Reason> {
@@ -608,7 +621,7 @@ fn render(
 
 fn grouped(
     query: &CompiledQuery,
-    tables: &[String],
+    tables: &[&str],
     aggregate: &Aggregate,
 ) -> Result<Grouped, Reason> {
     let input = aggregate_source(query, aggregate, tables)?;

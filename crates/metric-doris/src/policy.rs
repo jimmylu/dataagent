@@ -24,7 +24,7 @@ pub struct BoundReader {
     table: String,
     columns: Vec<Column>,
     target: BackendTarget,
-    approved: Vec<CompiledQuery>,
+    approved: Vec<super::models::Permit>,
 }
 
 impl LocalReader {
@@ -113,7 +113,7 @@ impl BoundReader {
             return Err(Error::Schema);
         }
         let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
-        if !self.approved.iter().any(|approved| {
+        if !self.approved.iter().any(|(_, approved)| {
             plan.logical_plan() == approved.logical_plan()
                 && plan.output_schema() == approved.output_schema()
         }) {

@@ -8,6 +8,17 @@ use crate::sql::ScalarType;
 use crate::sql::grain::{DateTrunc, TimeGrain};
 use crate::sql_source::SourcePlan;
 
+pub(super) fn is_snapshot_day(mut expr: &Expr) -> bool {
+    while let Expr::ScalarFunction(function) = expr
+        && let Some(trunc) = function.func.inner().downcast_ref::<DateTrunc>()
+        && trunc.grain == TimeGrain::Day
+        && let [input] = function.args.as_slice()
+    {
+        expr = input;
+    }
+    matches!(expr, Expr::Column(_) | Expr::Cast(_))
+}
+
 pub(super) fn grain(expr: &Expr) -> Option<TimeGrain> {
     match expr {
         Expr::Column(_) | Expr::Cast(_) => Some(TimeGrain::Day),
@@ -63,7 +74,6 @@ pub(super) fn bounds(filter: &Expr, key: &Expr, unit: TimeGrain) -> Option<(i32,
 }
 
 pub(super) struct BusinessDays<'query> {
-    pub table: usize,
     pub key: &'query Expr,
     pub filter: &'query Expr,
     pub first: i32,
@@ -75,7 +85,7 @@ impl<'query> BusinessDays<'query> {
         let [dimension] = query.group.as_slice() else {
             return None;
         };
-        let SourcePlan::Table(table) = definition.input.plan else {
+        let SourcePlan::Table(_) = definition.input.plan else {
             return None;
         };
         let date = &definition.dimensions[*dimension].value;
@@ -88,7 +98,6 @@ impl<'query> BusinessDays<'query> {
         let filter = query.filter.as_ref()?;
         let (first, last) = bounds(filter, &date.expr, TimeGrain::Day)?;
         Some(Self {
-            table,
             key: &date.expr,
             filter,
             first,

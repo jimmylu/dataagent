@@ -45,9 +45,12 @@ pub(super) fn collect(query: &CompiledQuery) -> Vec<Detail> {
         query,
         details: Vec::new(),
         path: Vec::new(),
-        scans: query.tables.iter(),
+        sources: query.sources.as_slice().iter(),
     };
     walker.walk(&query.plan, outputs);
+    if walker.sources.next().is_some() {
+        walker.unknown_lineage(&(0..query.output_schema.len()).collect());
+    }
     walker.details
 }
 
@@ -55,7 +58,7 @@ struct Walker<'query> {
     query: &'query CompiledQuery,
     details: Vec<Detail>,
     path: Vec<usize>,
-    scans: std::slice::Iter<'query, usize>,
+    sources: std::slice::Iter<'query, crate::SourceBinding>,
 }
 
 struct Input<'plan> {
@@ -105,6 +108,12 @@ fn demand(schema: &DFSchema, expr: &Expr, outputs: &Outputs, required: &mut [Out
 }
 
 impl Walker<'_> {
+    fn unknown_lineage(&mut self, outputs: &Outputs) {
+        let mut detail = Detail::new(Phase::Source, Operation::Unknown);
+        detail.reasons.insert(Reason::UnknownLineage);
+        self.emit(detail, outputs);
+    }
+
     fn emit(&mut self, mut detail: Detail, outputs: &Outputs) {
         detail.node_path.clone_from(&self.path);
         detail.conditions.extend(detail.operation.conditions());
@@ -163,10 +172,20 @@ impl Walker<'_> {
         }
         match plan {
             LogicalPlan::TableScan(scan) => {
-                let Some(&table) = self.scans.next() else {
-                    self.emit(Detail::new(Phase::Source, Operation::Unknown), &all);
-                    return Vec::new();
+                let binding = match &self.query.sources {
+                    crate::SourceBindings::Direct(single) => self.sources.next().or(Some(single)),
+                    crate::SourceBindings::Sql(_) => self
+                        .sources
+                        .next()
+                        .filter(|source| scan.table_name.to_string() == source.logical_name),
                 };
+                let Some(binding) =
+                    binding.filter(|source| std::sync::Arc::ptr_eq(&source.source, &scan.source))
+                else {
+                    self.unknown_lineage(&all);
+                    return vec![Sources::new(); outputs.len()];
+                };
+                let table = binding.catalog_index;
                 let mut detail = Detail::new(Phase::Source, Operation::Scan(table));
                 let mut columns = Vec::new();
                 for (index, uses) in outputs.iter().enumerate() {

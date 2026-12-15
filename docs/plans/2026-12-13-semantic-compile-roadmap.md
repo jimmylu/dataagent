@@ -4,7 +4,7 @@
 
 ## 迭代顺序
 
-**先交付 Doris 端到端查询，再依次推进 M6、M7，最后恢复 M5。** 保留原里程碑编号以便追溯。M6 已完成本机业务验收，下一切片为 **038 模型目录与不可变版本**，待设计确认后实施。
+**先交付 Doris 端到端查询，再依次推进 M6、M7，最后恢复 M5。** 保留原里程碑编号以便追溯。M6 已完成本机业务验收，037a—037f 处理[架构复盘](2026-12-15-m6-architecture-review/README.md)中的改造项。**038 模型目录与不可变版本** 暂停，待人工确认设计。
 
 | 阶段 | 切片 | 进度与交付目标 |
 |---|---|---|
@@ -150,6 +150,12 @@
 | P1 · [035a](../../specs/035a-architecture-refactor/spec.md) | 架构重构，见[走查与设计](../../specs/035a-architecture-refactor/plan.md) | 分离查询分类与规划，共享日期约束，按窗口输出位置校验排名 |
 | P1 · [036](../../specs/036-fixed-grain-share/spec.md) | 固定粒度与占比，见[双入口验收](../../specs/036-fixed-grain-share/evidence.md) | 门店和区域共享过滤范围，验证分母、加权单价、精确去重及 NULL 区域回连 |
 | P1 · [037](../../specs/037-semi-additive/spec.md) | 半可加指标与重聚合，见[双入口验收](../../specs/037-semi-additive/evidence.md) | 过滤后按实体选末日并汇总同日明细，验证库存与余额、分片状态合并及非法重聚合拒绝 |
+| [037a](../../specs/037a-analysis-regression/spec.md) | C1—C3 分析语义 | 日粒度、跨区末日、FIXED 溢出 |
+| [037b](../../specs/037b-model-validation/spec.md) | S2 模型校验 | 独立校验并复用绑定，保留错误顺序与零扫描 |
+| [037c](../../specs/037c-explicit-permits/spec.md) | S1 显式许可 | 复用 037b，固定完整查询、参数与输出合同 |
+| [037d](../../specs/037d-planner-lineage/spec.md) | S3、S4 规划与血缘 | 统一明细过滤和直接 SUM 判定，核对扫描来源 |
+| [037e](../../specs/037e-query-lifecycle/spec.md) | S5 查询生命周期 | 独立验证登记、取消、工作结束和异常阻断 |
+| [037f](../../specs/037f-compile-baseline/spec.md) | 编译性能基线 | 六类请求对照原提交，分测 CLI 与 HTTP |
 
 **进入 M7 的条件**为订单、广告及库存样本可在两个入口复现，时间边界、过滤作用域、计算粒度和执行限制都有可回归的例子。预聚合自动匹配优化单独评估。
 

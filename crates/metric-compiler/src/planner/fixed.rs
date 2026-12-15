@@ -1,5 +1,5 @@
 use datafusion::common::{Column, JoinType, NullEquality};
-use datafusion::logical_expr::{Expr, LogicalPlanBuilder};
+use datafusion::logical_expr::LogicalPlanBuilder;
 use datafusion::prelude::DataFrame;
 
 use super::{Aggregates, exact_column, group_name, groups};
@@ -19,23 +19,17 @@ fn invalid() -> CompileError {
 }
 
 pub(super) fn build(
-    mut frame: DataFrame,
+    frame: DataFrame,
     definition: &BoundDefinition,
     query: &BoundQuery,
     key: usize,
-    tables: &mut Vec<usize>,
     detail: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
-    let SourcePlan::Table(table) = definition.input.plan else {
+    let SourcePlan::Table(_) = definition.input.plan else {
         return Err(invalid());
     };
     if query.having.is_some() {
         return Err(invalid());
-    }
-    if let Some(predicate) = &query.filter {
-        frame = frame
-            .filter(predicate.clone())
-            .map_err(CompileError::planner)?;
     }
     let mut fixed = Aggregates::new("FIXED_AGG");
     let mut outputs = Vec::with_capacity(query.outputs.len());
@@ -58,15 +52,11 @@ pub(super) fn build(
                         kind: FixedKind::Share,
                         ..
                     } => {
-                        let (ScalarType::Decimal(_, scale), Expr::Cast(total)) =
-                            (value.data_type, &value.expr)
+                        let (ScalarType::Decimal(_, scale), Some(_)) =
+                            (value.data_type, super::direct_sum(&value.expr))
                         else {
                             return Err(invalid());
                         };
-                        if !matches!(total.expr.as_ref(), Expr::AggregateFunction(function) if function.func.name() == "sum")
-                        {
-                            return Err(invalid());
-                        }
                         definition::share(
                             detail.project(value.expr.clone())?,
                             fixed.project(value.expr.clone())?,
@@ -96,7 +86,6 @@ pub(super) fn build(
         .aggregate(vec![dimension], fixed.expressions)
         .map_err(CompileError::planner)?;
     detail.results.extend(fixed.results);
-    tables.push(table);
     let (state, plan) = fine.into_parts();
     let keys = (
         vec![Column::new_unqualified(group_name(key))],

@@ -194,6 +194,13 @@ pub async fn check_compiled(
             }
             case.compare(compiled.output_schema(), &actual)?;
         }
+        (Outcome::Error("overflow"), Err(error))
+            if matches!(&error, datafusion::common::DataFusionError::ArrowError(inner, _)
+                if matches!(inner.as_ref(), datafusion::arrow::error::ArrowError::CastError(message)
+                    if message == "value of 9223372036854775808 is out of range Int64")) =>
+        {
+            println!("{name} DataFusion {error}");
+        }
         (Outcome::Error(kind), Err(error)) if error.to_string().to_lowercase().contains(kind) => {
             println!("{name} DataFusion {error}");
         }

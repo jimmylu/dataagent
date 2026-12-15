@@ -36,7 +36,6 @@ pub(super) fn build(
     definition: &BoundDefinition,
     query: &BoundQuery,
     periods: Periods,
-    tables: &mut Vec<usize>,
     aggregates: &mut Aggregates,
 ) -> Result<DataFrame, CompileError> {
     let [dimension] = query.group.as_slice() else {
@@ -47,14 +46,11 @@ pub(super) fn build(
     let ScalarType::Decimal(precision, scale) = value.data_type else {
         return Err(invalid());
     };
-    let Expr::Cast(total) = &value.expr else {
+    let total = super::direct_sum(&value.expr).ok_or_else(invalid)?;
+    let sql_source::SourcePlan::Table(_) = definition.input.plan else {
         return Err(invalid());
     };
-    let sql_source::SourcePlan::Table(table) = definition.input.plan else {
-        return Err(invalid());
-    };
-    if !matches!(total.expr.as_ref(), Expr::AggregateFunction(function) if function.func.name() == "sum")
-        || period.data_type != ScalarType::Date
+    if period.data_type != ScalarType::Date
         || query.having.is_some()
         || query.outputs.iter().any(
             |output| matches!(output, Output::Measure { measure, .. } if *measure != periods.measure),
@@ -71,7 +67,7 @@ pub(super) fn build(
             aggregates
                 .results
                 .insert(name.to_owned(), Some(value.data_type.data_type()));
-            total.expr.as_ref().clone().alias(name)
+            total.clone().alias(name)
         });
         frame.clone().filter(predicate)?.aggregate(
             vec![key.clone().alias(format!("{name}_date"))],
@@ -105,7 +101,6 @@ pub(super) fn build(
                 None,
             )
             .map_err(CompileError::planner)?;
-        tables.push(table);
     }
     let amount = |name| cast(exact_column(name), value.data_type.data_type());
     let outputs = query.outputs.iter().map(|output| match output {
