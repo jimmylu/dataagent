@@ -7,7 +7,30 @@ use reqwest::{Client, redirect};
 use serde_json::Value;
 
 #[derive(Subcommand)]
+pub enum Audit {
+    List,
+}
+
+#[derive(Subcommand)]
 pub enum Command {
+    #[command(skip)]
+    AuditList,
+    Status {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Recover {
+        id: String,
+        #[arg(long)]
+        request: PathBuf,
+    },
+    Revoke {
+        name: String,
+        #[arg(long)]
+        request: PathBuf,
+    },
     Create(WriteArgs),
     Save {
         name: String,
@@ -79,6 +102,23 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
         .build()
         .map_err(|_| Failure::Service)?;
     let url = format!("http://{address}/v1/assets/models");
+    let query_url = |raw: &str| {
+        if !uuid::Uuid::parse_str(raw).is_ok_and(|id| {
+            id.to_string() == raw
+                && id.get_version_num() == 4
+                && id.get_variant() == uuid::Variant::RFC4122
+        }) {
+            return Err(Failure::Input);
+        }
+        Ok(format!("http://{address}/v1/assets/queries/{raw}"))
+    };
+    let post = |url: String, request: PathBuf| {
+        let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
+        Ok(client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body))
+    };
     let write = |url: String, input: WriteArgs| {
         let body = crate::compile::read(&input.request, true).map_err(|_| Failure::Input)?;
         Ok(client
@@ -88,6 +128,13 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
             .body(body))
     };
     let builder = match command {
+        Command::AuditList => client.get(format!("http://{address}/v1/assets/audit")),
+        Command::Status { id } => client.get(query_url(&id)?),
+        Command::Cancel { id } => client.delete(query_url(&id)?),
+        Command::Recover { id, request } => post(format!("{}/recover", query_url(&id)?), request)?,
+        Command::Revoke { name, request } if valid_name(&name) => {
+            post(format!("{url}/{name}/revoke"), request)?
+        }
         Command::Create(input) => write(url, input)?,
         Command::Save { name, input } if valid_name(&name) => {
             write(format!("{url}/{name}/revisions"), input)?
@@ -103,14 +150,7 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
         }
         Command::Query { request, id } => {
             let raw = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            if !uuid::Uuid::parse_str(&raw).is_ok_and(|id| id.to_string() == raw) {
-                return Err(Failure::Input);
-            }
-            let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
-            client
-                .post(format!("http://{address}/v1/assets/queries/{raw}"))
-                .header("Content-Type", "application/json")
-                .body(body)
+            post(query_url(&raw)?, request)?
         }
         Command::Show { name, revision } if valid_name(&name) && revision > 0 => {
             client.get(format!("{url}/{name}/revisions/{revision}"))
@@ -155,7 +195,7 @@ pub fn invalid_arguments() -> ExitCode {
 
 pub async fn run(command: Command) -> ExitCode {
     match request(command).await {
-        Ok((200 | 201, body)) => {
+        Ok((200..=202, body)) => {
             println!("{body}");
             ExitCode::SUCCESS
         }

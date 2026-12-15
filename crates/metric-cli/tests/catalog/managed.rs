@@ -8,6 +8,9 @@ async fn managed_inventory() -> TestResult {
     let (cluster, port) = database()?;
     let run = |script: &str| sql(&cluster, &port.to_string(), script);
     run(&std::fs::read_to_string("../metric-catalog/managed.sql")?)?;
+    run(&std::fs::read_to_string(
+        "../metric-catalog/governance.sql",
+    )?)?;
     run("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
     let cases = oracle::closing::cases().await?;
     let fixture: Value = serde_json::from_slice(oracle::closing::REQUEST)?;
@@ -17,8 +20,10 @@ async fn managed_inventory() -> TestResult {
         "sources":[{"workspace":"shop","id":"stock","version":1,"table":table}],
         "identities":[
             {"workspace":"shop","actor":"owner","token":TOKEN,"write":true,"sources":["stock"],
-             "managed":{"publish":true,"rollback":true,"execute":true,"historical":true}},
-            {"workspace":"shop","actor":"user","token":OTHER,"write":true,"sources":["stock"],"managed":{"execute":true}}
+             "access":{"models":["inventory_metrics"],"read":true},
+             "managed":{"publish":true,"rollback":true,"execute":true,"historical":true,"audit":true,"revoke":true}},
+            {"workspace":"shop","actor":"user","token":OTHER,"write":false,"sources":["stock"],
+             "access":{"models":["inventory_metrics"]},"managed":{"execute":true}}
         ]
     });
     let (_container, options, mut admin) = cluster::start(oracle::BUILD)?;
@@ -72,6 +77,32 @@ async fn managed_inventory() -> TestResult {
     let result = success(call(&server.1, OTHER, &query, &request)?)?;
     assert_eq!(result["binding_version"], 7);
     assert_eq!(result["query_id"], id);
+    let status = ["status", &id];
+    assert_eq!(
+        success(call(&server.1, OTHER, &status, &Value::Null)?)?["state"],
+        "success"
+    );
+    rejected(
+        call(&server.1, TOKEN, &["cancel", &id], &Value::Null)?,
+        2,
+        "NOT_FOUND",
+    )?;
+    rejected(
+        call(&server.1, OTHER, &["cancel", &id], &Value::Null)?,
+        2,
+        "CONFLICT",
+    )?;
+    let audit = governance::audit(&server, TOKEN)?;
+    assert!(
+        success(audit)?["events"]
+            .as_array()
+            .ok_or("events")?
+            .iter()
+            .any(|event| event["query_id"] == id
+                && event["action"] == "complete"
+                && event["outcome"] == "success"
+                && event["publication"] == 1)
+    );
     let compare = |name: &str, result: &Value| -> TestResult {
         let case = cases.iter().find(|case| case.name == name).ok_or("case")?;
         case.compare(
@@ -163,6 +194,7 @@ async fn managed_inventory() -> TestResult {
     rejected(call(&server.1, OTHER, &rollback, &intent)?, 2, "FORBIDDEN")?;
     let mut missing = managed.clone();
     missing["bindings"][0]["version"] = json!(8);
+    drop(server);
     let missing_server = start(Some(&config), Some((&missing, &password)))?;
     rejected(
         call(&missing_server.1, TOKEN, &rollback, &intent)?,
@@ -170,6 +202,7 @@ async fn managed_inventory() -> TestResult {
         "BINDING_MISMATCH",
     )?;
     drop(missing_server);
+    let server = start(Some(&config), Some((&managed, &password)))?;
     let pinned = Uuid::new_v4().to_string();
     run(&format!(
         "CREATE SEQUENCE metric.gate;
@@ -232,6 +265,56 @@ async fn managed_inventory() -> TestResult {
         success(call(&server.1, TOKEN, &query, &request)?)?["publication"],
         3
     );
+    let racing = Uuid::new_v4().to_string();
+    run(&format!(
+        "ALTER SEQUENCE metric.gate RESTART WITH 1;
+         CREATE TRIGGER pause_revoke BEFORE INSERT ON metric.admissions FOR EACH ROW
+         WHEN (NEW.query_id = '{racing}') EXECUTE FUNCTION metric.pause_query()"
+    ))?;
+    historical["publication"] = json!(1);
+    std::thread::scope(|scope| -> TestResult {
+        let flight = scope.spawn(|| {
+            call(
+                &server.1,
+                TOKEN,
+                &["query", "--id", &racing, "--request", "-"],
+                &historical,
+            )
+            .map_err(|error| error.to_string())
+        });
+        run(
+            "SET statement_timeout=4000; DO $$ BEGIN WHILE NOT (SELECT is_called FROM metric.gate)
+            LOOP PERFORM pg_sleep(0.01); END LOOP; END $$",
+        )?;
+        success(call(
+            &server.1,
+            TOKEN,
+            &["revoke", "inventory_metrics", "--request", "-"],
+            &json!({"publication":1,"reason":"incident"}),
+        )?)?;
+        run("SELECT nextval('metric.gate')")?;
+        rejected(flight.join().map_err(|_| "worker")??, 2, "CANCELLED")
+    })?;
+    run(&format!("DO $$ BEGIN IF EXISTS (SELECT 1 FROM metric.events WHERE query_id='{racing}' AND action='run')
+        THEN RAISE EXCEPTION 'revoked before dispatch'; END IF; END $$"))?;
+    rejected(call(&server.1, TOKEN, &query, &historical)?, 2, "FORBIDDEN")?;
+    rejected(
+        call(
+            &server.1,
+            TOKEN,
+            &[
+                "rollback",
+                "inventory_metrics",
+                "--request",
+                "-",
+                "--key",
+                "blocked",
+            ],
+            &json!({"publication":1,"expected_publication":3,"reason":"incident"}),
+        )?,
+        2,
+        "FORBIDDEN",
+    )?;
     run("REVOKE INSERT ON metric.admissions FROM catalog_test")?;
     rejected(
         call(&server.1, TOKEN, &query, &request)?,
@@ -274,6 +357,9 @@ async fn managed_inventory() -> TestResult {
         "CATALOG_UNAVAILABLE",
     )?;
     run("GRANT INSERT ON metric.completions TO catalog_test")?;
+    let report = success(governance::audit(&server, TOKEN)?)?;
+    assert_eq!(report["runtime"]["blocked"], true);
+    assert_eq!(report["runtime"]["audit_failures"], 1);
     rejected(
         call(&server.1, TOKEN, &query, &request)?,
         1,

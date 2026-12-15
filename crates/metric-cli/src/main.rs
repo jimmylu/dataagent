@@ -25,6 +25,8 @@ enum Commands {
     Query(query::QueryArgs),
     #[command(about = "通过本机目录服务管理模型版本", subcommand)]
     Model(model::Command),
+    #[command(subcommand)]
+    Audit(model::Audit),
     /// 启动HTTP接口，默认仅监听本机。
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
@@ -52,7 +54,9 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         Ok(cli) => cli,
         Err(error)
             if error.use_stderr()
-                && std::env::args_os().nth(1).is_some_and(|arg| arg == "model") =>
+                && std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|arg| arg == "model" || arg == "audit") =>
         {
             return Ok(model::invalid_arguments());
         }
@@ -68,6 +72,9 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         Commands::Compile(inputs) => return Ok(compile::run(inputs)?),
         Commands::Query(inputs) => return Ok(query::run(inputs)?),
         Commands::Model(command) => return Ok(model::run(command).await),
+        Commands::Audit(model::Audit::List) => {
+            return Ok(model::run(model::Command::AuditList).await);
+        }
         Commands::Serve {
             bind,
             enable_query,

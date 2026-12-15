@@ -95,6 +95,9 @@ impl Session {
         );
         let mut visits = 0;
         while let Some((mut path, target, columns)) = targets.pop() {
+            self.principal
+                .model(&target.model)
+                .map_err(|_| Error::Forbidden)?;
             visits += 1;
             budget(visits + targets.len(), path.len())?;
             if path.contains(&target.model) {
@@ -145,6 +148,7 @@ impl Session {
     }
 
     pub async fn check(&self, name: &str, bytes: &[u8]) -> Result<Report, Error> {
+        self.principal.definition(name)?;
         if !self.principal.write {
             return Err(Error::Forbidden);
         }
@@ -227,6 +231,7 @@ impl Session {
             }
             for row in rows {
                 let model: String = row.try_get(0)?;
+                self.principal.model(&model).map_err(|_| Error::Forbidden)?;
                 let revision: i64 = row.try_get(1)?;
                 let child = self.read(transaction, &model, revision).await?.snapshot;
                 self.verify_links(transaction, &child).await?;

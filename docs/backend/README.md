@@ -82,13 +82,22 @@ target/debug/metric model check sales_metrics --request sales.json
 
 ### 发布与固定版本查询
 
-[040 受管模式](specs/040-managed-publications/spec.md) 在格式 2 目录上独立启用。管理员运行一次 `psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/managed.sql` 并执行以下授权。
+[040 受管模式](specs/040-managed-publications/spec.md) 配合 [041 服务治理](specs/041-service-governance/spec.md) 使用格式 3。纯目录保留格式 2。先停服备份，在副本演练后由管理员升级。已初始化 040 的库跳过第一条命令。脚本保留旧版本、发布和任务，审计事件从升级时开始记录。格式 3 需要 `--enable-managed`，旧程序将拒绝启动。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/managed.sql
+psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/governance.sql
+```
+
+在原目录角色上追加以下授权。
 
 ```sql
 GRANT SELECT, INSERT ON metric.bindings, metric.publications, metric.admissions, metric.completions TO metric_service;
+GRANT SELECT, INSERT ON metric.events TO metric_service;
+GRANT SELECT ON metric.query_state TO metric_service;
 ```
 
-示例使用[库存模型](crates/metric-doris/src/models/inventory_snapshots.json)。目录 `sources` 中配置 `workspace=shop`、`id=stock`、`version=1`，`table` 取样例 `catalog.tables[0]`。在有 `stock` 权限的身份中按需添加 `"managed":{"publish":true,"rollback":true,"execute":true,"historical":true}`。四项独立授权，默认关闭。先准备 028 要求的本机 Doris 明细表、只读账号及 `METRIC_DORIS_PASSWORD`。以下 `METRIC_MANAGED_CONFIG` 示例假定回环端口 9030，保真声明须与实际装载一致。
+示例使用[库存模型](crates/metric-doris/src/models/inventory_snapshots.json)。目录 `sources` 中配置 `workspace=shop`、`id=stock`、`version=1`，`table` 取样例 `catalog.tables[0]`。每个身份都要配置 `access`。示例作者具有 `stock` 来源和 `write` 权限，另设 `"access":{"models":["inventory_metrics"],"discover":true,"read":true}` 和 `"managed":{"publish":true,"rollback":true,"execute":true,"historical":true}`。各项默认关闭。仅执行的身份可只设模型清单、`execute` 和来源权限。先准备 028 要求的本机 Doris 明细表、只读账号及 `METRIC_DORIS_PASSWORD`。以下 `METRIC_MANAGED_CONFIG` 示例假定回环端口 9030，保真声明须与实际装载一致。
 
 ```json
 {
@@ -113,7 +122,15 @@ echo '{"model":"inventory_metrics","query_name":"regional"}' |
   target/debug/metric model query --request -
 ```
 
-新发布使用绑定列表中的最高版本，旧绑定需保留原非敏感配置。变更物理表、端口、保真声明或预算都要换号。查询可另传 `publication`，只接受已登记的查询名。若已发布第二版，恢复首发可运行 `echo '{"publication":1,"expected_publication":2,"reason":"incident"}' | target/debug/metric model rollback inventory_metrics --request - --key restore-first`。这会追加发布 3，已准入的请求继续使用原发布。查询不自动重试。启动发现未完成或取消未确认的记录会拒绝受管模式，需人工核查，禁止重放业务 SQL。
+新发布使用绑定列表中的最高版本，旧绑定需保留原非敏感配置。变更物理表、端口、保真声明或读取预算都要换号。查询可另传 `publication`，只接受已登记的查询名。若已发布第二版，恢复首发可运行 `echo '{"publication":1,"expected_publication":2,"reason":"incident"}' | target/debug/metric model rollback inventory_metrics --request - --key restore-first`。这会追加发布 3，已准入的请求继续使用原发布。
+
+### 查询控制和审计
+
+同一目录库只允许一个受管进程。仅绑定所属工作区可以执行。`METRIC_MANAGED_CONFIG` 顶层 `quota` 可设置为 1 或 2，默认 2。提交前生成小写 UUID v4，通过 `metric model query --id "$id" --request …` 指定，在另一终端用 `metric model status "$id"` 查看本人任务，或用 `metric model cancel "$id"` 请求取消。202 只表示已受理，需继续查状态。代取消另需 `managed.cancel_others`。
+
+发生安全事件时，具有 `managed.revoke` 权限的操作员可执行 `echo '{"publication":1,"reason":"incident"}' | metric model revoke inventory_metrics --request -`。撤销永久停用该发布并通知在途任务取消。按当前发布执行不会自动退回旧版。身份配置变更需重启。
+
+具有 `managed.audit` 权限的身份用 `metric audit list` 查看本工作区最近 100 个脱敏事件。受管工作区另返回活动数、配额、阻断、审计故障计数和启动时发现的待核查 ID。终态记录失败或取消未确认会阻断新执行。停服核查后，确保每项未决任务都有具备相应模型、来源和 `managed.recover` 权限的身份，再重启服务。核对后端已停止该任务后，逐项执行 `echo '{"reason":"verified_stopped"}' | metric model recover "$id" --request -` 并复查 `runtime.blocked`。禁止重放业务 SQL 或使用上次进程的会话号取消。
 
 ## 选择来源
 

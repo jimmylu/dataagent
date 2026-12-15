@@ -2,7 +2,7 @@
 
 **整体设计 v0.1 · 2026-12-15 · 038—040 已完成本机验收**
 
-基线 `fe3326a`，覆盖 [038—042](../2026-12-13-semantic-compile-roadmap.md#m7-指标资产管理与服务治理)。[038 实际合同](../../../specs/038-model-catalog/spec.md) 已采用本机 PostgreSQL、工作区身份和整视图版本。[039 实际合同](../../../specs/039-lineage-check/spec.md) 以最新保存版本为检查基线。[040 发布与回滚](../../../specs/040-managed-publications/spec.md) 以当前发布为预检基线。041—042 仍为提案。
+基线 `fe3326a`，覆盖 [038—042](../2026-12-13-semantic-compile-roadmap.md#m7-指标资产管理与服务治理)。[038 实际合同](../../../specs/038-model-catalog/spec.md) 已采用本机 PostgreSQL、工作区身份和整视图版本。[039 实际合同](../../../specs/039-lineage-check/spec.md) 以最新保存版本为检查基线。[040 发布与回滚](../../../specs/040-managed-publications/spec.md) 以当前发布为预检基线。[041 服务治理](../../../specs/041-service-governance/spec.md) 按 D5 限定一个受管工作区并采用格式 3。042 仍为提案。
 
 M7 要让业务方能回答三个问题。一笔库存查询使用了哪一版指标定义和哪一份数据源绑定？改动仓库维度会影响哪些报表？发布后发现错误，怎样让新查询恢复旧口径，又能解释正在运行的查询？
 

@@ -39,9 +39,16 @@ impl Directory {
     }
 
     pub async fn check(&self) -> Result<(), Error> {
+        self.check_version(2).await
+    }
+
+    pub(super) async fn check_version(&self, version: i32) -> Result<(), Error> {
         let client = self.connect().await?;
         client
-            .query_one("SELECT version FROM metric.format WHERE version=2", &[])
+            .query_one(
+                "SELECT version FROM metric.format WHERE version=$1",
+                &[&version],
+            )
             .await?;
         client.batch_execute(
             "SELECT workspace,name,revision,actor,is_create,request_key,request_hash,snapshot,checksum,created_at
@@ -97,6 +104,11 @@ async fn pin_sources(transaction: &Transaction<'_>, snapshot: &Snapshot) -> Resu
 
 impl Session {
     pub async fn list(&self, after: Option<&str>) -> Result<Vec<ModelHead>, Error> {
+        let access = self.principal.access.as_ref();
+        if access.is_some_and(|access| !access.discover) {
+            return Err(Error::Forbidden);
+        }
+        let models = access.map(|access| &access.models);
         if after.is_some_and(|name| !valid_name(name)) {
             return Err(Error::Invalid);
         }
@@ -104,8 +116,9 @@ impl Session {
         let rows = client
             .query(
                 "SELECT name, max(revision) FROM metric.revisions
-             WHERE workspace=$1 AND name>$2 GROUP BY name ORDER BY name LIMIT 100",
-                &[&self.principal.workspace, &after.unwrap_or("")],
+             WHERE workspace=$1 AND name>$2 AND ($3::text[] IS NULL OR name=ANY($3))
+             GROUP BY name ORDER BY name LIMIT 100",
+                &[&self.principal.workspace, &after.unwrap_or(""), &models],
             )
             .await?;
         rows.into_iter()
@@ -119,6 +132,7 @@ impl Session {
     }
 
     pub async fn show(&self, name: &str, revision: i64) -> Result<Revision, Error> {
+        self.principal.definition(name)?;
         if !valid_name(name) || revision < 1 {
             return Err(Error::Invalid);
         }
@@ -134,6 +148,7 @@ impl Session {
         name: &str,
         revision: i64,
     ) -> Result<Revision, Error> {
+        self.principal.model(name)?;
         let row = client
             .query_opt(
                 "SELECT revision, created_at::text, snapshot, checksum, actor FROM metric.revisions
@@ -215,6 +230,7 @@ impl Session {
             return Err(Error::Invalid);
         }
         let draft = Draft::parse(bytes)?;
+        self.principal.definition(&draft.name)?;
         let name = draft.name.clone();
         let head = draft.expected_head;
         let create = target.is_none();

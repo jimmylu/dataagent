@@ -12,7 +12,7 @@ mod store;
 
 pub use change::Report;
 use snapshot::{Draft, Snapshot};
-pub use store::managed::{Deployment, Publication, Ticket};
+pub use store::managed::{Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket};
 pub use store::{ModelHead, Revision, VersionLineage};
 
 #[cfg(test)]
@@ -33,6 +33,7 @@ pub enum Error {
     Review,
     Backend,
     Timeout,
+    Cancelled,
     Unavailable,
 }
 
@@ -75,9 +76,23 @@ struct Identity {
     actor: String,
     token: String,
     write: bool,
+    #[serde(default, deserialize_with = "access")]
+    access: Option<Access>,
     #[serde(default, deserialize_with = "metric_compiler::contract::object")]
     managed: Grants,
     sources: BTreeSet<String>,
+}
+
+fn access<'de, Data: serde::Deserializer<'de>>(data: Data) -> Result<Option<Access>, Data::Error> {
+    metric_compiler::contract::object(data).map(Some)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Access {
+    models: Vec<String>,
+    discover: bool,
+    read: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -87,14 +102,40 @@ struct Grants {
     rollback: bool,
     execute: bool,
     historical: bool,
+    cancel_others: bool,
+    revoke: bool,
+    audit: bool,
+    recover: bool,
 }
 
 struct Principal {
     workspace: String,
     actor: String,
     write: bool,
+    access: Option<Access>,
     managed: Grants,
     sources: BTreeSet<String>,
+}
+
+impl Principal {
+    fn model(&self, name: &str) -> Result<(), Error> {
+        if self
+            .access
+            .as_ref()
+            .is_some_and(|access| !access.models.iter().any(|model| model == name))
+        {
+            return Err(Error::NotFound);
+        }
+        Ok(())
+    }
+
+    fn definition(&self, name: &str) -> Result<(), Error> {
+        self.model(name)?;
+        if self.access.as_ref().is_some_and(|access| !access.read) {
+            return Err(Error::Forbidden);
+        }
+        Ok(())
+    }
 }
 
 pub struct Directory {
@@ -144,6 +185,10 @@ impl Directory {
                 || !valid_name(&identity.actor)
                 || !actors.insert((identity.workspace.clone(), identity.actor.clone()))
                 || !identity.sources.iter().all(|id| valid_name(id))
+                || identity
+                    .access
+                    .as_ref()
+                    .is_some_and(|access| access.models.iter().any(|name| !valid_name(name)))
                 || !(32..=128).contains(&identity.token.len())
                 || !identity
                     .token
@@ -157,6 +202,7 @@ impl Directory {
                 workspace: identity.workspace,
                 actor: identity.actor,
                 write: identity.write,
+                access: identity.access,
                 managed: identity.managed,
                 sources: identity.sources,
             };
@@ -186,6 +232,7 @@ impl Directory {
     }
 }
 
+#[derive(Clone)]
 pub struct Session {
     directory: Arc<Directory>,
     principal: Arc<Principal>,

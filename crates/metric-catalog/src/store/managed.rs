@@ -8,9 +8,11 @@ use tokio_postgres::{GenericClient, Row};
 
 use crate::{Directory, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};
 
+mod governance;
 mod publish;
 mod query;
-pub use query::Ticket;
+pub use governance::{Lease, Outcome, QueryStatus};
+pub use query::{Query, Ticket};
 
 pub struct Deployment {
     workspace: String,
@@ -66,7 +68,15 @@ impl Deployment {
 }
 
 impl Directory {
-    pub async fn check_managed(&self, deployment: &Deployment) -> Result<(), Error> {
+    pub async fn check_managed(&self, deployment: &Deployment) -> Result<Lease, Error> {
+        self.check_version(3).await?;
+        if self
+            .identities
+            .values()
+            .any(|principal| principal.access.is_none())
+        {
+            return Err(Error::Invalid);
+        }
         let key = (
             deployment.workspace.clone(),
             deployment.source.clone(),
@@ -81,11 +91,7 @@ impl Directory {
                 "SELECT * FROM metric.bindings LIMIT 0; SELECT * FROM metric.publications LIMIT 0",
             )
             .await?;
-        if client.query_opt("SELECT 1 FROM metric.admissions a LEFT JOIN metric.completions c USING(workspace,query_id)
-            WHERE a.workspace=$1 AND (c.outcome IS NULL OR c.outcome='unconfirmed') LIMIT 1", &[&deployment.workspace]).await?.is_some() {
-            return Err(Error::Unavailable);
-        }
-        Ok(())
+        Lease::acquire(self, deployment, client).await
     }
 }
 
@@ -157,6 +163,10 @@ impl Publication {
 }
 
 impl Session {
+    pub fn in_workspace(&self, deployment: &Deployment) -> bool {
+        self.principal.workspace == deployment.workspace
+    }
+
     fn authorize_managed(&self, deployment: &Deployment) -> Result<(), Error> {
         if self.principal.workspace != deployment.workspace {
             return Err(Error::NotFound);
@@ -192,6 +202,7 @@ impl Session {
         name: &str,
     ) -> Result<Vec<Publication>, Error> {
         self.authorize_managed(deployment)?;
+        self.principal.model(name)?;
         if !valid_name(name) {
             return Err(Error::Invalid);
         }

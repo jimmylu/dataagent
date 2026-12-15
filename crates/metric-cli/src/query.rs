@@ -58,6 +58,7 @@ fn bind(source: Source, password: &str) -> Result<BoundReader, Error> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Managed {
+    quota: Option<usize>,
     workspace: String,
     source: String,
     source_version: i64,
@@ -89,6 +90,7 @@ pub async fn managed(directory: metric_catalog::Directory) -> Result<axum::Route
         config.source,
         config.source_version,
         readers,
+        config.quota,
     )
     .await
     .map_err(|_| Error::Configuration)

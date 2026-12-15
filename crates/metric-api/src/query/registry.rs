@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use metric_doris::{CancelHandle, Error};
 use uuid::Uuid;
 
-const CAPACITY: usize = 2;
+pub(crate) const CAPACITY: usize = 2;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Admission {
@@ -24,6 +24,18 @@ struct Job {
 }
 
 impl Registry {
+    pub(crate) fn active(&self, id: Uuid) -> bool {
+        self.active.contains_key(&id)
+    }
+
+    pub(crate) fn count(&self) -> usize {
+        self.active.len()
+    }
+
+    pub(crate) fn blocked(&self) -> bool {
+        self.blocked
+    }
+
     pub(crate) fn register(&mut self, id: Uuid, handle: CancelHandle) -> Result<(), Admission> {
         if self.blocked {
             return Err(Admission::Blocked);
@@ -44,7 +56,7 @@ impl Registry {
         Ok(())
     }
 
-    pub(super) fn cancel(&mut self, id: Uuid) -> bool {
+    pub(crate) fn cancel(&mut self, id: Uuid) -> bool {
         let Some(job) = self.active.get_mut(&id) else {
             return false;
         };

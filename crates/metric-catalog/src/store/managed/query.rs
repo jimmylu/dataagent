@@ -5,7 +5,7 @@ use super::{CompileRequest, Deployment, Error, Publication, Session, parse, vali
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Query {
+pub struct Query {
     model: String,
     query_name: String,
     publication: Option<i64>,
@@ -18,12 +18,7 @@ pub struct Ticket {
 }
 
 impl Session {
-    pub async fn admit(
-        &self,
-        deployment: &Deployment,
-        id: &str,
-        bytes: &[u8],
-    ) -> Result<Ticket, Error> {
+    pub fn authorize_query(&self, deployment: &Deployment, bytes: &[u8]) -> Result<Query, Error> {
         self.authorize_managed(deployment)?;
         let grants = &self.principal.managed;
         if !grants.execute {
@@ -35,6 +30,21 @@ impl Session {
             || query.publication.is_some_and(|value| value < 1)
         {
             return Err(Error::Invalid);
+        }
+        self.principal.model(&query.model)?;
+        Ok(query)
+    }
+
+    pub async fn admit(
+        &self,
+        deployment: &Deployment,
+        id: &str,
+        query: Query,
+    ) -> Result<Ticket, Error> {
+        self.authorize_managed(deployment)?;
+        let grants = &self.principal.managed;
+        if !grants.execute {
+            return Err(Error::Forbidden);
         }
         let mut client = self.directory.connect().await?;
         let transaction = client
@@ -71,6 +81,8 @@ impl Session {
             }
             _ => current,
         };
+        self.check_publication(&transaction, &query.model, publication.publication)
+            .await?;
         let snapshot = self
             .read(&transaction, &query.model, publication.revision)
             .await?
@@ -108,26 +120,5 @@ impl Session {
             name: query.query_name,
             request,
         })
-    }
-
-    pub async fn complete(&self, id: &str, outcome: &str) -> Result<(), Error> {
-        let client = self.directory.connect().await?;
-        let insert = "INSERT INTO metric.completions(workspace,query_id,outcome)
-            SELECT workspace,query_id,$4 FROM metric.admissions WHERE workspace=$1 AND query_id=$2 AND actor=$3";
-        let inserted = client
-            .execute(
-                insert,
-                &[
-                    &self.principal.workspace,
-                    &id,
-                    &self.principal.actor,
-                    &outcome,
-                ],
-            )
-            .await?;
-        if inserted != 1 {
-            return Err(Error::Unavailable);
-        }
-        Ok(())
     }
 }

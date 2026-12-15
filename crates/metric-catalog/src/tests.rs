@@ -22,6 +22,35 @@ fn draft() -> Value {
 }
 
 #[test]
+fn model_access() -> Result<(), Error> {
+    let mut config = configuration();
+    for invalid in [
+        Value::Null,
+        json!({"models":["bad.name"]}),
+        json!({"admin":true}),
+    ] {
+        config["identities"][0]["access"] = invalid;
+        assert!(matches!(
+            Directory::new(&config.to_string(), "secret"),
+            Err(Error::Invalid)
+        ));
+    }
+    config["identities"][0]["access"] = json!({"models":["sales_metrics"]});
+    let directory = Directory::new(&config.to_string(), "secret")?;
+    let actor = directory.authenticate(TOKEN)?;
+    assert_eq!(actor.model("sales_metrics"), Ok(()));
+    assert_eq!(actor.definition("sales_metrics"), Err(Error::Forbidden));
+    assert_eq!(actor.model("other"), Err(Error::NotFound));
+    assert!(
+        !actor.managed.cancel_others
+            && !actor.managed.recover
+            && !actor.managed.audit
+            && !actor.managed.revoke
+    );
+    Ok(())
+}
+
+#[test]
 fn change_check() -> Result<(), Error> {
     let mut config = configuration();
     let sources = config["sources"].as_array_mut().ok_or(Error::Invalid)?;

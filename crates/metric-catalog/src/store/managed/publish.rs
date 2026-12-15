@@ -186,6 +186,7 @@ impl Session {
         preflight: impl FnOnce(i64, &[CompileRequest]) -> Result<(), Error> + Send + 'static,
     ) -> Result<Publication, Error> {
         self.authorize_managed(deployment)?;
+        self.principal.model(name)?;
         let grants = &self.principal.managed;
         let allowed = if rollback {
             grants.rollback
@@ -206,6 +207,8 @@ impl Session {
         }
         let (revision, version, stored) = match &action.intent {
             Intent::Rollback(target) => {
+                self.check_publication(&client, name, target.publication)
+                    .await?;
                 let previous = self
                     .publication(&client, name, Some(target.publication))
                     .await?
@@ -328,6 +331,9 @@ impl Session {
         {
             transaction.rollback().await?;
             return self.prior(client, action).await?.ok_or(Error::Conflict);
+        }
+        if let Some(target) = target {
+            self.check_publication(&transaction, name, target).await?;
         }
         let pin =
             "INSERT INTO metric.bindings(workspace,source_id,source_version,version,fingerprint)

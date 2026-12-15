@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 #[path = "../../test-support/doris.rs"]
 pub mod cluster;
+#[path = "catalog/governance.rs"]
+mod governance;
 #[path = "catalog/managed.rs"]
 mod managed;
 #[path = "../../test-support/oracle.rs"]
@@ -101,6 +103,31 @@ fn catalog_mode() -> TestResult {
         assert!(!String::from_utf8(output.stderr)?.contains("METRIC_CATALOG_CONFIG"));
     }
     Ok(())
+}
+
+#[test]
+fn governance_commands() -> TestResult {
+    for action in ["status", "cancel", "recover", "revoke"] {
+        assert!(
+            metric()
+                .args(["model", action, "--help"])
+                .output()?
+                .status
+                .success()
+        );
+    }
+    assert!(
+        metric()
+            .args(["audit", "list", "--help"])
+            .output()?
+            .status
+            .success()
+    );
+    rejected(
+        call("127.0.0.1:1", TOKEN, &["cancel", "../bad"], &Value::Null)?,
+        2,
+        "INVALID_REQUEST",
+    )
 }
 
 #[test]
