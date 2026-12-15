@@ -1,5 +1,7 @@
 # 001 首个语义编译切片
 
+[037](../037-semi-additive/spec.md) 增加按实体选择期末明细的 `CLOSING_SUM`。
+
 状态为`implemented`。H101—H111已通过[本地验收](evidence.md)。交付范围为[当前产品边界](../../docs/PROJECT.md)与[Rust设计第8节](../../docs/plans/2026-12-11-semantic-layer-rust-design.md)中的语义编译子集。[依赖审计](dependencies.md)仍因3项传递依赖停维而未通过。
 
 ## 目标与边界

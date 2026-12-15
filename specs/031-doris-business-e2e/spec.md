@@ -1,5 +1,7 @@
 # 031 Doris 业务端到端验收
 
+[037](../037-semi-additive/spec.md) 增加 `inventory_snapshots` 期末库存和余额的只读查询计划。
+
 [036](../036-fixed-grain-share/spec.md) 增加 `store_lines` 固定粒度与占比计划。
 
 [035](../035-ranking-top-n/spec.md) 增加 `store_sales` 分区及全局排名许可计划。

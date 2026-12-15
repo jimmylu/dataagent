@@ -18,6 +18,7 @@ use crate::sql::ScalarType;
 use crate::{CompileError, CompiledQuery, ErrorCode, Stage, definition, query, sql_source};
 
 mod calendar;
+mod closing;
 mod fixed;
 mod period;
 mod rolling;
@@ -145,6 +146,10 @@ pub(super) fn build(
     }
     let mut aggregates = Aggregates::new("METRIC_AGG");
     frame = match query.analysis {
+        Analysis::Closing(key) => {
+            let latest = closing::select(frame, &definition, &mut query, key)?;
+            project(latest, &definition, &mut query, &mut aggregates)?
+        }
         Analysis::Fixed(key) => fixed::build(
             frame,
             &definition,

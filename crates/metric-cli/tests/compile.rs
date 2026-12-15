@@ -120,6 +120,65 @@ async fn compile_sql_source(
 }
 
 #[tokio::test]
+async fn closing_sum_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/inventory_snapshots.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(
+        result["output_schema"],
+        json!([
+            {"name":"region","type":"int64","nullable":true},
+            {"name":"units","type":"int64","nullable":true},
+            {"name":"amount","type":"decimal(22,2)","nullable":true}
+        ])
+    );
+    let original = request.query.clone();
+    let call = "CLOSING_SUM(stock, warehouse, snapshot_day)";
+    request.query = original.replace(call, "CLOSING_SUM(inventory_metrics.stock, inventory_metrics.warehouse, inventory_metrics.snapshot_day)");
+    compile_sql_source(&app, &request, 200).await?;
+    for (from, to, code) in [
+        (call, "CLOSING_SUM(stock, warehouse)", "INVALID_MEASURE"),
+        (call, "CLOSING_SUM(stock, warehouse, 1)", "INVALID_MEASURE"),
+        (
+            call,
+            "CLOSING_SUM(mean_balance, warehouse, snapshot_day)",
+            "INVALID_QUERY",
+        ),
+        (
+            call,
+            "CLOSING_SUM(locations, warehouse, snapshot_day)",
+            "INVALID_QUERY",
+        ),
+        (call, "MEASURE(stock)", "INVALID_QUERY"),
+        (
+            "warehouse, snapshot_day",
+            "region, snapshot_day",
+            "INVALID_QUERY",
+        ),
+        (
+            "warehouse, snapshot_day",
+            "warehouse, warehouse",
+            "INVALID_QUERY",
+        ),
+        (" AS units", "", "INVALID_QUERY"),
+        (
+            "ORDER BY",
+            "HAVING MEASURE(stock) > 1 ORDER BY",
+            "INVALID_QUERY",
+        ),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn fixed_grain_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let mut request = CompileRequest::from_json(include_bytes!(

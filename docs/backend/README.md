@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行三个已验证计划。
+Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据，模型不持久化。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行各模型的固定许可计划。
 
 ## 开始
 
@@ -497,6 +497,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 | `rolling_events` | [近 7 日与 30 日销售额和活跃用户](crates/metric-doris/src/models/rolling_events.json)，覆盖春秋夏令时、全 NULL 和空集，共四个计划 |
 | `store_sales` | [各区域销售额前两名](crates/metric-doris/src/models/store_sales.json)、全部名次、连续排名、全局截断和空集，共五个计划 |
 | `store_lines` | [门店占区域销售额比重](crates/metric-doris/src/models/store_lines.json)、单店过滤、全局截断和空集，共四个计划 |
+| `inventory_snapshots` | [分区域期末库存与余额](crates/metric-doris/src/models/inventory_snapshots.json)、全局汇总、闰日截止和两种空集，共五个计划 |
 
 以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
 
@@ -626,6 +627,26 @@ export METRIC_DORIS_CONFIG='{"model":"store_lines","port":9030,"table":"detail_s
 target/debug/metric query --source local --request crates/metric-doris/src/models/store_lines.json
 ```
 
+### 期末库存与余额
+
+[037](specs/037-semi-additive/spec.md) 的 `CLOSING_SUM(度量, 实体维度, 日期维度)` 先应用模型过滤和 WHERE，再在每个输出分组内分别取各实体最后一个有快照的业务日，汇总当天全部明细。只支持单表、直接 SUM、非空 int64 实体列和日粒度 DATE。末日数值为 NULL 时不回填，区间外不回溯。
+
+```sql
+SELECT region, CLOSING_SUM(stock, warehouse, snapshot_day) AS units,
+       CLOSING_SUM(balance, warehouse, snapshot_day) AS amount
+FROM inventory_metrics
+WHERE snapshot_day >= DATE '2024-02-28' AND snapshot_day < DATE '2024-03-03'
+GROUP BY region ORDER BY region
+```
+
+在[库存样例](crates/test-support/oracle/closing.rs)中，区域 1 的仓库 11 在闰日有两条明细，合计 7 件。仓库 12 在 3 月 1 日有 5 件。区域 1 合计 12 件，余额 `12.60`。第一条命令可离线运行。查询前需配置本机凭据，核实明细表与[模型列定义](crates/metric-doris/src/models/inventory_snapshots.json)一致。
+
+```sh
+target/debug/metric compile --request crates/metric-doris/src/models/inventory_snapshots.json
+export METRIC_DORIS_CONFIG='{"model":"inventory_snapshots","port":9030,"table":"detail_inventory_snapshots","grain":true,"columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/models/inventory_snapshots.json
+```
+
 ### 在本机对照 Doris 与 DataFusion
 
 [014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
@@ -635,7 +656,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[102 个用例](specs/036-fixed-grain-share/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度与占比。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[107 个用例](specs/037-semi-additive/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度、占比与期末汇总。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
 50 个用例的 Doris MySQL 协议缺少非空标记，包括全部 4 个固定粒度计划。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列、排名列、直接输出且末参数为非空数字常量的聚合后 COALESCE 和固定粒度内连接左侧直接输出的非空分组键，按绑定位置逐行检查后恢复缺失的逻辑非空约束。意外 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 

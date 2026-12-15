@@ -30,6 +30,12 @@ pub(crate) enum FixedKind {
     Share,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClosingKey {
+    pub entity: usize,
+    pub day: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum MeasureMode {
     Plain,
@@ -38,6 +44,7 @@ pub(crate) enum MeasureMode {
     Rolling(RollingWindow),
     Rank(Ranking),
     Fixed { dimension: usize, kind: FixedKind },
+    Closing(ClosingKey),
 }
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
@@ -104,7 +111,11 @@ fn fixed_kind(function: &Function) -> Option<FixedKind> {
 }
 
 fn is_measure_call(function: &Function) -> bool {
-    measure_mode(function).is_some() || fixed_kind(function).is_some()
+    measure_mode(function).is_some() || fixed_kind(function).is_some() || is_closing(function)
+}
+
+fn is_closing(function: &Function) -> bool {
+    single_ident(&function.name).is_some_and(|name| fold(name) == "closing_sum")
 }
 
 fn measure_mode(function: &Function) -> Option<MeasureMode> {
@@ -131,7 +142,13 @@ fn is_measure_argument(expr: &AstExpr) -> bool {
     }
 }
 
-fn measure_arguments(function: &Function) -> Option<(&AstExpr, Option<&AstExpr>)> {
+enum MeasureKeys<'query> {
+    None,
+    Fixed(FixedKind, &'query AstExpr),
+    Closing(&'query AstExpr, &'query AstExpr),
+}
+
+fn measure_arguments(function: &Function) -> Option<(&AstExpr, MeasureKeys<'_>)> {
     let FunctionArguments::List(list) = &function.args else {
         return None;
     };
@@ -151,15 +168,20 @@ fn measure_arguments(function: &Function) -> Option<(&AstExpr, Option<&AstExpr>)
     if !is_measure_argument(metric) {
         return None;
     }
-    match (fixed_kind(function), rest) {
-        (None, []) => Some((metric, None)),
-        (Some(_), [FunctionArg::Unnamed(FunctionArgExpr::Expr(key))])
-            if is_measure_argument(key) =>
-        {
-            Some((metric, Some(key)))
+    let keys = match rest {
+        [] if measure_mode(function).is_some() => MeasureKeys::None,
+        [FunctionArg::Unnamed(FunctionArgExpr::Expr(key))] if is_measure_argument(key) => {
+            MeasureKeys::Fixed(fixed_kind(function)?, key)
         }
-        _ => None,
-    }
+        [
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(entity)),
+            FunctionArg::Unnamed(FunctionArgExpr::Expr(day)),
+        ] if is_closing(function) && is_measure_argument(entity) && is_measure_argument(day) => {
+            MeasureKeys::Closing(entity, day)
+        }
+        _ => return None,
+    };
+    Some((metric, keys))
 }
 
 fn is_reference(expr: &AstExpr) -> bool {
@@ -424,18 +446,24 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                 let (measure, mode) = if ranking::is_rank(function) {
                     let (metric, ranking) = ranking::bind(function, public_dimension)?;
                     (resolve_measure(metric)?, MeasureMode::Rank(ranking))
-                } else if let Some(kind) = fixed_kind(function) {
-                    let Some((_, Some(key))) = measure_arguments(function) else {
-                        return Err(internal("固定粒度缺少维度"));
-                    };
-                    let measure = resolve_measure(function)?;
-                    let dimension = public_dimension(key)?;
-                    (measure, MeasureMode::Fixed { dimension, kind })
                 } else {
-                    (
-                        resolve_measure(function)?,
-                        measure_mode(function).ok_or_else(|| internal("未知度量函数"))?,
-                    )
+                    let measure = resolve_measure(function)?;
+                    let (_, keys) =
+                        measure_arguments(function).ok_or_else(|| internal("度量参数缺失"))?;
+                    let mode = match keys {
+                        MeasureKeys::None => {
+                            measure_mode(function).ok_or_else(|| internal("未知度量函数"))?
+                        }
+                        MeasureKeys::Fixed(kind, key) => MeasureMode::Fixed {
+                            dimension: public_dimension(key)?,
+                            kind,
+                        },
+                        MeasureKeys::Closing(entity, day) => MeasureMode::Closing(ClosingKey {
+                            entity: public_dimension(entity)?,
+                            day: public_dimension(day)?,
+                        }),
+                    };
+                    (measure, mode)
                 };
                 let Some(name) = alias else {
                     return Err(error(ErrorCode::InvalidQuery, "度量输出必须显式指定别名"));

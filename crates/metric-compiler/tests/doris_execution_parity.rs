@@ -3,6 +3,81 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_closing_sum() -> Result<()> {
+    use datafusion::datasource::MemTable;
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, closing, rows};
+    use std::sync::Arc;
+
+    assert_eq!(closing::cases().await?.len(), 5);
+    let batch = closing::snapshots()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(closing::REQUEST)?;
+    request.query = "SELECT warehouse, CLOSING_SUM(stock, warehouse, snapshot_day) AS units \
+        FROM inventory_metrics GROUP BY warehouse ORDER BY warehouse"
+        .into();
+    check_case(
+        "closing_unbounded",
+        &request,
+        table,
+        rows("11 1\n12 5\n21 NULL\n31 2\n51 6"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[test]
+fn closing_sum_candidates() -> Result<()> {
+    use datafusion::common::ScalarValue;
+    use metric_compiler::backend::{
+        BackendTarget, Conclusion, Engine, Operation, Phase, Policy, Reason,
+    };
+    use metric_compiler::contract::CompileRequest;
+
+    let request = CompileRequest::from_json(parity::oracle::closing::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(parity::oracle::BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "inventory_snapshots", "lab.actual")?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 1);
+    assert_eq!(candidate.sql.matches("MAX(").count(), 1);
+    assert!(candidate.sql.contains("OVER (PARTITION BY"));
+    assert_eq!(candidate.sql.matches("SUM(").count(), 2);
+    assert_eq!(
+        candidate.params,
+        [
+            ScalarValue::Int64(Some(1)),
+            ScalarValue::Date32(Some(19781)),
+            ScalarValue::Date32(Some(19785)),
+        ]
+    );
+    let window = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::ClosingDay)
+        .ok_or("missing closing day")?;
+    assert_eq!(window.phase, Phase::Row);
+    assert_eq!(window.sources, [(0, 0), (0, 1), (0, 2)]);
+    for index in 0..6 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    target.grain.insert(0, false);
+    assert_eq!(
+        compiled.emit_doris(&target).err().ok_or("grain")?.reason,
+        Reason::DataLoss
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_fixed_grain() -> Result<()> {
     use datafusion::datasource::MemTable;
     use metric_compiler::contract::CompileRequest;
@@ -626,6 +701,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::oracle::rolling::cases().await?);
     cases.extend(parity::oracle::ranking::cases().await?);
     cases.extend(parity::oracle::fixed::cases().await?);
+    cases.extend(parity::oracle::closing::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

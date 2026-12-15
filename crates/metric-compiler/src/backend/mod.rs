@@ -89,6 +89,7 @@ pub enum Operation {
     PeriodShift(TimeGrain),
     DaysBefore(i32),
     RunningSum(TimeGrain),
+    ClosingDay,
     Rank {
         dense: bool,
         ascending: bool,

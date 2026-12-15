@@ -29,6 +29,7 @@ impl Operation {
             }
             Self::Average => &[IgnoreNulls, EmptyNull, WideAccumulator, HalfAwayFromZero],
             Self::Min | Self::Max => &[IgnoreNulls, EmptyNull],
+            Self::ClosingDay => &[PreserveGrain, IgnoreNulls, EmptyNull],
             Self::Count => &[IgnoreNulls, EmptyZero],
             Self::CountAll => &[EmptyZero, PreserveGrain],
             Self::CountDistinct => &[IgnoreNulls, EmptyZero, ExactDistinct],
@@ -96,6 +97,22 @@ pub(in crate::backend) fn classify<'expr>(
         return children;
     }
     detail.operation = match expr {
+        Expr::WindowFunction(window) if phase == Phase::Row => {
+            let params = &window.params;
+            if window.fun.name() != "max"
+                || params.args.len() != 1
+                || params.partition_by.is_empty()
+                || !params.order_by.is_empty()
+                || params.window_frame != WindowFrame::new(None)
+                || params.distinct
+                || params.filter.is_some()
+                || params.null_treatment.is_some()
+            {
+                return children;
+            }
+            children = params.args.iter().chain(&params.partition_by).collect();
+            Operation::ClosingDay
+        }
         Expr::WindowFunction(window) if phase == Phase::PostAggregate => {
             let params = &window.params;
             if params.distinct || params.filter.is_some() || params.null_treatment.is_some() {

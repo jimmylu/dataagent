@@ -29,6 +29,14 @@ pub(super) fn filter_predicate(predicate: &Expr) -> &Expr {
     }
 }
 
+fn window_phase(input: &LogicalPlan) -> Phase {
+    match input {
+        LogicalPlan::TableScan(_) => Phase::Row,
+        LogicalPlan::Filter(filter) => window_phase(&filter.input),
+        _ => Phase::PostAggregate,
+    }
+}
+
 pub(super) fn collect(query: &CompiledQuery) -> Vec<Detail> {
     let outputs: Vec<_> = (0..query.output_schema.len())
         .map(|index| Outputs::from([index]))
@@ -259,13 +267,10 @@ impl Walker<'_> {
             }
             LogicalPlan::Filter(filter) => {
                 let predicate = filter_predicate(&filter.predicate);
-                let phase = if matches!(
-                    filter.input.as_ref(),
-                    LogicalPlan::Aggregate(_) | LogicalPlan::Window(_)
-                ) {
-                    Phase::PostAggregate
-                } else {
-                    Phase::Row
+                let phase = match filter.input.as_ref() {
+                    LogicalPlan::Aggregate(_) => Phase::PostAggregate,
+                    LogicalPlan::Window(window) => window_phase(&window.input),
+                    _ => Phase::Row,
                 };
                 demand(filter.input.schema(), predicate, &all, &mut outputs);
                 let input = Input {
@@ -312,7 +317,7 @@ impl Walker<'_> {
                     &window.input,
                     columns.iter().chain(&window.window_expr).collect(),
                     outputs,
-                    Phase::PostAggregate,
+                    window_phase(&window.input),
                     0,
                 )
             }

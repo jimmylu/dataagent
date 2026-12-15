@@ -1,5 +1,7 @@
 # 013 生成 Doris SQL
 
+[037](../037-semi-additive/spec.md) 使用整分区 MAX 日期窗口，过滤期末行后再聚合。
+
 [036](../036-fixed-grain-share/spec.md) 在两个聚合之间使用 NULL 安全内连接，按分支顺序绑定相同过滤条件。
 
 [035](../035-ranking-top-n/spec.md) 原生执行排名，分别在窗口前后生成 HAVING 和 Top N 过滤。

@@ -1,5 +1,7 @@
 # 012 后端能力判断
 
+[037](../037-semi-additive/spec.md) 增加 `Operation::ClosingDay`，在行阶段记录期末日期、实体及分组键的血缘。
+
 [036](../036-fixed-grain-share/spec.md) 按聚合别名区分不同粒度的结果类型，记录固定键与两次扫描的血缘。
 
 [035](../035-ranking-top-n/spec.md) 记录排名方式、排序方向、NULL 位置及分区和排序度量血缘。

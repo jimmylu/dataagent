@@ -284,6 +284,42 @@ fn source(plan: &LogicalPlan, context: &mut SourceContext<'_>) -> Result<Source,
             })
         }
         LogicalPlan::SubqueryAlias(alias) => source(&alias.input, context),
+        LogicalPlan::Window(window) => {
+            let [expr] = window.window_expr.as_slice() else {
+                return Err(Reason::UnknownOperator);
+            };
+            let schema = window.input.schema();
+            let mut fields = Vec::new();
+            let mut columns = Vec::with_capacity(schema.fields().len() + 1);
+            let input = source(&window.input, context)?;
+            for (index, field) in schema.fields().iter().enumerate() {
+                let name = format!("c{index}");
+                if context.required.contains(field.name()) {
+                    fields.push(format!("{} AS {name}", input.columns[index]));
+                }
+                columns.push(format!("snap.{name}"));
+            }
+            let scope = Scope {
+                schema,
+                columns: &input.columns,
+                phase: Phase::Row,
+            };
+            let mut params = Vec::new();
+            let (sql, operation) = scope.render_operation(unalias(expr), &mut params)?;
+            if operation != Operation::ClosingDay {
+                return Err(Reason::UnknownOperator);
+            }
+            fields.push(format!("{sql} AS latest_day"));
+            columns.push("snap.latest_day".into());
+            let from = format!("({}) AS snap", input.select(&fields));
+            params.extend(input.params);
+            Ok(Source {
+                from,
+                columns,
+                predicates: Vec::new(),
+                params,
+            })
+        }
         LogicalPlan::Join(join) => {
             let kind = match join.join_type {
                 JoinType::Inner => "INNER",

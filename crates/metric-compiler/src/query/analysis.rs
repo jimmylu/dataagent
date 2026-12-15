@@ -1,8 +1,8 @@
 use datafusion::common::ScalarValue;
 
 use super::{
-    AstExpr, CompileError, ErrorCode, MeasureMode, Order, Output, TimeGrain, error, ranking,
-    unsupported,
+    AstExpr, ClosingKey, CompileError, ErrorCode, MeasureMode, Order, Output, TimeGrain, error,
+    ranking, unsupported,
 };
 
 #[derive(Clone, Copy)]
@@ -64,6 +64,7 @@ pub(crate) enum Analysis {
     Rolling(RollingWindow),
     Ranked { top_n: Option<i64> },
     Fixed(usize),
+    Closing(ClosingKey),
 }
 
 impl Analysis {
@@ -124,6 +125,8 @@ impl Analysis {
                 (MeasureMode::Fixed { dimension, .. }, Self::Fixed(key)) if dimension == key => {
                     continue;
                 }
+                (MeasureMode::Closing(key), Self::Aggregate) => Self::Closing(key),
+                (MeasureMode::Closing(key), Self::Closing(previous)) if key == previous => continue,
                 _ => {
                     return Err(error(
                         ErrorCode::InvalidQuery,
@@ -134,6 +137,9 @@ impl Analysis {
         }
         if qualify.is_some() && !matches!(analysis, Self::Ranked { .. }) {
             return Err(unsupported("QUALIFY 仅用于排名"));
+        }
+        if needs_current && matches!(analysis, Self::Closing(_)) {
+            return Err(error(ErrorCode::InvalidQuery, "期末度量不能与普通度量混用"));
         }
         if let Self::Compare(periods) = &mut analysis {
             periods.current |= needs_current;

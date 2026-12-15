@@ -119,6 +119,9 @@ impl Scope<'_> {
             (Operation::Upper, [arg]) => format!("UPPER({arg})"),
             (Operation::Lower, [arg]) => format!("LOWER({arg})"),
             (Operation::Coalesce, _) => format!("COALESCE({})", args.join(", ")),
+            (Operation::ClosingDay, [day, keys @ ..]) => {
+                format!("MAX({day}) OVER (PARTITION BY {})", keys.join(", "))
+            }
             (
                 Operation::Rank {
                     dense,

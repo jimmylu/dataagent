@@ -17,6 +17,7 @@ pub enum Model {
     RollingEvents,
     StoreSales,
     StoreLines,
+    InventorySnapshots,
 }
 
 fn template(bytes: &[u8]) -> Result<CompileRequest, Error> {
@@ -40,6 +41,7 @@ impl Model {
             Self::RollingEvents => include_bytes!("models/rolling_events.json"),
             Self::StoreSales => include_bytes!("models/store_sales.json"),
             Self::StoreLines => include_bytes!("models/store_lines.json"),
+            Self::InventorySnapshots => include_bytes!("models/inventory_snapshots.json"),
         })?;
         let plans = match self {
             Self::Items => {
@@ -59,6 +61,7 @@ impl Model {
             Self::RollingEvents => rolling(&mut request)?,
             Self::StoreSales => ranking(&mut request)?,
             Self::StoreLines => fixed_grain(&mut request)?,
+            Self::InventorySnapshots => closing_sum(&mut request)?,
         };
         let [table]: [Table; 1] = request
             .catalog
@@ -67,6 +70,26 @@ impl Model {
             .map_err(|_| Error::Configuration)?;
         Ok((table, plans))
     }
+}
+
+fn closing_sum(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {
+    let original = request.query.clone();
+    let global = original
+        .strip_prefix("SELECT region, ")
+        .and_then(|query| query.strip_suffix(" GROUP BY region ORDER BY region"))
+        .ok_or(Error::Configuration)?;
+    let global = format!("SELECT {global}");
+    let mut plans = vec![plan(request)?];
+    for query in [
+        original.replace("2024-03-03", "2024-03-01"),
+        original.replace("2024-02-28", "2024-03-02"),
+        global.replace("2024-02-28", "2024-03-02"),
+        global,
+    ] {
+        request.query = query;
+        plans.push(plan(request)?);
+    }
+    Ok(plans)
 }
 
 fn fixed_grain(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {
