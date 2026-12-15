@@ -1,0 +1,177 @@
+//! 受信回环服务的异步 HTTP 客户端。
+use std::{net::SocketAddr, time::Duration};
+
+use reqwest::{RequestBuilder, redirect};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+mod model;
+pub use model::{CatalogRequest, Write};
+
+pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
+const MAX_RESPONSE_BYTES: usize = MAX_REQUEST_BYTES + 1024;
+
+#[derive(Debug)]
+pub enum Failure {
+    Input,
+    Service,
+    Rejected { status: u16, detail: Value },
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Input => formatter.write_str("invalid request"),
+            Self::Service => formatter.write_str("service unavailable"),
+            Self::Rejected { status, .. } => write!(formatter, "HTTP {status}"),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+pub struct Client {
+    http: reqwest::Client,
+    address: SocketAddr,
+}
+
+pub struct QueryId(Uuid);
+
+impl QueryId {
+    pub fn generate() -> Self {
+        Self(Uuid::new_v4())
+    }
+}
+
+impl std::fmt::Display for QueryId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl Client {
+    pub fn new(address: SocketAddr) -> Result<Self, Failure> {
+        if !address.ip().is_loopback() || address.port() == 0 {
+            return Err(Failure::Service);
+        }
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(redirect::Policy::none())
+            .timeout(Duration::from_secs(12))
+            .build()
+            .map_err(|_| Failure::Service)?;
+        Ok(Self { http, address })
+    }
+
+    fn post(&self, url: String, body: Vec<u8>) -> Result<RequestBuilder, Failure> {
+        if body.len() > MAX_REQUEST_BYTES {
+            return Err(Failure::Input);
+        }
+        Ok(self
+            .http
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body))
+    }
+
+    pub async fn compile(&self, body: Vec<u8>) -> Result<Value, Failure> {
+        let request = self.post(format!("http://{}/v1/compile", self.address), body)?;
+        send(request, Endpoint::Compile).await
+    }
+
+    pub async fn query(&self, id: &QueryId, body: Vec<u8>, token: &str) -> Result<Value, Failure> {
+        let url = format!("http://{}/v1/query/local/{id}", self.address);
+        send(
+            self.post(url, body)?.bearer_auth(token),
+            Endpoint::Query(id),
+        )
+        .await
+    }
+}
+
+enum Endpoint<'a> {
+    Compile,
+    Query(&'a QueryId),
+    Catalog,
+}
+
+impl Endpoint<'_> {
+    fn validate(&self, status: u16, body: Value) -> Result<Value, Failure> {
+        if !body.is_object() {
+            return Err(Failure::Service);
+        }
+        if (400..600).contains(&status) {
+            let error = &body["error"];
+            let code = error["code"].as_str().ok_or(Failure::Service)?;
+            let mut detail = json!({"code":code});
+            match self {
+                Self::Compile if status < 500 => {
+                    for field in ["stage", "path", "message"] {
+                        if error[field].is_string() {
+                            detail[field] = error[field].clone();
+                        }
+                    }
+                }
+                Self::Compile if code == "INTERNAL_ERROR" => {
+                    detail = json!({"code":code,"stage":"internal","path":"","message":"编译器内部错误"});
+                }
+                Self::Query(id) => {
+                    if !body["query_id"].is_null() && body["query_id"] != id.to_string() {
+                        return Err(Failure::Service);
+                    }
+                    if error["stage"].is_string() {
+                        detail["stage"] = error["stage"].clone();
+                    }
+                }
+                Self::Catalog => model::error_fields(code, error, &mut detail),
+                _ => {}
+            }
+            return Err(Failure::Rejected { status, detail });
+        }
+        let valid = match self {
+            Self::Compile => status == 200 && body["output_schema"].is_array(),
+            Self::Query(id) => {
+                status == 200
+                    && body["query_id"] == id.to_string()
+                    && body["schema"].is_array()
+                    && body["rows"].is_array()
+            }
+            Self::Catalog => (200..=202).contains(&status),
+        };
+        if !valid || body.get("error").is_some() {
+            return Err(Failure::Service);
+        }
+        Ok(body)
+    }
+}
+
+async fn send(request: RequestBuilder, endpoint: Endpoint<'_>) -> Result<Value, Failure> {
+    let mut response = request.send().await.map_err(|_| Failure::Service)?;
+    let status = response.status().as_u16();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Service)? {
+        if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
+            return Err(Failure::Service);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    endpoint.validate(
+        status,
+        serde_json::from_slice(&bytes).map_err(|_| Failure::Service)?,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_failure_hides_private_details() {
+        let body = json!({"error":{"code":"INTERNAL_ERROR","message":"/private/path"}});
+        let result = Endpoint::Compile.validate(500, body);
+        assert!(
+            matches!(result, Err(Failure::Rejected { status: 500, detail })
+            if detail == json!({"code":"INTERNAL_ERROR","stage":"internal","path":"","message":"编译器内部错误"}))
+        );
+    }
+}

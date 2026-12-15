@@ -1,5 +1,13 @@
 [workspace]
-members = ["crates/metric-api", "crates/metric-catalog", "crates/metric-cli", "crates/metric-compiler", "crates/metric-doris"]
+members = [
+    "crates/metric-api",
+    "crates/metric-catalog",
+    "crates/metric-cli",
+    "crates/metric-client",
+    "crates/metric-compiler",
+    "crates/metric-doris",
+    "crates/metric-server",
+]
 resolver = "2"
 
 [workspace.package]

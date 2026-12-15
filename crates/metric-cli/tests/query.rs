@@ -12,6 +12,8 @@ use uuid::Uuid;
 mod cluster;
 #[path = "query/http.rs"]
 mod http;
+mod support;
+use support::{Server, server_command};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const ITEMS: &str = include_str!("../../metric-doris/src/items.json");
@@ -26,20 +28,44 @@ fn config(port: u16) -> Value {
 }
 
 fn command() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_metric"));
+    let mut command = support::metric();
     command
+        .env_remove("METRIC_CATALOG_ADDR")
+        .env_remove("METRIC_QUERY_TOKEN")
         .env_remove("METRIC_DORIS_CONFIG")
         .env_remove("METRIC_DORIS_PASSWORD");
     command
 }
 
-fn query(config: &Value, password: &str) -> Command {
-    let mut command = command();
+impl Server {
+    fn query(&self) -> Command {
+        let mut command = command();
+        command
+            .arg("query")
+            .env("METRIC_CATALOG_ADDR", &self.1)
+            .env("METRIC_QUERY_TOKEN", http::TOKEN);
+        command
+    }
+}
+
+fn rejects_configuration(source: Option<&Value>) -> TestResult {
+    let mut command = server_command();
     command
-        .arg("query")
-        .env("METRIC_DORIS_CONFIG", config.to_string())
-        .env("METRIC_DORIS_PASSWORD", password);
-    command
+        .arg("--enable-query")
+        .env("METRIC_QUERY_TOKEN", http::TOKEN)
+        .env("METRIC_DORIS_PASSWORD", "secret")
+        .env_remove("METRIC_DORIS_CONFIG");
+    if let Some(source) = source {
+        command.env("METRIC_DORIS_CONFIG", source.to_string());
+    }
+    let output = command.output()?;
+    assert_eq!(output.status.code(), Some(1));
+    let message = String::from_utf8(output.stderr)?;
+    assert!(
+        message.contains("Configuration") && !message.contains("secret"),
+        "{message}"
+    );
+    Ok(())
 }
 
 fn run(command: &mut Command, input: &str) -> TestResult<Output> {
@@ -89,7 +115,8 @@ fn restricts_query_inputs() -> TestResult {
             "request",
         )?;
     }
-    let mut command_query = query(&config(1), "secret");
+    let server = http::serve(&config(1), "secret", true)?;
+    let mut command_query = server.query();
     command_query.args(STDIN);
     let mut injected: Value = serde_json::from_str(ITEMS)?;
     injected["target"] = json!("hidden");
@@ -107,6 +134,7 @@ fn restricts_query_inputs() -> TestResult {
     )?;
     let output = run(
         command()
+            .env("METRIC_CATALOG_ADDR", &server.1)
             .env("METRIC_DORIS_CONFIG", "bad")
             .args(["compile", "--request", "-"]),
         ITEMS,
@@ -119,12 +147,13 @@ fn restricts_query_inputs() -> TestResult {
 
 #[test]
 fn classifies_query_errors() -> TestResult {
-    let absent = failure(
-        run(command().arg("query").args(STDIN), ITEMS)?,
-        1,
-        "SOURCE_CONFIGURATION",
-        "source",
-    )?;
+    rejects_configuration(None)?;
+    let output = run(command().arg("query").args(STDIN), ITEMS)?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let body: Value = serde_json::from_slice(&output.stderr)?;
+    let absent = identifier(&body)?;
+    assert_eq!(body["error"], json!({"code":"SERVICE_UNAVAILABLE"}));
     let unknown = failure(
         run(
             command().args(["query", "--source", "hidden", "--request", "-"]),
@@ -137,21 +166,27 @@ fn classifies_query_errors() -> TestResult {
     assert_ne!(absent, unknown);
     let socket = std::net::TcpListener::bind("127.0.0.1:0")?;
     let source = config(socket.local_addr()?.port());
+    let mut invalid = source.clone();
+    invalid["host"] = json!("hidden");
+    rejects_configuration(Some(&invalid))?;
     for (key, value, status, code, stage) in [
-        ("host", json!("hidden"), 1, "SOURCE_CONFIGURATION", "source"),
         ("grain", Value::Null, 2, "MISSING_SOURCE_FACT", "policy"),
         ("grain", json!(false), 2, "DATA_LOSS", "policy"),
     ] {
         let mut invalid = source.clone();
         invalid[key] = value;
         failure(
-            run(query(&invalid, "secret").args(STDIN), ITEMS)?,
+            run(
+                http::serve(&invalid, "secret", true)?.query().args(STDIN),
+                ITEMS,
+            )?,
             status,
             code,
             stage,
         )?;
     }
-    let mut cmd = query(&source, "secret");
+    let server = http::serve(&source, "secret", true)?;
+    let mut cmd = server.query();
     cmd.args(STDIN);
     failure(
         run(&mut cmd, &ITEMS.replace("cost >= 0", "cost >= 1"))?,
@@ -236,6 +271,7 @@ fn queries_local_doris() -> TestResult {
     ]);
     let rows = json!([["8.5000", "2.006", "2"]]);
     let mut ids = std::collections::HashSet::new();
+    let server = http::serve(&source, &password, true)?;
     for (args, input) in [
         (vec!["--request", "items.json"], ""),
         (vec!["--request", "-"], ITEMS),
@@ -266,14 +302,14 @@ fn queries_local_doris() -> TestResult {
             sql.as_str(),
         ),
     ] {
-        let mut cmd = query(&source, &password);
+        let mut cmd = server.query();
         cmd.current_dir(&directory.0)
             .args(["--source", "local"])
             .args(args);
         assert!(ids.insert(success(run(&mut cmd, input)?, &schema, &rows)?));
     }
     request["query"] = json!(format!("{sql} WHERE category > 100"));
-    let mut cmd = query(&source, &password);
+    let mut cmd = server.query();
     cmd.args(STDIN);
     success(
         run(&mut cmd, &request.to_string())?,
@@ -287,7 +323,10 @@ fn queries_local_doris() -> TestResult {
         let mut limited = source.clone();
         limited[key] = json!(1);
         failure(
-            run(query(&limited, &password).args(STDIN), &request.to_string())?,
+            run(
+                http::serve(&limited, &password, true)?.query().args(STDIN),
+                &request.to_string(),
+            )?,
             1,
             code,
             "execute",

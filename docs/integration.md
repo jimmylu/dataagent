@@ -7,14 +7,23 @@
 | 使用场景 | HTTP | CLI |
 |---|---|---|
 | 调试定义与结果列 | `POST /v1/compile` | `bin/metric compile --request 文件` |
-| 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` 直接连接 Doris |
-| 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` 调用受管 HTTP 服务 |
+| 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` |
+| 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` |
+
+自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，只接受回环 IP 和非零端口，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
+
+Rust 应用可直接依赖工作区的 [`metric-client`](../crates/metric-client/src/lib.rs) 库。在 Tokio 运行时创建 `Client::new(address)` 并复用，调用 `compile(body)`、`query(&id, body, token)` 或 `catalog(request, token)`。`QueryId::generate()` 生成独立查询标识，[`CatalogRequest`](../crates/metric-client/src/model.rs) 描述目录操作。请求正文为 JSON 字节。成功返回 `serde_json::Value`，失败按 `Failure::Input`、`Failure::Service` 和 `Failure::Rejected { status, detail }` 处理。
+
+Agent 可通过 stdin 非交互提交请求。退出 0 从 stdout 读取 JSON，退出 2 检查参数、输入和 HTTP 4xx，退出 1 检查服务配置、传输和 HTTP 5xx。失败从 stderr 读取 `error.code`，避免按提示语分支。
+
+`--request -` 从标准输入读取完整 JSON。客户端总超时 12 秒，响应最多 257 KiB。传输或响应异常时编译和独立查询报 `SERVICE_UNAVAILABLE`，目录命令报 `CATALOG_UNAVAILABLE`。超时后服务端可能仍在处理，受管查询应预先指定 ID 并查终态。
 
 请求体为 UTF-8 `application/json`，最多 256 KiB。拒绝未知字段。业务应用推荐使用受管模式，查询体只有模型、登记查询名和可选发布号。客户端不能指定服务器地址以外的数据库连接、表名绑定、执行许可或凭据。独立查询与受管查询在不同启动模式下提供。
 
 ```sh
 export METRIC_CATALOG_ADDR=127.0.0.1:8080
 base="http://$METRIC_CATALOG_ADDR"
+bin/metric compile --request examples/request.json
 curl -fsS "$base/healthz"
 curl -fsS "$base/readyz"
 curl -fsS -H 'Content-Type: application/json' --data-binary @examples/request.json "$base/v1/compile" |

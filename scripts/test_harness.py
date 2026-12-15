@@ -84,16 +84,23 @@ class HarnessTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            binary = root / 'metric'
-            binary.write_bytes(b'test binary')
-            binary.chmod(0o755)
+            binaries = {}
+            for name in ['metric', 'metric-server']:
+                binary = root / name
+                binary.write_bytes(name.encode())
+                binary.chmod(0o755)
+                binaries[name] = binary
             (root / '.env').write_text('private')
             archive = root / 'service.tar.gz'
-            package_service.package(binary, archive, {'version': 'test'})
+            package_service.package(binaries, archive, {'version': 'test'})
             with tarfile.open(archive) as bundle:
                 names = set(bundle.getnames())
-                self.assertEqual(names, {'bin/metric', 'SHA256SUMS', 'BUILD.json', *package_service.FILES})
-                self.assertTrue(bundle.getmember('bin/metric').mode & 0o111)
+                self.assertEqual(names, {'bin/metric', 'bin/metric-server',
+                                         'SHA256SUMS', 'BUILD.json', *package_service.FILES})
+                for name in binaries:
+                    self.assertTrue(bundle.getmember(f'bin/{name}').mode & 0o111)
+                    self.assertEqual(bundle.extractfile(f'bin/{name}').read(), name.encode())
+                self.assertIn(b'/bin/metric-server --enable-catalog', bundle.extractfile('metric.service').read())
                 self.assertIn('sql/upgrade-042.sql', names)
                 self.assertIn('examples/inventory_snapshots.json', names)
                 inventory = json.load(bundle.extractfile('examples/inventory_snapshots.json'))

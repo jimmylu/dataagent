@@ -1,10 +1,11 @@
-"""在本机测量 Release CLI 和回环 HTTP 的离线编译请求。"""
+"""在本机测量 Release CLI 经 SDK 调用和直接 HTTP 调用的编译延迟。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import http.client
 import json
 import math
+import os
 from pathlib import Path
 import resource
 import select
@@ -29,14 +30,15 @@ def verify(body, reference):
         raise ValueError('编译结果与基准不一致')
 
 
-def cli(binary, payload):
+def cli(binary, payload, port):
     return subprocess.run([binary, 'compile', '--request', '-'], input=payload,
+                          env=dict(os.environ, METRIC_CATALOG_ADDR=f'127.0.0.1:{port}'),
                           stdout=subprocess.PIPE, check=True, timeout=30).stdout
 
 
 @contextmanager
 def serve(binary):
-    with subprocess.Popen([binary, 'serve', '--bind', '127.0.0.1:0'],
+    with subprocess.Popen([binary, '--bind', '127.0.0.1:0'],
                           stderr=subprocess.PIPE, text=True) as process:
         try:
             if not select.select([process.stderr], [], [], 30)[0]:
@@ -90,21 +92,22 @@ def measure(run, payload, reference, count, concurrency):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=ROOT / 'target/release/metric')
+    parser.add_argument('--server', type=Path)
     parser.add_argument('--reference', type=Path)
     parser.add_argument('--samples', type=int, default=30)
     args = parser.parse_args()
     if args.samples < 4:
         parser.error('至少需要四个请求')
     results = []
-    with serve(args.binary) as port:
+    with serve(args.server or args.binary.with_name('metric-server')) as port:
         for path in CASES:
             payload = path.read_bytes()
-            expected = cli(args.reference or args.binary, payload)
+            expected = cli(args.reference or args.binary, payload, port)
             reference = json.loads(expected)
             verify(post(port, payload), reference)
-            for mode, concurrency in [('cli', 1), ('http', 1), ('http', 4)]:
+            for mode, concurrency in [('cli_http', 1), ('http', 1), ('http', 4)]:
                 def run(body):
-                    return cli(args.binary, body) if mode == 'cli' else post(port, body)
+                    return cli(args.binary, body, port) if mode == 'cli_http' else post(port, body)
 
                 results.append(dict(case=path.stem, mode=mode, concurrency=concurrency,
                                     **measure(run, payload, reference, args.samples, concurrency)))

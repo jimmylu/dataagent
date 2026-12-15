@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
@@ -17,27 +17,15 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
 
-fn metric() -> Command {
-    Command::new(
-        std::env::var_os("METRIC_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_metric").into()),
-    )
-}
-
-struct Server(Child, String);
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+mod support;
+use support::{Server, metric, server_command};
 
 fn serve(config: Option<&Value>) -> TestResult<Server> {
     start(config, None)
 }
 
 fn start(config: Option<&Value>, managed: Option<(&Value, &str)>) -> TestResult<Server> {
-    start_with(metric(), config, managed)
+    start_with(server_command(), config, managed)
 }
 
 fn start_with(
@@ -45,7 +33,6 @@ fn start_with(
     config: Option<&Value>,
     managed: Option<(&Value, &str)>,
 ) -> TestResult<Server> {
-    command.args(["serve", "--bind", "127.0.0.1:0"]);
     if let Some((config, password)) = managed {
         command
             .arg("--enable-managed")
@@ -58,15 +45,7 @@ fn start_with(
             .env("METRIC_CATALOG_CONFIG", config.to_string())
             .env("METRIC_CATALOG_PASSWORD", "temporary");
     }
-    let mut server = Server(command.stderr(Stdio::piped()).spawn()?, String::new());
-    let mut line = String::new();
-    BufReader::new(server.0.stderr.take().ok_or("stderr")?).read_line(&mut line)?;
-    server.1 = line
-        .trim()
-        .strip_prefix("metric listening on ")
-        .ok_or_else(|| format!("server failed: {line}"))?
-        .to_owned();
-    Ok(server)
+    Server::start(&mut command)
 }
 
 fn get(server: &Server, token: &str) -> TestResult<String> {
@@ -148,12 +127,12 @@ fn sigterm_drains_request() -> TestResult {
 
 #[test]
 fn catalog_mode() -> TestResult {
-    let help = metric().args(["serve", "--help"]).output()?;
+    let help = server_command().arg("--help").output()?;
     assert!(String::from_utf8(help.stdout)?.contains("--enable-catalog"));
     assert!(get(&serve(None)?, TOKEN)?.starts_with("HTTP/1.1 404"));
     for args in [&["--enable-query"][..], &["--bind", "0.0.0.0:0"]] {
-        let output = metric()
-            .args(["serve", "--enable-catalog"])
+        let output = server_command()
+            .arg("--enable-catalog")
             .args(args)
             .env_remove("METRIC_CATALOG_CONFIG")
             .output()?;
@@ -212,15 +191,15 @@ fn managed_mode() -> TestResult {
         );
     }
     assert!(
-        !metric()
-            .args(["serve", "--enable-managed"])
+        !server_command()
+            .arg("--enable-managed")
             .output()?
             .status
             .success()
     );
     assert!(
-        !metric()
-            .args(["serve", "--enable-catalog", "--enable-managed"])
+        !server_command()
+            .args(["--enable-catalog", "--enable-managed"])
             .env_remove("METRIC_MANAGED_CONFIG")
             .env_remove("METRIC_CATALOG_CONFIG")
             .output()?

@@ -33,7 +33,7 @@ fn business_policy_and_compile() -> TestResult {
         (ADS.to_owned(), "READ_BLOCKED"),
     ] {
         failure(
-            run(query(&config, "secret").args(STDIN), &request)?,
+            run(server.query().args(STDIN), &request)?,
             2,
             code,
             "policy",
@@ -50,23 +50,18 @@ fn business_policy_and_compile() -> TestResult {
         .ok_or("columns")?
         .remove("paid");
     failure(
-        run(query(&missing, "secret").args(STDIN), ORDERS)?,
+        run(serve(&missing, "secret", true)?.query().args(STDIN), ORDERS)?,
         2,
         "MISSING_SOURCE_FACT",
         "policy",
     )?;
     missing["model"] = json!("other");
-    failure(
-        run(query(&missing, "secret").args(STDIN), ORDERS)?,
-        1,
-        "SOURCE_CONFIGURATION",
-        "source",
-    )?;
+    rejects_configuration(Some(&missing))?;
     let calendar = include_str!("../fixtures/temporal_filter.json");
     let mut events = source(listener.local_addr()?.port(), calendar)?;
     failure(
         run(
-            query(&events, "secret").args(STDIN),
+            serve(&events, "secret", true)?.query().args(STDIN),
             &calendar.replace("04:00:00", "04:00:00.000001"),
         )?,
         2,
@@ -75,15 +70,17 @@ fn business_policy_and_compile() -> TestResult {
     )?;
     events["columns"]["occurred_at"] = json!(false);
     failure(
-        run(query(&events, "secret").args(STDIN), calendar)?,
+        run(
+            serve(&events, "secret", true)?.query().args(STDIN),
+            calendar,
+        )?,
         2,
         "DATA_LOSS",
         "policy",
     )?;
     let output = run(
         command()
-            .env("METRIC_DORIS_CONFIG", config.to_string())
-            .env("METRIC_DORIS_PASSWORD", "secret")
+            .env("METRIC_CATALOG_ADDR", &server.1)
             .args(["compile", "--request", "-"]),
         ORDERS,
     )?;
@@ -237,7 +234,10 @@ fn reject_range(lab: &mut Lab, request: &str, from: &str, to: &str) -> TestResul
     let config = source(lab.port, request)?;
     let changed = request.replace(from, to);
     failure(
-        run(query(&config, &lab.password).args(STDIN), &changed)?,
+        run(
+            serve(&config, &lab.password, true)?.query().args(STDIN),
+            &changed,
+        )?,
         2,
         "UNVERIFIED_COMBINATION",
         "policy",
@@ -261,7 +261,7 @@ fn compare_entries(lab: &Lab, cases: Vec<oracle::Case>) -> TestResult {
             }
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
         };
-        let output = run(query(&config, &lab.password).args(STDIN), &case.request)?;
+        let output = run(server.query().args(STDIN), &case.request)?;
         let id = Uuid::new_v4();
         let post = server.post(id, &case.request)?;
         match case.expected {

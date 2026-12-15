@@ -17,7 +17,9 @@
 | Doris 许可、会话、传输 | `crates/metric-doris` | 完整计划和常量、表漂移、明细保真、取消、结果精度 |
 | 模型快照、发布、任务事务 | `crates/metric-catalog` | 工作区、权限、幂等重放、竞争、审计失败回滚、迁移 |
 | 路由、并发与脱敏 | `crates/metric-api` | 真实回环、非法请求、超限、断连、超时后的名额释放 |
-| 进程启动与命令行 | `crates/metric-cli` | 配置错误、退出码、stdout/stderr、信号、双入口结果 |
+| 服务进程与配置 | `crates/metric-server` | 回环、路由组合、绑定指纹、信号与停机 |
+| Rust HTTP SDK | `crates/metric-client` | 依赖隔离、身份、路径、超限、错误分类与脱敏 |
+| 客户端命令 | `crates/metric-cli` | 参数、文件、stdin、JSON、退出码及与 HTTP 结果对照 |
 
 遵循 [Rust 约定](docs/engineering/rust.md)。保持类型化错误、明确的资源所有权和并发上限。禁止 `unsafe`、`unwrap`、`expect`，避免跨 `await` 持有同步互斥锁。不要放宽验证来消除失败。新增依赖先检查用途、维护状态和影响，更新 `Cargo.lock`。保持 DataFusion、Arrow 和 sqlparser 兼容。
 
@@ -32,7 +34,7 @@ python3 scripts/check.py
 git diff --check
 ```
 
-`scripts/check.py` 检查 Python harness、规格映射、格式、严格 Clippy、Rust 测试和 rustdoc，日志在 `.artifacts/check.log`。`quality` CI 在推送和 PR 上运行相同入口。独立的 `dependency-security` 工作流使用 `cargo audit --file Cargo.lock --deny warnings`，停维和撤回警告也会导致失败。用 `cargo deny check advisories` 交叉复核，用 `cargo tree --locked -p metric-cli -e normal -i 包名` 查引入路径。记录公告库提交和未修复项，下载失败时单列工具错误。不要添加忽略项或将停维警告数量当作漏洞数量。
+`scripts/check.py` 检查 Python harness、规格映射、格式、严格 Clippy、Rust 测试、rustdoc 和独立进程，日志在 `.artifacts/check.log`。`quality` CI 在推送和 PR 上运行相同入口。独立的 `dependency-security` 工作流使用 `cargo audit --file Cargo.lock --deny warnings`，停维和撤回警告也会导致失败。用 `cargo deny check advisories` 交叉复核，用 `cargo tree --locked -p metric-server -e normal -i 包名` 查引入路径。记录公告库提交和未修复项，下载失败时单列工具错误。不要添加忽略项或将停维警告数量当作漏洞数量。
 
 以下为独立的本机集成专项。使用非 root 账户，确认 Docker 指向本机并已准备 `apache/doris:all-in-one-4.1.3`。`PATH` 中需要 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore`。测试会启动临时容器及数据库，串行运行可限制资源占用。只在隔离环境运行，不提供生产凭据。
 
@@ -50,12 +52,14 @@ cargo test --workspace --locked --all-features --test catalog -- --include-ignor
 archive=$(python3 scripts/package_service.py) || exit 1
 release_dir=$(mktemp -d) || exit 1
 tar -xzf "$archive" -C "$release_dir" || exit 1
-(cd "$release_dir" && shasum -a 256 -c SHA256SUMS && bin/metric compile --request examples/request.json) || exit 1
-METRIC_TEST_BIN="$release_dir/bin/metric" cargo test --workspace --locked --all-features \
+(cd "$release_dir" && shasum -a 256 -c SHA256SUMS && bin/metric --version) || exit 1
+python3.14 scripts/check_split.py "$release_dir/bin" || exit 1
+METRIC_TEST_BIN="$release_dir/bin/metric" METRIC_TEST_SERVER_BIN="$release_dir/bin/metric-server" \
+  cargo test --workspace --locked --all-features \
   --test catalog -- --include-ignored --test-threads=1
 ```
 
-`METRIC_TEST_BIN` 仅用于目录测试，必须指向可信的本机程序。`METRIC_TEST_041_BIN` 可另外指定 041 二进制进行升级前后启动对照。不要在常规 CI 中设置这两个变量。归档不包含数据库、运行凭据或源码。目标平台需额外验收服务管理器、数据库权限、实际负载、备份恢复和告警。
+CLI 集成测试可指定 `METRIC_TEST_BIN` 和 `METRIC_TEST_SERVER_BIN` 验收两个程序。默认使用 Cargo 构建的客户端和独立服务端。`METRIC_TEST_041_BIN` 可另外指定 041 二进制进行升级前后启动对照。仅指向可信的本机程序，不要在常规 CI 中设置这些变量。归档不包含数据库、运行凭据或源码。目标平台需额外验收服务管理器、数据库权限、实际负载、备份恢复和告警。
 
 ## 隔离恢复演练
 

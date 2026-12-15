@@ -6,8 +6,9 @@
 
 [M6 完成后的仓库架构复盘](plans/2026-12-15-m6-architecture-review/README.md) 记录进入 M7 前的架构风险、验收缺口和建议改进顺序。
 
-M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。[M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md) 的 038—042 已实施。[043 Doris 独立服务交付验收](../specs/043-doris-service-acceptance/evidence.md) 通过本机功能验证，尚未生产放行。[运维手册](operations.md) 和[开发集成手册](integration.md) 说明受信本机的部署和接入边界。编译入口保持离线、零扫描。
+M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。[M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md) 的 038—042 已实施。[043 Doris 独立服务交付验收](../specs/043-doris-service-acceptance/evidence.md) 通过本机功能验证，尚未生产放行。[运维手册](operations.md) 和[开发集成手册](integration.md) 说明受信本机的部署和接入边界。编译器保持零扫描，CLI 编译通过 HTTP 调用服务。
 
+- [M8 容器化交付](plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](../specs/044-server-client-split/spec.md) 开始。`metric-cli` 提供 `metric`，供人和 Agent 维护、发布、发现和消费语义模型。所有业务操作在进程内调用 `metric-client` Rust SDK，经回环 HTTP 访问独立的 `metric-server`。服务端负责零扫描编译、配置、身份权限和执行。跨主机访问、容器镜像和多架构交付仍在规划中。
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
@@ -39,7 +40,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - [027 Doris 只读执行](../specs/027-doris-readonly-execution/spec.md) 已在本机独立测试库用只读身份完成整数与 Decimal 查询，覆盖参数绑定、完整结果校验、错误、超时与预算。见[执行证据](../specs/027-doris-readonly-execution/evidence.md)。生产判断仍为 `Unverified`。
 - [028 Doris 数据源绑定与执行许可](../specs/028-doris-execution-policy/spec.md) 只在 `BoundReader` 开放本机 `items` 的三个已验证计划。执行前检查部署侧保真依据、单节点构建、会话、表模型及实际列合同。通用后端评估保持 `Unverified`，详见[验证记录](../specs/028-doris-execution-policy/evidence.md)。
 - [029 Doris 查询 CLI](../specs/029-doris-query-cli/spec.md) 提供 `metric query --source local`，复用编译输入和 028 许可。返回查询标识、有序 schema、数字字符串和 JSON null。见[本机验收](../specs/029-doris-query-cli/evidence.md)。时间值只验证传输编码。
-- [030 Doris 查询 API](../specs/030-doris-query-api/spec.md) 通过 `metric serve --enable-query` 显式启用回环查询。单一 Bearer 身份可提交和取消 `local` 查询，工作并发上限为二。CLI 与 HTTP 均拒绝可能截断结果的会话。见[执行控制验证](../specs/030-doris-query-api/evidence.md)。
+- [030 Doris 查询 API](../specs/030-doris-query-api/spec.md) 通过 `metric-server --enable-query` 显式启用回环查询。单一 Bearer 身份可提交和取消 `local` 查询，工作并发上限为二。CLI 与 HTTP 均拒绝可能截断结果的会话。见[执行控制验证](../specs/030-doris-query-api/evidence.md)。
 - [031 Doris 业务验收](../specs/031-doris-business-e2e/spec.md) 通过部署配置 `model` 选择单表，默认沿用 `items`。另验证订单、广告及两张时间表的 23 个固定计划，覆盖 17 个指标、日期与 UTC 微秒参数、会话复用和故障恢复。见[双入口实测](../specs/031-doris-business-e2e/evidence.md)。
 - [032 同比与环比](../specs/032-period-comparison/spec.md) 支持单表 Decimal SUM 按日或月查询上期值、去年同期值及增长率。`period_sales` 四个固定计划通过[本机 Doris 与双入口验收](../specs/032-period-comparison/evidence.md)。
 - [033 月初至今与年初至今](../specs/033-period-to-date/spec.md) 支持单表按业务日累计 SUM 及重算派生比例，读取历史后只展示指定区间。`activity_events` 四个固定计划通过[本机 Doris 与双入口验收](../specs/033-period-to-date/evidence.md)。
@@ -49,7 +50,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - [036 固定粒度与占比](../specs/036-fixed-grain-share/spec.md) 从同一批过滤后的明细重算区域总额、加权单价和去重买家数。`store_lines` 四个固定计划通过[本机 Doris 与双入口验收](../specs/036-fixed-grain-share/evidence.md)。
 - [037 半可加指标与重聚合](../specs/037-semi-additive/spec.md) 按实体取过滤范围内的最后快照日，再汇总当天库存与余额。`inventory_snapshots` 五个固定计划通过[本机 Doris 与双入口验收](../specs/037-semi-additive/evidence.md)。
 - 037a—037f 对应 [M6 架构复盘](plans/2026-12-15-m6-architecture-review/README.md)。[分析回归](../specs/037a-analysis-regression/evidence.md) 覆盖日截断、跨区快照和固定粒度溢出。[独立模型校验](../specs/037b-model-validation/evidence.md) 可复用绑定结果。[执行许可](../specs/037c-explicit-permits/evidence.md) 保留 11 个模型、52 个计划。[规划与血缘](../specs/037d-planner-lineage/evidence.md)、[查询生命周期](../specs/037e-query-lifecycle/evidence.md) 和[编译基线](../specs/037f-compile-baseline/evidence.md) 支持后续回归验证。
-- `metric serve --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。[039 血缘与变更检查](../specs/039-lineage-check/spec.md) 支持查询直接依赖、声明固定上游合同和基于最新保存版本的只读检查。目录写入只离线编译，逻辑来源及表结构由部署侧配置。
+- `metric-server --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。[039 血缘与变更检查](../specs/039-lineage-check/spec.md) 支持查询直接依赖、声明固定上游合同和基于最新保存版本的只读检查。目录写入只离线编译，逻辑来源及表结构由部署侧配置。
 - [040 受管模式](../specs/040-managed-publications/spec.md) 另加 `--enable-managed`，在单工作区、单逻辑来源上发布、回滚并按固定发布执行已获 Doris 许可的登记查询。[041 服务治理](../specs/041-service-governance/spec.md) 提供模型授权、配额、状态、取消、撤销、脱敏审计和人工核查。[042 生命周期](../specs/042-asset-lifecycle/spec.md) 将受管库升级到格式 4，支持受限目录 DDL、依赖保护与退役留档。外部数据目录同步、其他集合操作和更多 JOIN 形式延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 当前执行引擎仅限 Doris。M5 搁置，Druid、PrestoDB、跨引擎差分与本地补偿均无排期。待实际用户提出具体需求再评估。

@@ -23,6 +23,7 @@ def main():
         ['cargo', 'clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--', '-D', 'warnings'],
         ['cargo', 'test', '--workspace', '--all-features', '--locked'],
         ['cargo', 'doc', '--workspace', '--no-deps', '--locked'],
+        [sys.executable, 'scripts/check_split.py'],
     ]
     output = ROOT / '.artifacts'
     output.mkdir(exist_ok=True)

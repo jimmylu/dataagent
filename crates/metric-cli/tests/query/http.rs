@@ -1,6 +1,5 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::net::{TcpListener, TcpStream};
-use std::process::Child;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -9,39 +8,18 @@ use super::*;
 #[path = "business.rs"]
 mod business;
 
-const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+pub(super) const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
-struct Server(Child, String);
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn serve(source: &Value, password: &str, enabled: bool) -> TestResult<Server> {
-    let mut cmd = command();
-    cmd.args(["serve", "--bind", "127.0.0.1:0"]);
+pub(super) fn serve(source: &Value, password: &str, enabled: bool) -> TestResult<Server> {
+    let mut cmd = server_command();
     if enabled {
         cmd.arg("--enable-query");
     }
-    let mut server = Server(
+    Server::start(
         cmd.env("METRIC_DORIS_CONFIG", source.to_string())
             .env("METRIC_DORIS_PASSWORD", password)
-            .env("METRIC_QUERY_TOKEN", TOKEN)
-            .stderr(Stdio::piped())
-            .spawn()?,
-        String::new(),
-    );
-    let mut line = String::new();
-    BufReader::new(server.0.stderr.take().ok_or("stderr")?).read_line(&mut line)?;
-    server.1 = line
-        .trim()
-        .strip_prefix("metric listening on ")
-        .ok_or_else(|| format!("server failed: {line}"))?
-        .to_owned();
-    Ok(server)
+            .env("METRIC_QUERY_TOKEN", TOKEN),
+    )
 }
 
 impl Server {
@@ -87,8 +65,8 @@ fn query_access() -> TestResult {
     let offline = serve(&source, "secret", false)?;
     response(offline.post(id, ITEMS)?, 404)?;
     for (bind, token) in [("0.0.0.0:0", TOKEN), ("127.0.0.1:0", "short")] {
-        let output = command()
-            .args(["serve", "--bind", bind, "--enable-query"])
+        let output = server_command()
+            .args(["--bind", bind, "--enable-query"])
             .env("METRIC_DORIS_CONFIG", source.to_string())
             .env("METRIC_DORIS_PASSWORD", "secret")
             .env("METRIC_QUERY_TOKEN", token)
@@ -309,7 +287,7 @@ fn http_queries_local_doris() -> TestResult {
     ] {
         request["query"] = json!(statement);
         let body = request.to_string();
-        let output = run(query(&source, &password).args(STDIN), &body)?;
+        let output = run(server.query().args(STDIN), &body)?;
         assert!(output.status.success());
         let mut expected: Value = serde_json::from_slice(&output.stdout)?;
         let id = Uuid::new_v4();
@@ -346,7 +324,7 @@ fn http_queries_local_doris() -> TestResult {
         assert_eq!(error["error"]["code"], "SESSION_FAILED");
         assert!(error.get("rows").is_none());
         failure(
-            run(query(&source, &password).args(STDIN), &body)?,
+            run(server.query().args(STDIN), &body)?,
             1,
             "SESSION_FAILED",
             "execute",

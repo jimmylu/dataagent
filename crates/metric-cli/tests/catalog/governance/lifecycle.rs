@@ -279,8 +279,10 @@ fn upgrade_backup() -> TestResult {
         .remove("retire");
     let legacy = std::env::var_os("METRIC_TEST_041_BIN");
     let start_legacy = |binary: &std::ffi::OsStr| {
+        let mut command = Command::new(binary);
+        command.arg("serve");
         start_with(
-            Command::new(binary),
+            command,
             Some(&fixture.config),
             Some((&fixture.managed, "temporary")),
         )

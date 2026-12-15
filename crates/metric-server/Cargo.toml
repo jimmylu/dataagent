@@ -1,0 +1,19 @@
+[package]
+name = "metric-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+clap.workspace = true
+metric-api = { path = "../metric-api" }
+metric-catalog = { path = "../metric-catalog" }
+metric-doris = { path = "../metric-doris" }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use tower::ServiceExt;
 
+mod support;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const REQUEST: &str = include_str!("fixtures/request.json");
@@ -32,7 +33,17 @@ fn run(args: &[&str], stdin: &str) -> TestResult<Output> {
 }
 
 fn run_in(directory: &Path, args: &[&str], stdin: &str) -> TestResult<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_metric"))
+    thread_local! {
+        static SERVICE: TestResult<support::Server> = support::Server::start(&mut support::server_command());
+    }
+    let address = SERVICE.with(|result| {
+        result
+            .as_ref()
+            .map(|server| server.1.clone())
+            .map_err(ToString::to_string)
+    })?;
+    let mut child = support::metric()
+        .env("METRIC_CATALOG_ADDR", address)
         .current_dir(directory)
         .arg("compile")
         .args(args)
@@ -1128,7 +1139,7 @@ async fn api_and_cli_share_compile_contract() -> TestResult {
 }
 
 #[test]
-fn compiles_offline_from_files_and_stdin() -> TestResult {
+fn compiles_over_http_from_files_and_stdin() -> TestResult {
     for (args, input) in [
         (vec!["--request", "request.json"], ""),
         (vec!["--request", "-"], REQUEST),
@@ -1224,7 +1235,8 @@ fn requires_one_complete_input_mode() -> TestResult {
         let output = run(&args, "")?;
         assert_eq!(output.status.code(), Some(2));
         assert!(output.stdout.is_empty());
-        assert!(String::from_utf8(output.stderr)?.contains("Usage: metric compile"));
+        let error: Value = serde_json::from_slice(&output.stderr)?;
+        assert_eq!(error["error"]["code"], "INVALID_ARGUMENTS");
     }
     Ok(())
 }

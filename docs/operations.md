@@ -1,15 +1,15 @@
 # Metric View 运维手册
 
-适用范围是同一可信主机上的独立 `metric` 服务。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
+适用范围是同一可信主机上的独立 `metric-server` 服务。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
 
 ## 1. 确认部署边界
 
 | 方式 | 启动参数 | 依赖与权限 |
 |---|---|---|
-| 编译 | `serve` | 仅本地编译，不需要数据库 |
-| 独立查询 | `serve --enable-query` | 一个本机 Doris 绑定，一个共享令牌，无持久任务历史 |
-| 纯目录 | `serve --enable-catalog` | 本机 PostgreSQL 格式 2，无执行权限 |
-| 受管服务 | `serve --enable-catalog --enable-managed` | 本机 PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
+| 编译 | `metric-server` | 仅本地编译，不需要数据库 |
+| 独立查询 | `metric-server --enable-query` | 一个本机 Doris 绑定，一个共享令牌，无持久任务历史 |
+| 纯目录 | `metric-server --enable-catalog` | 本机 PostgreSQL 格式 2，无执行权限 |
+| 受管服务 | `metric-server --enable-catalog --enable-managed` | 本机 PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
 
 查询和目录模式互斥，均仅允许回环。所有模式都有未鉴权的编译和探活路由。只允许受信本机客户端访问，隔离同机不可信进程。程序没有 TLS 终止、公开网络入口、跨节点仲裁或多副本故障转移。若要跨主机、连接多节点 Doris 或执行清单以外的查询，应先暂停上线并重新评估部署合同。
 
@@ -25,11 +25,13 @@ tar -xzf "$archive" -C "$release_dir" || exit 1
 cd "$release_dir" || exit 1
 sha256sum -c SHA256SUMS || exit 1
 cat BUILD.json
+bin/metric-server --version
 bin/metric --version
-bin/metric compile --request examples/request.json
 ```
 
-`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。确认 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+
+业务调用方只分发与平台匹配的 `bin/metric`。从 043 升级时，先摘流停服，再将旧 `bin/metric serve` 改为 `bin/metric-server`，保留回环启动选项并更新 systemd unit。客户端改用 `METRIC_CATALOG_ADDR` 和相应令牌，移除数据库环境变量。回退时同时恢复旧 unit 和程序。两者不能并行托管同一目录。044 没有目录迁移，仍要求数据库与服务使用同一回环网络。
 
 ## 3. 准备数据库
 
@@ -59,12 +61,18 @@ INSERT INTO readonly_lab.stock_detail VALUES
 
 ### 仅需独立查询时
 
-完成 Doris 准备后，可直接运行单身份服务。由部署环境注入 `METRIC_DORIS_PASSWORD` 与独立的 `METRIC_QUERY_TOKEN`，令牌使用 32—128 位随机 ASCII 字母数字串。下例假定已核实三行样例的明细粒度和列保真。可先用 CLI 验证账号，再启动 HTTP。
+完成 Doris 准备后，可直接运行单身份服务。由部署环境注入 `METRIC_DORIS_PASSWORD` 与独立的 `METRIC_QUERY_TOKEN`，令牌使用 32—128 位随机 ASCII 字母数字串。下例假定已核实三行样例的明细粒度和列保真。
 
 ```sh
 export METRIC_DORIS_CONFIG='{"model":"inventory_snapshots","port":9030,"table":"stock_detail","grain":true,"columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},"max_rows":20,"max_bytes":4096,"timeout_secs":15}'
-bin/metric query --source local --request examples/inventory_snapshots.json || exit 1
-bin/metric serve --enable-query --bind 127.0.0.1:8080
+bin/metric-server --enable-query --bind 127.0.0.1:8080
+```
+
+在另一个已注入 `METRIC_QUERY_TOKEN` 的客户端终端核对结果为 `[["1","12","12.60"]]`。
+
+```sh
+export METRIC_CATALOG_ADDR=127.0.0.1:8080
+bin/metric query --source local --request examples/inventory_snapshots.json
 ```
 
 按[集成手册](integration.md)验证 HTTP。此模式跳过 PostgreSQL 和受管配置，监控时使用探活、实际查询及进程指标，目录审计接口不可用。切换模式前先停止原进程。
@@ -122,7 +130,7 @@ METRIC_CATALOG_CONFIG=$(jq -ce '{
   ]}' examples/inventory_snapshots.json) || exit 1
 unset AUTHOR_TOKEN CLIENT_TOKEN OPS_TOKEN
 export METRIC_MANAGED_CONFIG='{"workspace":"shop","source":"stock","source_version":1,"quota":2,"bindings":[{"version":7,"reader":{"model":"inventory_snapshots","port":9030,"table":"stock_detail","grain":true,"columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},"max_rows":20,"max_bytes":4096,"timeout_secs":15}}]}'
-bin/metric serve --enable-catalog --enable-managed --bind 127.0.0.1:8080
+bin/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080
 ```
 
 `grain` 和 `columns` 是部署方核验后的声明。按真实环境调整端口和预算。新发布取最高绑定号，物理表、端口、保真声明和预算变更都必须新增绑定号。保留历史绑定以供回滚。逻辑表结构变更另增来源版本，切换前确认历史查询与恢复需求。上例默认禁止退役和历史执行。

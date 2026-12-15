@@ -1,0 +1,81 @@
+use clap::Parser;
+use std::net::SocketAddr;
+
+mod binding;
+
+#[derive(Parser)]
+#[command(version, about = "启动语义编译与 Doris HTTP 服务")]
+struct Options {
+    #[arg(long, default_value = "127.0.0.1:8080")]
+    bind: SocketAddr,
+    #[arg(long, help = "在回环地址启用需认证的 Doris 查询接口")]
+    enable_query: bool,
+    #[arg(
+        long,
+        conflicts_with = "enable_query",
+        help = "仅在回环地址启用模型目录"
+    )]
+    enable_catalog: bool,
+    #[arg(
+        long,
+        requires = "enable_catalog",
+        help = "启用模型发布、回滚和固定版本查询"
+    )]
+    enable_managed: bool,
+}
+
+async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::Error>> {
+    if !options.bind.ip().is_loopback() {
+        return Err("仅允许回环监听".into());
+    }
+    let app = metric_api::app()?;
+    if options.enable_catalog {
+        let config = std::env::var("METRIC_CATALOG_CONFIG").map_err(|_| "缺少目录配置")?;
+        let password = std::env::var("METRIC_CATALOG_PASSWORD").map_err(|_| "缺少目录密码")?;
+        let directory =
+            metric_catalog::Directory::new(&config, &password).map_err(|_| "目录配置无效")?;
+        let catalog = if options.enable_managed {
+            binding::managed(directory).await?
+        } else {
+            metric_api::catalog_routes(directory)
+                .await
+                .map_err(|_| "目录不可用")?
+        };
+        return Ok(app.merge(catalog));
+    }
+    if options.enable_query {
+        let token = std::env::var("METRIC_QUERY_TOKEN").map_err(|_| "缺少查询令牌")?;
+        return Ok(app.merge(metric_api::query_routes(binding::reader()?, &token)?));
+    }
+    Ok(app)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = Options::parse();
+    let app = routes(&options).await?;
+    #[cfg(unix)]
+    let shutdown = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        async move {
+            tokio::select! {
+                _ = terminate.recv() => {},
+                _ = interrupt.recv() => {},
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let shutdown = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            eprintln!("无法监听退出信号");
+        }
+    };
+    let listener = tokio::net::TcpListener::bind(options.bind).await?;
+    eprintln!("metric listening on {}", listener.local_addr()?);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await?;
+    Ok(())
+}

@@ -1,76 +1,77 @@
-use std::{net::SocketAddr, path::PathBuf, process::ExitCode, time::Duration};
+use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use metric_catalog::valid_name;
-use metric_compiler::contract::MAX_REQUEST_BYTES;
-use reqwest::{Client, redirect};
-use serde_json::Value;
+use metric_client::{CatalogRequest, Write};
+
+use crate::input::{InputError, read};
+
+#[derive(Subcommand)]
+pub enum Commands {
+    #[command(about = "维护、发布和查询语义模型", subcommand)]
+    Model(Model),
+    #[command(about = "读取有权访问的目录审计记录", subcommand)]
+    Audit(Audit),
+    #[command(about = "执行受限的模型目录 DDL")]
+    Ddl {
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long)]
+        key: Option<String>,
+    },
+}
 
 #[derive(Subcommand)]
 pub enum Audit {
+    #[command(about = "列出审计事件和可见的运行状态")]
     List,
 }
 
 #[derive(Subcommand)]
-pub enum Command {
-    #[command(skip)]
-    AuditList,
-    #[command(skip)]
-    Ddl(DdlArgs),
-    Status {
-        id: String,
-    },
-    Cancel {
-        id: String,
-    },
+pub enum Model {
+    #[command(about = "按查询 ID 查看受管任务状态")]
+    Status { id: String },
+    #[command(about = "按查询 ID 申请取消受管任务")]
+    Cancel { id: String },
+    #[command(about = "登记遗留任务的人工核查结果，需恢复权限")]
     Recover {
         id: String,
         #[arg(long)]
         request: PathBuf,
     },
+    #[command(about = "永久撤销指定发布，需撤销权限")]
     Revoke {
         name: String,
         #[arg(long)]
         request: PathBuf,
     },
+    #[command(about = "创建模型并保存首个定义版本")]
     Create(WriteArgs),
-    Save {
-        name: String,
-        #[command(flatten)]
-        input: WriteArgs,
-    },
-    Show {
-        name: String,
-        revision: i64,
-    },
-    Lineage {
-        name: String,
-        revision: i64,
-    },
+    #[command(about = "追加定义版本，保留当前发布")]
+    Save(Revision),
+    #[command(about = "查看指定定义版本的快照")]
+    Show { name: String, revision: i64 },
+    #[command(about = "查看指定版本的模型依赖")]
+    Lineage { name: String, revision: i64 },
+    #[command(about = "对照最新保存版本检查草稿，不写入目录")]
     Check {
         name: String,
         #[arg(long)]
         request: PathBuf,
     },
-    Publish {
-        name: String,
-        #[command(flatten)]
-        input: WriteArgs,
-    },
-    Rollback {
-        name: String,
-        #[command(flatten)]
-        input: WriteArgs,
-    },
-    History {
-        name: String,
-    },
+    #[command(about = "预检并发布指定定义版本，需发布权限")]
+    Publish(Revision),
+    #[command(about = "基于历史发布创建新的回滚发布")]
+    Rollback(Revision),
+    #[command(about = "列出模型的发布历史")]
+    History { name: String },
+    #[command(about = "按发布版本执行登记查询，建议预先指定 UUID v4 以便追踪")]
     Query {
         #[arg(long)]
         request: PathBuf,
         #[arg(long)]
         id: Option<String>,
     },
+    #[command(about = "列出可见模型，用 --after 继续翻页")]
     List {
         #[arg(long)]
         after: Option<String>,
@@ -78,11 +79,10 @@ pub enum Command {
 }
 
 #[derive(Args)]
-pub struct DdlArgs {
-    #[arg(long)]
-    request: PathBuf,
-    #[arg(long)]
-    key: Option<String>,
+pub struct Revision {
+    name: String,
+    #[command(flatten)]
+    input: WriteArgs,
 }
 
 #[derive(Args)]
@@ -93,155 +93,64 @@ pub struct WriteArgs {
     key: String,
 }
 
-enum Failure {
-    Input,
-    Service,
-}
-
-async fn request(command: Command) -> Result<(u16, Value), Failure> {
-    let address = std::env::var("METRIC_CATALOG_ADDR")
-        .ok()
-        .and_then(|raw| raw.parse::<SocketAddr>().ok())
-        .filter(|address| address.ip().is_loopback() && address.port() != 0)
-        .ok_or(Failure::Service)?;
-    let token = std::env::var("METRIC_CATALOG_TOKEN").map_err(|_| Failure::Service)?;
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
-        .map_err(|_| Failure::Service)?;
-    let url = format!("http://{address}/v1/assets/models");
-    let query_url = |raw: &str| {
-        if !uuid::Uuid::parse_str(raw).is_ok_and(|id| {
-            id.to_string() == raw
-                && id.get_version_num() == 4
-                && id.get_variant() == uuid::Variant::RFC4122
-        }) {
-            return Err(Failure::Input);
-        }
-        Ok(format!("http://{address}/v1/assets/queries/{raw}"))
-    };
-    let post = |url: String, request: PathBuf| {
-        let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
-        Ok(client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .body(body))
-    };
-    let write = |url: String, input: WriteArgs| {
-        let body = crate::compile::read(&input.request, true).map_err(|_| Failure::Input)?;
-        Ok(client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .header("Idempotency-Key", input.key)
-            .body(body))
-    };
-    let builder = match command {
-        Command::AuditList => client.get(format!("http://{address}/v1/assets/audit")),
-        Command::Ddl(input) => {
-            let builder = post(format!("http://{address}/v1/assets/ddl"), input.request)?;
-            match input.key {
-                Some(key) => builder.header("Idempotency-Key", key),
-                None => builder,
-            }
-        }
-        Command::Status { id } => client.get(query_url(&id)?),
-        Command::Cancel { id } => client.delete(query_url(&id)?),
-        Command::Recover { id, request } => post(format!("{}/recover", query_url(&id)?), request)?,
-        Command::Revoke { name, request } if valid_name(&name) => {
-            post(format!("{url}/{name}/revoke"), request)?
-        }
-        Command::Create(input) => write(url, input)?,
-        Command::Save { name, input } if valid_name(&name) => {
-            write(format!("{url}/{name}/revisions"), input)?
-        }
-        Command::Publish { name, input } if valid_name(&name) => {
-            write(format!("{url}/{name}/publications"), input)?
-        }
-        Command::Rollback { name, input } if valid_name(&name) => {
-            write(format!("{url}/{name}/rollback"), input)?
-        }
-        Command::History { name } if valid_name(&name) => {
-            client.get(format!("{url}/{name}/publications"))
-        }
-        Command::Query { request, id } => {
-            let raw = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            post(query_url(&raw)?, request)?
-        }
-        Command::Show { name, revision } if valid_name(&name) && revision > 0 => {
-            client.get(format!("{url}/{name}/revisions/{revision}"))
-        }
-        Command::Lineage { name, revision } if valid_name(&name) && revision > 0 => {
-            client.get(format!("{url}/{name}/revisions/{revision}/lineage"))
-        }
-        Command::Check { name, request } if valid_name(&name) => {
-            let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
-            client
-                .post(format!("{url}/{name}/check"))
-                .header("Content-Type", "application/json")
-                .body(body)
-        }
-        Command::List { after: Some(after) } if valid_name(&after) => {
-            client.get(format!("{url}?after={after}"))
-        }
-        Command::List { after: None } => client.get(url),
-        _ => return Err(Failure::Input),
-    };
-    let mut response = builder
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|_| Failure::Service)?;
-    let status = response.status().as_u16();
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Service)? {
-        if chunk.len() > MAX_REQUEST_BYTES + 1024 - bytes.len() {
-            return Err(Failure::Service);
-        }
-        bytes.extend_from_slice(&chunk);
+impl WriteArgs {
+    fn load(self) -> Result<Write, InputError> {
+        Ok(Write {
+            request: read(&self.request)?,
+            key: self.key,
+        })
     }
-    let value = serde_json::from_slice(&bytes).map_err(|_| Failure::Service)?;
-    Ok((status, value))
 }
 
-pub fn invalid_arguments() -> ExitCode {
-    eprintln!(r#"{{"error":{{"code":"INVALID_REQUEST"}}}}"#);
-    ExitCode::from(2)
-}
-
-pub async fn run(command: Command) -> ExitCode {
-    match request(command).await {
-        Ok((200..=202, body)) => {
-            println!("{body}");
-            ExitCode::SUCCESS
-        }
-        Ok((status, body)) if (400..600).contains(&status) && body["error"]["code"].is_string() => {
-            let error = &body["error"];
-            let mut detail = serde_json::json!({"code":error["code"]});
-            if error["code"] == "INVALID_DDL" && error["offset"].is_u64() {
-                detail["offset"] = error["offset"].clone();
+impl Commands {
+    pub fn load(self) -> Result<CatalogRequest, InputError> {
+        use CatalogRequest as Request;
+        let model = match self {
+            Self::Audit(Audit::List) => return Ok(Request::AuditList),
+            Self::Ddl { request, key } => {
+                return Ok(Request::Ddl {
+                    request: read(&request)?,
+                    key,
+                });
             }
-            if error["code"] == "RETIREMENT_BLOCKED"
-                && let Some(labels) = error["blockers"].as_array()
-            {
-                detail["blockers"] = Value::Array(
-                    labels
-                        .iter()
-                        .filter(|label| {
-                            matches!(label.as_str(), Some("publication" | "dependency" | "query"))
-                        })
-                        .cloned()
-                        .collect(),
-                );
-            }
-            eprintln!("{}", serde_json::json!({"error":detail}));
-            ExitCode::from(if status < 500 { 2 } else { 1 })
-        }
-        Err(Failure::Input) => invalid_arguments(),
-        _ => {
-            eprintln!(r#"{{"error":{{"code":"CATALOG_UNAVAILABLE"}}}}"#);
-            ExitCode::FAILURE
-        }
+            Self::Model(model) => model,
+        };
+        Ok(match model {
+            Model::Status { id } => Request::Status { id },
+            Model::Cancel { id } => Request::Cancel { id },
+            Model::Recover { id, request } => Request::Recover {
+                id,
+                request: read(&request)?,
+            },
+            Model::Revoke { name, request } => Request::Revoke {
+                name,
+                request: read(&request)?,
+            },
+            Model::Create(input) => Request::Create(input.load()?),
+            Model::Save(Revision { name, input }) => Request::Save {
+                name,
+                input: input.load()?,
+            },
+            Model::Show { name, revision } => Request::Show { name, revision },
+            Model::Lineage { name, revision } => Request::Lineage { name, revision },
+            Model::Check { name, request } => Request::Check {
+                name,
+                request: read(&request)?,
+            },
+            Model::Publish(Revision { name, input }) => Request::Publish {
+                name,
+                input: input.load()?,
+            },
+            Model::Rollback(Revision { name, input }) => Request::Rollback {
+                name,
+                input: input.load()?,
+            },
+            Model::History { name } => Request::History { name },
+            Model::Query { request, id } => Request::Query {
+                request: read(&request)?,
+                id,
+            },
+            Model::List { after } => Request::List { after },
+        })
     }
 }

@@ -8,10 +8,19 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 |---|---|
 | 部署、配置、备份、升级与故障恢复 | [运维手册](docs/operations.md) · [systemd 模板](deploy/metric.service) |
 | 接入 HTTP、登记查询、按版本执行与回滚 | [开发集成手册](docs/integration.md) |
-| 理解五个 crate 和变更边界 | [Rust 代码阅读指引](docs/blog/rust-code-reading-guide.md) · [贡献指南](CONTRIBUTING.md) |
+| 理解模块和变更边界 | [Rust 代码阅读指引](docs/blog/rust-code-reading-guide.md) · [贡献指南](CONTRIBUTING.md) |
 | 核对验收范围 | [产品边界](docs/PROJECT.md) · [验收合同](specs/043-doris-service-acceptance/spec.md) |
 
 ## 独立服务交付
+
+[M8 交付路线图](docs/plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](specs/044-server-client-split/spec.md) 开始。服务端和客户端可分别构建，当前只在同一可信主机上通过回环 HTTP 通信。
+
+| 程序 | 构建 | 使用位置 |
+|---|---|---|
+| `metric-server` | `cargo build --release --locked -p metric-server` | 服务端持有目录和 Doris 配置，直接启动 HTTP |
+| `metric` | `cargo build --release --locked -p metric-cli` | 语义开发人员、分析人员和 Agent 用于定义、维护、发布、发现与消费模型 |
+
+`metric-cli` 在进程内调用 Rust SDK `metric-client`，SDK 经 HTTP 访问 `metric-server`。只分发上述两个程序。由 043 升级时，将启动命令 `metric serve` 换成 `metric-server`。`metric compile` 和 `metric query` 需要服务地址，客户端不再离线编译或直连数据库。
 
 **生产验收仍有阻塞。** Linux 容器内已验证 systemd 托管、异常重启、样例备份恢复和百万行查询。严格依赖审查仍有 3 项停维。目标主机、业务峰值、跨日长稳及生产规模恢复尚待验证。复验步骤见[隔离恢复演练](CONTRIBUTING.md#隔离恢复演练)与[运维手册](docs/operations.md)。
 
@@ -23,8 +32,15 @@ release_dir=$(mktemp -d) || exit 1
 tar -xzf "$archive" -C "$release_dir" || exit 1
 cd "$release_dir" || exit 1
 shasum -a 256 -c SHA256SUMS || exit 1
-bin/metric --version
-bin/metric serve --bind 127.0.0.1:8080
+bin/metric-server --version
+bin/metric-server --bind 127.0.0.1:8080
+```
+
+在同一主机的另一终端进入解包目录，验证客户端编译。
+
+```sh
+export METRIC_CATALOG_ADDR=127.0.0.1:8080
+bin/metric compile --request examples/request.json
 ```
 
 默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需本机 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
@@ -35,6 +51,13 @@ bin/metric serve --bind 127.0.0.1:8080
 
 ```bash
 python3 scripts/check.py
+cargo run --locked -p metric-server
+```
+
+另开终端执行客户端命令。后续 `metric` 示例均沿用此地址，切换服务模式前先停止旧进程。
+
+```bash
+export METRIC_CATALOG_ADDR=127.0.0.1:8080
 cargo run --locked -p metric-cli -- --help
 fixtures=crates/metric-cli/tests/fixtures
 cargo run --locked -p metric-cli -- compile --request "$fixtures/request.json"
@@ -44,7 +67,6 @@ cargo run --locked -p metric-cli -- compile --request "$fixtures/scalar_dimensio
 cargo run --locked -p metric-cli -- compile --name sales_metrics \
   --metric-view "$fixtures/metrics.yaml" --catalog "$fixtures/catalog.json" \
   --query - < "$fixtures/query.sql"
-cargo run --locked -p metric-cli -- serve --bind 127.0.0.1:8080
 ```
 
 `--request -` 和 `--query -` 从 stdin 读取。启动服务后，可在仓库根目录的另一个终端提交同一份双表请求。
@@ -67,7 +89,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA metric TO metric_service;
 GRANT INSERT ON metric.revisions, metric.source_versions TO metric_service;
 ```
 
-用 `cargo build --locked -p metric-cli` 构建。服务端从环境读取 `METRIC_CATALOG_PASSWORD` 与 `METRIC_CATALOG_CONFIG`。下例为配置结构，部署时将 `token` 替换成随机生成的 32—128 位 ASCII 字母数字串。保护配置文件与环境，不将真实凭据写入仓库。
+用 `cargo build --locked --workspace --bins` 构建。服务端从环境读取 `METRIC_CATALOG_PASSWORD` 与 `METRIC_CATALOG_CONFIG`。下例为配置结构，部署时将 `token` 替换成随机生成的 32—128 位 ASCII 字母数字串。保护配置文件与环境，不将真实凭据写入仓库。
 
 ```json
 {
@@ -82,7 +104,7 @@ GRANT INSERT ON metric.revisions, metric.source_versions TO metric_service;
 }
 ```
 
-启动 `target/debug/metric serve --enable-catalog --bind 127.0.0.1:8080`。客户端只需设置 `METRIC_CATALOG_ADDR=127.0.0.1:8080` 和对应的 `METRIC_CATALOG_TOKEN`。把规格中的写请求保存为 `sales.json`，在客户端运行以下命令。
+启动 `target/debug/metric-server --enable-catalog --bind 127.0.0.1:8080`。客户端只需设置 `METRIC_CATALOG_ADDR=127.0.0.1:8080` 和对应的 `METRIC_CATALOG_TOKEN`。把规格中的写请求保存为 `sales.json`，在客户端运行以下命令。
 
 ```sh
 target/debug/metric model create --request sales.json --key sales-first
@@ -141,7 +163,7 @@ GRANT SELECT, INSERT ON metric.retirements TO metric_service;
 }
 ```
 
-运行 `target/debug/metric serve --enable-catalog --enable-managed --bind 127.0.0.1:8080`。客户端配置沿用目录模式。以下命令假定空目录、具备相应权限并已安装 `jq`。
+运行 `target/debug/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080`。客户端配置沿用目录模式。以下命令假定空目录、具备相应权限并已安装 `jq`。
 
 ```sh
 jq '{name:.metric_view.name,expected_head:0,definition:.metric_view.definition,sources:[{id:"stock",version:1}],queries:[{name:"regional",sql:.query}]}' crates/metric-doris/src/models/inventory_snapshots.json |
@@ -585,7 +607,7 @@ cargo test --locked -p metric-doris --lib -- --include-ignored --nocapture
 
 [示例请求](crates/metric-doris/src/items.json) 经编译、参数绑定和只读执行，返回加权单价 `8.5000`、金额合计 `2.006` 和去重人数 `2`。测试还检查分组、空集、写入拒绝、超时、结果预算及错误后的重新查询。见[验收记录](specs/027-doris-readonly-execution/evidence.md)。
 
-027 验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 和 `POST /v1/compile` 保持离线。
+027 验证整数与 Decimal 参数及结果，限定回环地址、专用测试库和账号。`metric compile` 经 `POST /v1/compile` 只生成计划，服务端无需连接数据库。
 
 ### 独立校验模型
 
@@ -621,6 +643,13 @@ cargo test --workspace --all-features --locked --lib -- executes_bound_queries -
 
 ```sh
 export METRIC_DORIS_CONFIG='{"port":9030,"table":"sales_detail","grain":true,"columns":{"bucket":true,"price":true,"quantity":true,"cost":true,"buyer":true,"amount":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric-server --enable-query
+```
+
+服务端还需注入 `METRIC_DORIS_PASSWORD` 和 `METRIC_QUERY_TOKEN`。在另一终端仅注入同一查询令牌和服务地址。
+
+```sh
+export METRIC_CATALOG_ADDR=127.0.0.1:8080
 target/debug/metric query --source local --request crates/metric-doris/src/items.json
 ```
 
@@ -634,10 +663,10 @@ cargo test --workspace --all-features --locked --test query -- --include-ignored
 
 ### Doris 查询 HTTP API
 
-默认 `metric serve` 只提供编译和探活。使用与 CLI 相同的只读部署配置，另行注入 `METRIC_QUERY_TOKEN`，推荐用 `openssl rand -hex 32` 生成，避免记录到日志。仅限可信回环环境。一个令牌代表一个身份，持有者可以查询 `local` 并取消该身份的活动请求。`/readyz` 只检查离线编译。
+默认 `metric-server` 只提供编译和探活。独立查询模式需配置服务端只读绑定，另行注入 `METRIC_QUERY_TOKEN`，推荐用 `openssl rand -hex 32` 生成，避免记录到日志。仅限可信回环环境。一个令牌代表一个身份，持有者可以查询 `local` 并取消该身份的活动请求。`/readyz` 只检查离线编译。
 
 ```sh
-target/debug/metric serve --enable-query --bind 127.0.0.1:8080
+target/debug/metric-server --enable-query --bind 127.0.0.1:8080
 ```
 
 客户端每次生成新的 UUID v4。以下示例要求客户端环境已注入同一令牌。使用标准输入传递认证头，避免将令牌写入 curl 参数。
@@ -670,7 +699,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 | `store_lines` | [门店占区域销售额比重](crates/metric-doris/src/models/store_lines.json)、单店过滤、全局截断和空集，共四个计划 |
 | `inventory_snapshots` | [分区域期末库存与余额](crates/metric-doris/src/models/inventory_snapshots.json)、全局汇总、闰日截止和两种空集，共五个计划 |
 
-以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
+以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。下列各模型的 `export METRIC_DORIS_CONFIG` 仅在服务端终端执行，随后重启 `target/debug/metric-server --enable-query`。所有 `metric` 命令在客户端终端执行。
 
 ```sh
 export METRIC_DORIS_CONFIG='{"model":"order_lines","port":9030,"table":"detail_order_lines","grain":true,"columns":{"region":true,"channel":true,"order_id":true,"user_id":true,"paid":true,"unit_price":true,"quantity":true,"discount":true,"refund":true,"line_cost":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
@@ -698,7 +727,7 @@ GROUP BY business_day ORDER BY business_day
 
 [合成明细](crates/test-support/oracle/period.rs) 的本期、前日和去年同期 GMV 分别为 `20.00`、`15.00` 和 `25.00`。增长率 `0.333333`、`-0.200000` 为小数，基数缺失或为零时返回 NULL。缺日不向前补值，闰日同比取上一年 2 月 28 日。区间使用 `>=` 与 `<`，月粒度端点取月初。
 
-以下完整请求按日展示 2 月 28 日至 3 月 4 日。首条命令可离线运行。查询要求已配置本机凭据，`detail_period_sales` 已装载并核实 `ordered_at DATETIME(6)` 存储 UTC 微秒、`paid BIGINT NOT NULL`、`amount DECIMAL(12,2)`。CLI 和 HTTP 仅放行四个固定计划，含日期常量。
+以下完整请求按日展示 2 月 28 日至 3 月 4 日。首条命令仅编译。查询要求服务端已配置凭据，`detail_period_sales` 已装载并核实 `ordered_at DATETIME(6)` 存储 UTC 微秒、`paid BIGINT NOT NULL`、`amount DECIMAL(12,2)`。CLI 和 HTTP 仅放行四个固定计划，含日期常量。
 
 ```sh
 target/debug/metric compile --request crates/metric-doris/src/models/period_sales.json
@@ -744,7 +773,7 @@ GROUP BY business_day ORDER BY business_day
 
 [纽约样本](crates/test-support/oracle/rolling.rs) 中，3 月 10 日的近 7 日销售额为 `15.00`。用户 1 在 3 月 4 日和 10 日都有交易，窗口内只计一次，活跃用户共 2 人。近 30 日销售额为 `28.00`，活跃用户共 4 人。
 
-第一条命令可离线编译。执行前需配置本机凭据并核实表中 `occurred_at` 为 UTC 微秒 DATETIME(6)，`approved` 为非空 BIGINT，`amount` 和 `user_id` 分别为可空 DECIMAL(12,2) 和 BIGINT。
+第一条命令仅编译。执行前需配置服务端凭据并核实表中 `occurred_at` 为 UTC 微秒 DATETIME(6)，`approved` 为非空 BIGINT，`amount` 和 `user_id` 分别为可空 DECIMAL(12,2) 和 BIGINT。
 
 ```sh
 target/debug/metric compile --request crates/metric-doris/src/models/rolling_events.json
@@ -790,7 +819,7 @@ GROUP BY region, store_id ORDER BY region, store_id
 
 模型过滤和 WHERE 同时约束门店与区域。在[样例明细](crates/test-support/oracle/fixed.rs)中，区域 1 的两家门店销售额为 30 和 60，销量为 2 和 6。区域加权单价为 `90 / 8 = 11.25`，跨店去重后有 3 名买家。追加 `LIMIT 1` 后首店占比仍为 `0.333333`。改用 `WHERE store_id = 11` 后，分母变为 30，占比为 `1.000000`。
 
-第一条命令可离线编译。执行查询前需配置本机凭据并核实明细表。`region` 和 `buyer_id` 为可空 BIGINT，`amount` 为可空 DECIMAL(12,2)，其余列为非空 BIGINT。
+第一条命令仅编译。执行查询前需配置服务端凭据并核实明细表。`region` 和 `buyer_id` 为可空 BIGINT，`amount` 为可空 DECIMAL(12,2)，其余列为非空 BIGINT。
 
 ```sh
 target/debug/metric compile --request crates/metric-doris/src/models/store_lines.json
@@ -810,7 +839,7 @@ WHERE snapshot_day >= DATE '2024-02-28' AND snapshot_day < DATE '2024-03-03'
 GROUP BY region ORDER BY region
 ```
 
-在[库存样例](crates/test-support/oracle/closing.rs)中，区域 1 的仓库 11 在闰日有两条明细，合计 7 件。仓库 12 在 3 月 1 日有 5 件。区域 1 合计 12 件，余额 `12.60`。第一条命令可离线运行。查询前需配置本机凭据，核实明细表与[模型列定义](crates/metric-doris/src/models/inventory_snapshots.json)一致。
+在[库存样例](crates/test-support/oracle/closing.rs)中，区域 1 的仓库 11 在闰日有两条明细，合计 7 件。仓库 12 在 3 月 1 日有 5 件。区域 1 合计 12 件，余额 `12.60`。第一条命令仅编译。查询前需配置服务端凭据，核实明细表与[模型列定义](crates/metric-doris/src/models/inventory_snapshots.json)一致。
 
 ```sh
 target/debug/metric compile --request crates/metric-doris/src/models/inventory_snapshots.json
@@ -832,7 +861,7 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 
 ## 验证
 
-`cargo build --release --locked -p metric-cli` 后运行 `python3.14 scripts/benchmark_compile.py --samples 30` 可测本机 CLI 和回环 HTTP 的编译延迟。`--reference` 可指定对照版本的可执行文件。见[编译基线与测量限制](specs/037f-compile-baseline/evidence.md)。
+`cargo build --release --locked --workspace --bins` 后运行 `python3.14 scripts/benchmark_compile.py --samples 30` 可测 CLI 调用服务和直接 HTTP 编译的延迟。`--server` 可指定服务端，`--reference` 可指定对照客户端。`cli_http` 包含启动和 HTTP 耗时，与[历史离线编译基线](specs/037f-compile-baseline/evidence.md)分开记录。
 
 [001 语义编译](specs/001-semantic-compile/evidence.md)、[002 SQL 来源](specs/002-sql-source/evidence.md)、[003 计算维度](specs/003-computed-dimensions/evidence.md)、[004 标量函数维度](specs/004-scalar-dimensions/evidence.md)、[005 整数算术维度](specs/005-arithmetic-dimensions/evidence.md)、[006 聚合参数表达式](specs/006-measure-input-expressions/evidence.md)、[007 类型化聚合](specs/007-typed-aggregates/evidence.md)、[008 纯维度查询](specs/008-dimension-only-query/evidence.md)、[009 固定精度 Decimal](specs/009-decimal-semantics/evidence.md)、[010 AVG 平均值](specs/010-average-measures/evidence.md) 和 [011 多聚合组合度量](specs/011-composite-measures/evidence.md) 已通过本地验收。依赖选择、语义差异与 3 项传递依赖停维风险见[计算基座记录](specs/001-semantic-compile/dependencies.md)。
 

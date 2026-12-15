@@ -2212,15 +2212,22 @@ dependencies = [
  "clap",
  "datafusion",
  "metric-api",
- "metric-catalog",
+ "metric-client",
  "metric-compiler",
- "metric-doris",
  "mysql",
- "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tower",
+ "uuid",
+]
+
+[[package]]
+name = "metric-client"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde_json",
  "uuid",
 ]
 
@@ -2245,6 +2252,20 @@ dependencies = [
  "metric-compiler",
  "mysql",
  "serde",
+]
+
+[[package]]
+name = "metric-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "metric-api",
+ "metric-catalog",
+ "metric-doris",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
