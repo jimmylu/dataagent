@@ -16,11 +16,11 @@ const COMPILER: &str = concat!("metric-compiler/", env!("CARGO_PKG_VERSION"), "/
 pub(super) struct Draft {
     pub name: String,
     pub expected_head: i64,
-    definition: String,
+    pub definition: String,
     #[serde(deserialize_with = "objects")]
-    sources: Vec<Reference>,
+    pub sources: Vec<Reference>,
     #[serde(deserialize_with = "objects")]
-    queries: Vec<Query>,
+    pub queries: Vec<Query>,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -52,7 +52,7 @@ pub(super) struct Upstream {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Query {
+pub(super) struct Query {
     name: String,
     sql: String,
 }
@@ -82,17 +82,15 @@ pub(super) struct Snapshot {
 
 impl Draft {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_REQUEST_BYTES {
-            return Err(Error::TooLarge);
-        }
-        let mut parser = serde_json::Deserializer::from_slice(bytes);
-        let draft: Self = object(&mut parser).map_err(|_| Error::Invalid)?;
-        parser.end().map_err(|_| Error::Invalid)?;
-        if !valid_name(&draft.name)
-            || !(0..i64::MAX).contains(&draft.expected_head)
-            || !(1..=16).contains(&draft.sources.len())
-            || draft.queries.len() > 16
-            || draft.sources.iter().any(|source| {
+        super::parse_request::<Self>(bytes)?.validate()
+    }
+
+    pub fn validate(self) -> Result<Self, Error> {
+        if !valid_name(&self.name)
+            || !(0..i64::MAX).contains(&self.expected_head)
+            || !(1..=16).contains(&self.sources.len())
+            || self.queries.len() > 16
+            || self.sources.iter().any(|source| {
                 !valid_name(&source.id)
                     || source.version < 1
                     || source.upstream.as_ref().is_some_and(|target| {
@@ -104,7 +102,7 @@ impl Draft {
         {
             return Err(Error::Invalid);
         }
-        Ok(draft)
+        Ok(self)
     }
 }
 

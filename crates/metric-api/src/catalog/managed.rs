@@ -33,7 +33,7 @@ pub(super) struct Managed {
 }
 
 pub async fn managed_routes(
-    directory: Directory,
+    mut directory: Directory,
     workspace: String,
     source: String,
     source_version: i64,

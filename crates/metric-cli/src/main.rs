@@ -27,6 +27,8 @@ enum Commands {
     Model(model::Command),
     #[command(subcommand)]
     Audit(model::Audit),
+    #[command(about = "执行受限的模型目录 DDL")]
+    Ddl(model::DdlArgs),
     /// 启动HTTP接口，默认仅监听本机。
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
@@ -56,7 +58,7 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             if error.use_stderr()
                 && std::env::args_os()
                     .nth(1)
-                    .is_some_and(|arg| arg == "model" || arg == "audit") =>
+                    .is_some_and(|arg| arg == "model" || arg == "audit" || arg == "ddl") =>
         {
             return Ok(model::invalid_arguments());
         }
@@ -72,6 +74,7 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
         Commands::Compile(inputs) => return Ok(compile::run(inputs)?),
         Commands::Query(inputs) => return Ok(query::run(inputs)?),
         Commands::Model(command) => return Ok(model::run(command).await),
+        Commands::Ddl(input) => return Ok(model::run(model::Command::Ddl(input)).await),
         Commands::Audit(model::Audit::List) => {
             return Ok(model::run(model::Command::AuditList).await);
         }

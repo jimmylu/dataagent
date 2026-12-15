@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 
 mod graph;
+mod lifecycle;
 pub(crate) mod managed;
 pub use graph::VersionLineage;
 
@@ -113,11 +114,14 @@ impl Session {
             return Err(Error::Invalid);
         }
         let client = self.directory.connect().await?;
+        let visible = self.active_filter();
         let rows = client
             .query(
-                "SELECT name, max(revision) FROM metric.revisions
+                &format!(
+                    "SELECT name, max(revision) FROM metric.revisions r
              WHERE workspace=$1 AND name>$2 AND ($3::text[] IS NULL OR name=ANY($3))
-             GROUP BY name ORDER BY name LIMIT 100",
+             {visible} GROUP BY name ORDER BY name LIMIT 100"
+                ),
                 &[&self.principal.workspace, &after.unwrap_or(""), &models],
             )
             .await?;
@@ -223,13 +227,22 @@ impl Session {
         key: &str,
         bytes: &[u8],
     ) -> Result<Revision, Error> {
+        self.write_with(target, key, || Draft::parse(bytes)).await
+    }
+
+    pub(crate) async fn write_with(
+        &self,
+        target: Option<&str>,
+        key: &str,
+        build: impl FnOnce() -> Result<Draft, Error>,
+    ) -> Result<Revision, Error> {
         if !self.principal.write {
             return Err(Error::Forbidden);
         }
         if !valid_key(key) {
             return Err(Error::Invalid);
         }
-        let draft = Draft::parse(bytes)?;
+        let draft = build()?;
         self.principal.definition(&draft.name)?;
         let name = draft.name.clone();
         let head = draft.expected_head;
@@ -276,6 +289,7 @@ impl Session {
                 &[&self.principal.workspace],
             )
             .await?;
+        self.ensure_active(&transaction, &snapshot).await?;
         let row = transaction.query_opt(
             "INSERT INTO metric.revisions (workspace,name,revision,actor,is_create,request_key,request_hash,snapshot,checksum)
              SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9

@@ -35,7 +35,14 @@ fn serve(config: Option<&Value>) -> TestResult<Server> {
 }
 
 fn start(config: Option<&Value>, managed: Option<(&Value, &str)>) -> TestResult<Server> {
-    let mut command = metric();
+    start_with(metric(), config, managed)
+}
+
+fn start_with(
+    mut command: Command,
+    config: Option<&Value>,
+    managed: Option<(&Value, &str)>,
+) -> TestResult<Server> {
     command.args(["serve", "--bind", "127.0.0.1:0"]);
     if let Some((config, password)) = managed {
         command
@@ -106,6 +113,18 @@ fn catalog_mode() -> TestResult {
 }
 
 #[test]
+fn ddl_command() -> TestResult {
+    let help = metric().args(["ddl", "--help"]).output()?;
+    assert!(help.status.success());
+    assert!(String::from_utf8(help.stdout)?.contains("--request"));
+    rejected(
+        metric().args(["ddl", "--raw", "secret"]).output()?,
+        2,
+        "INVALID_REQUEST",
+    )
+}
+
+#[test]
 fn governance_commands() -> TestResult {
     for action in ["status", "cancel", "recover", "revoke"] {
         assert!(
@@ -170,8 +189,18 @@ fn lineage_commands() -> TestResult {
 }
 
 fn call(address: &str, token: &str, args: &[&str], body: &Value) -> TestResult<Output> {
+    invoke(address, token, "model", args, body)
+}
+
+fn invoke(
+    address: &str,
+    token: &str,
+    command: &str,
+    args: &[&str],
+    body: &Value,
+) -> TestResult<Output> {
     let mut child = metric()
-        .arg("model")
+        .arg(command)
         .args(args)
         .env("METRIC_CATALOG_ADDR", address)
         .env("METRIC_CATALOG_TOKEN", token)
@@ -217,6 +246,10 @@ impl Drop for Cluster {
 }
 
 fn sql(root: &Cluster, port: &str, script: &str) -> TestResult {
+    sql_in(root, port, "postgres", script)
+}
+
+fn sql_in(root: &Cluster, port: &str, dbname: &str, script: &str) -> TestResult {
     let result = Command::new("psql")
         .args([
             "-X",
@@ -227,7 +260,7 @@ fn sql(root: &Cluster, port: &str, script: &str) -> TestResult {
             "-U",
             "postgres",
             "-d",
-            "postgres",
+            dbname,
             "-v",
             "ON_ERROR_STOP=1",
             "-c",
@@ -239,8 +272,6 @@ fn sql(root: &Cluster, port: &str, script: &str) -> TestResult {
 }
 
 fn database() -> TestResult<(Cluster, u16)> {
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    let port_text = port.to_string();
     let directory = format!("/tmp/metric-{}", uuid::Uuid::new_v4());
     std::fs::create_dir(&directory)?;
     let cluster = Cluster(directory);
@@ -258,6 +289,8 @@ fn database() -> TestResult<(Cluster, u16)> {
         ])
         .output()?;
     assert!(init.status.success(), "{init:?}");
+    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
+    let port_text = port.to_string();
     let start = Command::new("pg_ctl")
         .args([
             "-D",
@@ -270,7 +303,11 @@ fn database() -> TestResult<(Cluster, u16)> {
             "start",
         ])
         .output()?;
-    assert!(start.status.success(), "{start:?}");
+    assert!(
+        start.status.success(),
+        "{start:?}\n{}",
+        std::fs::read_to_string(format!("{}/log", cluster.0))?
+    );
     let run = |script: &str| sql(&cluster, &port_text, script);
     run(&std::fs::read_to_string("../metric-catalog/schema.sql")?)?;
     run(

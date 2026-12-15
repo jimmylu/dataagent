@@ -201,6 +201,9 @@ impl Session {
         if let Some(prior) = self.prior(&client, &action).await? {
             return Ok(prior);
         }
+        if self.retired(&client, &[name]).await? {
+            return Err(Error::Conflict);
+        }
         let current = self.publication(&client, name, None).await?;
         if current.as_ref().map_or(0, |item| item.publication) != action.expected {
             return self.prior(&client, &action).await?.ok_or(Error::Conflict);
@@ -322,7 +325,8 @@ impl Session {
                 &[workspace],
             )
             .await?;
-        if generation(&transaction, workspace).await? != epoch
+        if self.retired(&transaction, &[name]).await?
+            || generation(&transaction, workspace).await? != epoch
             || self
                 .publication(&transaction, name, None)
                 .await?

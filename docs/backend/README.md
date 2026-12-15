@@ -82,11 +82,14 @@ target/debug/metric model check sales_metrics --request sales.json
 
 ### 发布与固定版本查询
 
-[040 受管模式](specs/040-managed-publications/spec.md) 配合 [041 服务治理](specs/041-service-governance/spec.md) 使用格式 3。纯目录保留格式 2。先停服备份，在副本演练后由管理员升级。已初始化 040 的库跳过第一条命令。脚本保留旧版本、发布和任务，审计事件从升级时开始记录。格式 3 需要 `--enable-managed`，旧程序将拒绝启动。
+[040 受管模式](specs/040-managed-publications/spec.md)、[041 服务治理](specs/041-service-governance/spec.md) 和 [042 资产生命周期](specs/042-asset-lifecycle/spec.md) 现在使用格式 4。纯目录保留格式 2。升级前停服，用 `pg_dump -h 127.0.0.1 -Fc -f metric-before.dump metric_meta` 备份并妥善保管。先用 `pg_restore -h 127.0.0.1 --exit-on-error -d metric_copy metric-before.dump` 恢复到已建好的空库，在副本演练升级并核对历史版本及审计。
+
+由管理员按顺序执行尚未完成的步骤。新建格式 2 目录执行全部三条，已初始化 040 的库跳过第一条，041 格式 3 库只执行最后一条。脚本保留原版本、发布、任务和审计。格式 4 要求 `--enable-managed`，旧程序拒绝启动。最后一步若中断，先检查 `SELECT version FROM metric.format`，仍为 3 时可重试。回退时停服，将升级前备份恢复到空库并使用配套旧程序。恢复前另存升级后的数据，旧备份不含升级后的写入。
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/managed.sql
 psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/governance.sql
+psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/upgrade-042.sql
 ```
 
 在原目录角色上追加以下授权。
@@ -95,6 +98,7 @@ psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/
 GRANT SELECT, INSERT ON metric.bindings, metric.publications, metric.admissions, metric.completions TO metric_service;
 GRANT SELECT, INSERT ON metric.events TO metric_service;
 GRANT SELECT ON metric.query_state TO metric_service;
+GRANT SELECT, INSERT ON metric.retirements TO metric_service;
 ```
 
 示例使用[库存模型](crates/metric-doris/src/models/inventory_snapshots.json)。目录 `sources` 中配置 `workspace=shop`、`id=stock`、`version=1`，`table` 取样例 `catalog.tables[0]`。每个身份都要配置 `access`。示例作者具有 `stock` 来源和 `write` 权限，另设 `"access":{"models":["inventory_metrics"],"discover":true,"read":true}` 和 `"managed":{"publish":true,"rollback":true,"execute":true,"historical":true}`。各项默认关闭。仅执行的身份可只设模型清单、`execute` 和来源权限。先准备 028 要求的本机 Doris 明细表、只读账号及 `METRIC_DORIS_PASSWORD`。以下 `METRIC_MANAGED_CONFIG` 示例假定回环端口 9030，保真声明须与实际装载一致。
@@ -131,6 +135,30 @@ echo '{"model":"inventory_metrics","query_name":"regional"}' |
 发生安全事件时，具有 `managed.revoke` 权限的操作员可执行 `echo '{"publication":1,"reason":"incident"}' | metric model revoke inventory_metrics --request -`。撤销永久停用该发布并通知在途任务取消。按当前发布执行不会自动退回旧版。身份配置变更需重启。
 
 具有 `managed.audit` 权限的身份用 `metric audit list` 查看本工作区最近 100 个脱敏事件。受管工作区另返回活动数、配额、阻断、审计故障计数和启动时发现的待核查 ID。终态记录失败或取消未确认会阻断新执行。停服核查后，确保每项未决任务都有具备相应模型、来源和 `managed.recover` 权限的身份，再重启服务。核对后端已停止该任务后，逐项执行 `echo '{"reason":"verified_stopped"}' | metric model recover "$id" --request -` 并复查 `runtime.blocked`。禁止重放业务 SQL 或使用上次进程的会话号取消。
+
+### 目录 DDL 与退役
+
+受管模式下，`metric ddl` 调用 `POST /v1/assets/ddl`。每次提交一条目录语句，写入须提供幂等键。创建与替换共用 `model create` 和 `model save` 的权限、版本检查与幂等记录，发布仍需单独操作。以下示例从独立的空测试目录开始，使用前述库存配置。`$yaml$` 标签须避开正文中出现的相同分隔符。
+
+```sh
+jq '{statement:("CREATE VIEW inventory_metrics WITH METRICS LANGUAGE YAML AS $yaml$"+.metric_view.definition+"$yaml$"),expected_head:0,sources:[{id:"stock",version:1}],queries:[{name:"regional",sql:.query}]}' crates/metric-doris/src/models/inventory_snapshots.json |
+  target/debug/metric ddl --request - --key inventory-first
+echo '{"statement":"SHOW CREATE VIEW inventory_metrics","revision":1}' |
+  target/debug/metric ddl --request - |
+  jq '{statement:(.statement | sub("^CREATE VIEW";"CREATE OR REPLACE VIEW")),expected_head:.revision,sources,queries:[]}' |
+  target/debug/metric ddl --request - --key inventory-second
+```
+
+`SHOW CREATE VIEW` 按版本返回可重建的语句、来源、登记查询和当前退役状态。上例替换时清空登记查询。语法错误返回 `INVALID_DDL`，`offset` 从语句第 0 字节起算。目录语句不会发往 Doris。
+
+退役要求目标模型及来源访问权、`access.read`、`write` 和默认关闭的 `managed.retire`。以下命令会永久保留名称，仅在确定要退役的测试目录执行。
+
+```sh
+echo '{"statement":"DROP VIEW inventory_metrics","expected_head":2}' |
+  target/debug/metric ddl --request - --key inventory-retire
+```
+
+若返回 `RETIREMENT_BLOCKED`，按 `error.blockers` 处理。`publication` 要求撤销当前发布，`dependency` 表示仍有未退役下游的保存版本引用目标，`query` 要求等待任务结束或完成核查。退役后模型从列表和变更检查的下游中移除，禁止新增版本、依赖、发布、回滚和执行。授权用户仍可查看历史定义、血缘和审计。
 
 ## 选择来源
 

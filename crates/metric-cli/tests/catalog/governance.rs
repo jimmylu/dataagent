@@ -2,6 +2,9 @@ use super::*;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+#[path = "governance/lifecycle.rs"]
+mod lifecycle;
+
 const PEER: &str = "2123456789abcdef0123456789abcdef";
 
 pub(super) fn audit(server: &Server, token: &str) -> TestResult<Output> {
@@ -27,6 +30,17 @@ impl Fixture {
     }
 
     fn new(backend: u16) -> TestResult<Self> {
+        let fixture = Self::base(backend)?;
+        for file in ["managed", "governance", "upgrade-042"] {
+            fixture.run(&std::fs::read_to_string(format!(
+                "../metric-catalog/{file}.sql"
+            ))?)?;
+        }
+        fixture.run("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
+        Ok(fixture)
+    }
+
+    fn base(backend: u16) -> TestResult<Self> {
         let (cluster, port) = database()?;
         let input: Value = serde_json::from_slice(oracle::closing::REQUEST)?;
         let table = &input["catalog"]["tables"][0];
@@ -37,7 +51,7 @@ impl Fixture {
                        {"workspace":"other","id":"stock","version":1,"table":table}],
             "identities":[
                 {"workspace":"shop","actor":"owner","token":TOKEN,"write":true,"sources":["stock"],"access":access,
-                 "managed":{"execute":true,"cancel_others":true,"audit":true,"recover":true,"revoke":true}},
+                 "managed":{"execute":true,"cancel_others":true,"audit":true,"recover":true,"revoke":true,"retire":true}},
                 {"workspace":"other","actor":"owner","token":OTHER,"write":true,"sources":["stock"],"access":access,
                  "managed":{"execute":true,"audit":true}},
                 {"workspace":"shop","actor":"peer","token":PEER,"write":false,"sources":["stock"],
@@ -52,21 +66,14 @@ impl Fixture {
         let draft = json!({"name":"inventory_metrics","definition":input["metric_view"]["definition"],
             "expected_head":0,"sources":[{"id":"stock","version":1}],
             "queries":[{"name":"regional","sql":input["query"]}]});
-        let fixture = Self {
+        Ok(Self {
             cluster,
             port,
             config,
             managed,
             draft,
             reader,
-        };
-        for file in ["managed", "governance"] {
-            fixture.run(&std::fs::read_to_string(format!(
-                "../metric-catalog/{file}.sql"
-            ))?)?;
-        }
-        fixture.run("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
-        Ok(fixture)
+        })
     }
 
     fn start(&self) -> TestResult<Server> {
@@ -261,6 +268,8 @@ fn controlled_queries() -> TestResult {
         2
     );
     assert_eq!(runtime["blocked"], true);
+    let retire = json!({"statement":"DROP VIEW inventory_metrics","expected_head":1});
+    lifecycle::blocked(&server, &retire, &["publication", "query"])?;
     rejected(
         call(&server.1, PEER, &["cancel", &crash], &Value::Null)?,
         2,
@@ -312,6 +321,7 @@ fn controlled_queries() -> TestResult {
     assert!(listener.accept().is_err());
     let last = Uuid::new_v4().to_string();
     let (mut post, worker) = submit(&server, &listener, &last)?;
+    lifecycle::blocked(&server, &retire, &["publication", "query"])?;
     rejected(
         call(
             &server.1,
@@ -328,11 +338,14 @@ fn controlled_queries() -> TestResult {
         &["revoke", "inventory_metrics", "--request", "-"],
         &json!({"publication":1,"reason":"incident"}),
     )?)?;
+    lifecycle::blocked(&server, &retire, &["query"])?;
     drop(worker);
     response.clear();
     post.read_to_string(&mut response)?;
     assert!(response.contains("CANCELLED"));
     rejected(call(&server.1, PEER, &query, &body)?, 2, "FORBIDDEN")?;
+    success(lifecycle::ddl(&server, TOKEN, "retire", &retire)?)?;
+    rejected(call(&server.1, PEER, &query, &body)?, 2, "NOT_FOUND")?;
     assert!(listener.accept().is_err());
     Ok(())
 }

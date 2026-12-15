@@ -47,11 +47,20 @@ impl Session {
             return Err(Error::Forbidden);
         }
         let mut client = self.directory.connect().await?;
+        client
+            .query_one(
+                "SELECT pg_advisory_lock_shared(hashtextextended($1,42))",
+                &[&deployment.workspace],
+            )
+            .await?;
         let transaction = client
             .build_transaction()
             .isolation_level(IsolationLevel::RepeatableRead)
             .start()
             .await?;
+        if self.retired(&transaction, &[&query.model]).await? {
+            return Err(Error::NotFound);
+        }
         let current = self
             .publication(&transaction, &query.model, None)
             .await?

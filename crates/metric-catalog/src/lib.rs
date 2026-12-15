@@ -7,10 +7,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 mod change;
+mod ddl;
 mod snapshot;
 mod store;
 
 pub use change::Report;
+pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
 pub use store::managed::{Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket};
 pub use store::{ModelHead, Revision, VersionLineage};
@@ -21,6 +23,12 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Invalid,
+    DdlSyntax(usize),
+    RetirementBlocked {
+        publication: bool,
+        dependency: bool,
+        query: bool,
+    },
     Unauthorized,
     Forbidden,
     NotFound,
@@ -42,6 +50,16 @@ pub fn valid_name(name: &str) -> bool {
     name.len() <= 63
         && matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+fn parse_request<'de, Body: Deserialize<'de>>(bytes: &'de [u8]) -> Result<Body, Error> {
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let mut parser = serde_json::Deserializer::from_slice(bytes);
+    let value = metric_compiler::contract::object(&mut parser).map_err(|_| Error::Invalid)?;
+    parser.end().map_err(|_| Error::Invalid)?;
+    Ok(value)
 }
 
 #[derive(Deserialize)]
@@ -106,6 +124,7 @@ struct Grants {
     revoke: bool,
     audit: bool,
     recover: bool,
+    retire: bool,
 }
 
 struct Principal {
@@ -139,6 +158,7 @@ impl Principal {
 }
 
 pub struct Directory {
+    lifecycle: bool,
     database: tokio_postgres::Config,
     identities: BTreeMap<[u8; 32], Arc<Principal>>,
     planners: Arc<tokio::sync::Semaphore>,
@@ -211,6 +231,7 @@ impl Directory {
             }
         }
         Ok(Self {
+            lifecycle: false,
             database: connection,
             identities,
             sources,

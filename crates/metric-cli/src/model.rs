@@ -15,6 +15,8 @@ pub enum Audit {
 pub enum Command {
     #[command(skip)]
     AuditList,
+    #[command(skip)]
+    Ddl(DdlArgs),
     Status {
         id: String,
     },
@@ -76,6 +78,14 @@ pub enum Command {
 }
 
 #[derive(Args)]
+pub struct DdlArgs {
+    #[arg(long)]
+    request: PathBuf,
+    #[arg(long)]
+    key: Option<String>,
+}
+
+#[derive(Args)]
 pub struct WriteArgs {
     #[arg(long)]
     request: PathBuf,
@@ -129,6 +139,13 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
     };
     let builder = match command {
         Command::AuditList => client.get(format!("http://{address}/v1/assets/audit")),
+        Command::Ddl(input) => {
+            let builder = post(format!("http://{address}/v1/assets/ddl"), input.request)?;
+            match input.key {
+                Some(key) => builder.header("Idempotency-Key", key),
+                None => builder,
+            }
+        }
         Command::Status { id } => client.get(query_url(&id)?),
         Command::Cancel { id } => client.delete(query_url(&id)?),
         Command::Recover { id, request } => post(format!("{}/recover", query_url(&id)?), request)?,
@@ -200,10 +217,25 @@ pub async fn run(command: Command) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok((status, body)) if (400..600).contains(&status) && body["error"]["code"].is_string() => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"error":{"code":body["error"]["code"]}})
-            );
+            let error = &body["error"];
+            let mut detail = serde_json::json!({"code":error["code"]});
+            if error["code"] == "INVALID_DDL" && error["offset"].is_u64() {
+                detail["offset"] = error["offset"].clone();
+            }
+            if error["code"] == "RETIREMENT_BLOCKED"
+                && let Some(labels) = error["blockers"].as_array()
+            {
+                detail["blockers"] = Value::Array(
+                    labels
+                        .iter()
+                        .filter(|label| {
+                            matches!(label.as_str(), Some("publication" | "dependency" | "query"))
+                        })
+                        .cloned()
+                        .collect(),
+                );
+            }
+            eprintln!("{}", serde_json::json!({"error":detail}));
             ExitCode::from(if status < 500 { 2 } else { 1 })
         }
         Err(Failure::Input) => invalid_arguments(),

@@ -11,6 +11,9 @@ async fn managed_inventory() -> TestResult {
     run(&std::fs::read_to_string(
         "../metric-catalog/governance.sql",
     )?)?;
+    run(&std::fs::read_to_string(
+        "../metric-catalog/upgrade-042.sql",
+    )?)?;
     run("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
     let cases = oracle::closing::cases().await?;
     let fixture: Value = serde_json::from_slice(oracle::closing::REQUEST)?;
@@ -47,12 +50,25 @@ async fn managed_inventory() -> TestResult {
     let mut draft = json!({"name":"inventory_metrics","definition":fixture["metric_view"]["definition"],
         "expected_head":0,"sources":[{"id":"stock","version":1}],
         "queries":[{"name":"regional","sql":fixture["query"]}]});
-    success(call(
+    let statement = format!(
+        "CREATE VIEW inventory_metrics WITH METRICS LANGUAGE YAML AS $${}$$",
+        draft["definition"].as_str().ok_or("definition")?
+    );
+    let created = success(invoke(
+        &server.1,
+        TOKEN,
+        "ddl",
+        &["--request", "-", "--key", "one"],
+        &json!({"statement":statement,"expected_head":0,
+            "sources":draft["sources"],"queries":draft["queries"]}),
+    )?)?;
+    let replayed = success(call(
         &server.1,
         TOKEN,
         &["create", "--request", "-", "--key", "one"],
         &draft,
     )?)?;
+    assert_eq!(created, replayed);
     let publish = |revision: i64, expected: i64, key: &str, token: &str| {
         call(
             &server.1,

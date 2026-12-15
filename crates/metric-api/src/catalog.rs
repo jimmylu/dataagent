@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use metric_catalog::{Directory, Error};
+use metric_catalog::{DdlResult, Directory, Error};
 use metric_compiler::contract::MAX_REQUEST_BYTES;
 use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
@@ -46,6 +46,7 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
         .route("/v1/assets/models/{name}/check", post(handle));
     if managed.is_some() {
         router = router
+            .route("/v1/assets/ddl", post(handle))
             .route(
                 "/v1/assets/models/{name}/publications",
                 get(handle).post(handle),
@@ -75,6 +76,8 @@ fn failure(status: StatusCode, code: &str) -> Response {
 fn classification(error: Error) -> (StatusCode, &'static str) {
     match error {
         Error::Invalid => (StatusCode::BAD_REQUEST, "INVALID_REQUEST"),
+        Error::DdlSyntax(_) => (StatusCode::BAD_REQUEST, "INVALID_DDL"),
+        Error::RetirementBlocked { .. } => (StatusCode::CONFLICT, "RETIREMENT_BLOCKED"),
         Error::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
         Error::Forbidden => (StatusCode::FORBIDDEN, "FORBIDDEN"),
         Error::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
@@ -90,6 +93,29 @@ fn classification(error: Error) -> (StatusCode, &'static str) {
         Error::Timeout => (StatusCode::GATEWAY_TIMEOUT, "TIMEOUT"),
         Error::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "CATALOG_UNAVAILABLE"),
     }
+}
+
+fn catalog_error(status: StatusCode, code: &str, error: Error) -> Response {
+    let detail = match error {
+        Error::DdlSyntax(offset) => json!({"code":code,"offset":offset}),
+        Error::RetirementBlocked {
+            publication,
+            dependency,
+            query,
+        } => {
+            let blockers: Vec<_> = [
+                (publication, "publication"),
+                (dependency, "dependency"),
+                (query, "query"),
+            ]
+            .into_iter()
+            .filter_map(|(blocked, label)| blocked.then_some(label))
+            .collect();
+            json!({"code":code,"blockers":blockers})
+        }
+        _ => return failure(status, code),
+    };
+    (status, Json(json!({"error":detail}))).into_response()
 }
 
 fn unique<'header>(headers: &'header HeaderMap, name: &str) -> Option<&'header str> {
@@ -129,6 +155,7 @@ async fn handle(
     let action = match (request.method(), path_end) {
         (&Method::DELETE, _) => "cancel",
         (&Method::POST, "models") => "create",
+        (&Method::POST, "ddl") => "ddl",
         (&Method::POST, "revisions") => "save",
         (&Method::POST, "publications") => "publish",
         (&Method::POST, "rollback") => "rollback",
@@ -199,6 +226,15 @@ async fn handle(
         let bytes = to_bytes(body, MAX_REQUEST_BYTES)
             .await
             .map_err(|_| Error::TooLarge)?;
+        if parts.uri.path() == "/v1/assets/ddl" {
+            let key = unique(&parts.headers, "idempotency-key");
+            let result = session.ddl(key, &bytes).await?;
+            let status = match result {
+                DdlResult::Written(_) => StatusCode::CREATED,
+                _ => StatusCode::OK,
+            };
+            return Ok((status, Json(result)).into_response());
+        }
         if let Some(raw) = path.get("id") {
             let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
             if action == "recover" {
@@ -258,7 +294,7 @@ async fn handle(
                         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
             }
-            failure(status, code)
+            catalog_error(status, code, error)
         }
     }
 }

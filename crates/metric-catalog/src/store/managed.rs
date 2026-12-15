@@ -1,12 +1,10 @@
 use std::collections::BTreeMap;
 
-use metric_compiler::contract::{
-    Catalog, CompileRequest, MetricViewInput, SEMANTIC_PROFILE, object,
-};
-use serde::{Deserialize, Serialize};
+use metric_compiler::contract::{Catalog, CompileRequest, MetricViewInput, SEMANTIC_PROFILE};
+use serde::Serialize;
 use tokio_postgres::{GenericClient, Row};
 
-use crate::{Directory, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};
+use crate::{Directory, Error, Session, Snapshot, parse_request as parse, valid_name};
 
 mod governance;
 mod publish;
@@ -68,8 +66,8 @@ impl Deployment {
 }
 
 impl Directory {
-    pub async fn check_managed(&self, deployment: &Deployment) -> Result<Lease, Error> {
-        self.check_version(3).await?;
+    pub async fn check_managed(&mut self, deployment: &Deployment) -> Result<Lease, Error> {
+        self.check_version(4).await?;
         if self
             .identities
             .values()
@@ -88,21 +86,14 @@ impl Directory {
         let client = self.connect().await?;
         client
             .batch_execute(
-                "SELECT * FROM metric.bindings LIMIT 0; SELECT * FROM metric.publications LIMIT 0",
+                "SELECT * FROM metric.bindings LIMIT 0; SELECT * FROM metric.publications LIMIT 0;
+                 SELECT workspace,name,revision,actor,request_key FROM metric.retirements LIMIT 0",
             )
             .await?;
-        Lease::acquire(self, deployment, client).await
+        let lease = Lease::acquire(self, deployment, client).await?;
+        self.lifecycle = true;
+        Ok(lease)
     }
-}
-
-fn parse<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> Result<T, Error> {
-    if bytes.len() > MAX_REQUEST_BYTES {
-        return Err(Error::TooLarge);
-    }
-    let mut parser = serde_json::Deserializer::from_slice(bytes);
-    let value = object(&mut parser).map_err(|_| Error::Invalid)?;
-    parser.end().map_err(|_| Error::Invalid)?;
-    Ok(value)
 }
 
 impl Snapshot {

@@ -196,6 +196,7 @@ impl Session {
             }
         }
         self.verify_links(&transaction, &candidate).await?;
+        self.ensure_active(&transaction, &candidate).await?;
         check_heads(&transaction, &candidate).await?;
         self.consumers(&transaction, &candidate, &mut report)
             .await?;
@@ -210,6 +211,12 @@ impl Session {
         report: &mut Report,
     ) -> Result<(), Error> {
         let mut queue = VecDeque::from([(candidate.metric_view.name.clone(), None, 0)]);
+        let consumers = format!(
+            "SELECT name,revision FROM metric.revisions r
+             WHERE workspace=$1 AND (snapshot::jsonb -> 'sources') @> $2::text::jsonb
+             {} ORDER BY name,revision LIMIT $3",
+            self.active_filter()
+        );
         let mut visited = BTreeSet::new();
         let mut visits = 0;
         while let Some((name, pinned, depth)) = queue.pop_front() {
@@ -220,9 +227,7 @@ impl Session {
             let pattern = json!([{"upstream":target}]).to_string();
             let rows = transaction
                 .query(
-                    "SELECT name,revision FROM metric.revisions
-                 WHERE workspace=$1 AND (snapshot::jsonb -> 'sources') @> $2::text::jsonb
-                 ORDER BY name,revision LIMIT $3",
+                    &consumers,
                     &[&candidate.workspace, &pattern, &((MAX_VISITS + 1) as i64)],
                 )
                 .await?;
