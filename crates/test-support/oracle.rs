@@ -14,6 +14,8 @@ use metric_compiler::{CompiledQuery, compile_with_source};
 pub mod business;
 #[path = "oracle/calendar.rs"]
 pub mod calendar;
+#[path = "oracle/fixed.rs"]
+pub mod fixed;
 #[path = "oracle/period.rs"]
 pub mod period;
 #[path = "oracle/ranking.rs"]

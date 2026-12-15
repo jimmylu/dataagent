@@ -1,5 +1,7 @@
 # 031 Doris 业务端到端验收
 
+[036](../036-fixed-grain-share/spec.md) 增加 `store_lines` 固定粒度与占比计划。
+
 [035](../035-ranking-top-n/spec.md) 增加 `store_sales` 分区及全局排名许可计划。
 
 [034](../034-rolling-window/spec.md) 增加 `rolling_events` 的固定滚动查询。

@@ -10,6 +10,10 @@ use crate::{CompileError, ErrorCode};
 
 mod decimal_ratio;
 
+pub(crate) fn share(value: Expr, total: Expr, scale: i8) -> Expr {
+    decimal_ratio::bind(value, scale, total, scale).expr
+}
+
 pub(crate) fn growth(current: Expr, baseline: Expr, precision: u8, scale: i8) -> Expr {
     let wide = DataType::Decimal256(precision, scale);
     let difference = cast(current, wide.clone()) - cast(baseline.clone(), wide);

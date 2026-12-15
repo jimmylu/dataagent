@@ -81,6 +81,11 @@ impl Lab {
         load_table(&mut connection, "period_sales", super::period::sales()?)?;
         load_table(
             &mut connection,
+            "store_lines",
+            super::oracle::fixed::lines()?,
+        )?;
+        load_table(
+            &mut connection,
             "store_sales",
             super::oracle::ranking::sales()?,
         )?;

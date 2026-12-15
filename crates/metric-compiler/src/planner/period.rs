@@ -66,8 +66,13 @@ pub(super) fn build(
     let unit = calendar::grain(key).ok_or_else(invalid)?;
     let filter = query.filter.as_ref().ok_or_else(invalid)?;
     let (first, last) = calendar::bounds(filter, key, unit).ok_or_else(invalid)?;
-    let grouped = |predicate: Expr, name: &str, include_sum: bool| {
-        let sum = include_sum.then(|| total.expr.as_ref().clone().alias(name));
+    let mut grouped = |predicate: Expr, name: &str, include_sum: bool| {
+        let sum = include_sum.then(|| {
+            aggregates
+                .results
+                .insert(name.to_owned(), Some(value.data_type.data_type()));
+            total.expr.as_ref().clone().alias(name)
+        });
         frame.clone().filter(predicate)?.aggregate(
             vec![key.clone().alias(format!("{name}_date"))],
             sum.into_iter().collect(),
@@ -102,7 +107,6 @@ pub(super) fn build(
             .map_err(CompileError::planner)?;
         tables.push(table);
     }
-    aggregates.results.push(Some(value.data_type.data_type()));
     let amount = |name| cast(exact_column(name), value.data_type.data_type());
     let outputs = query.outputs.iter().map(|output| match output {
         Output::Dimension { name, .. } => exact_column("current_value_date").alias(name),

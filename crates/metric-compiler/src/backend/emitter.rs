@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use datafusion::common::{DFSchema, JoinType, ScalarValue};
+use datafusion::common::{DFSchema, JoinType, NullEquality, ScalarValue};
 use datafusion::logical_expr::{Aggregate, Expr, LogicalPlan, Union};
 
 use super::{
@@ -352,11 +352,11 @@ struct Grouped {
     from: String,
     columns: Vec<String>,
     params: Vec<ScalarValue>,
-    counts: BTreeSet<usize>,
+    non_null_candidates: BTreeSet<usize>,
     rank: Option<usize>,
 }
 
-fn period_join(
+fn aggregate_join(
     query: &CompiledQuery,
     tables: &[String],
     plan: &LogicalPlan,
@@ -373,24 +373,44 @@ fn period_join(
             }
             Ok(branch)
         }
-        LogicalPlan::Join(join) if join.join_type == JoinType::Left && join.filter.is_none() => {
+        LogicalPlan::Join(join) if join.filter.is_none() => {
+            let (kind, equality) = match (join.join_type, join.null_equality) {
+                (JoinType::Left, NullEquality::NullEqualsNothing) => ("LEFT", "="),
+                (JoinType::Inner, NullEquality::NullEqualsNull) => ("INNER", "<=>"),
+                _ => return Err(Reason::UnknownOperator),
+            };
             let [(lookup, key)] = join.on.as_slice() else {
                 return Err(Reason::UnknownOperator);
             };
-            let mut left = period_join(query, tables, &join.left, position)?;
-            let right = period_join(query, tables, &join.right, position)?;
+            let mut left = aggregate_join(query, tables, &join.left, position)?;
+            let right = aggregate_join(query, tables, &join.right, position)?;
             left.params.extend(right.params);
             let scope = Scope {
                 schema: join.left.schema(),
                 columns: &left.columns,
                 phase: Phase::PostAggregate,
             };
-            let shifted = scope.render(lookup, &mut left.params)?;
+            let source = scope.render(lookup, &mut left.params)?;
             let target = column(join.right.schema(), &right.columns, key)?;
             left.from.push_str(&format!(
-                " LEFT JOIN {} ON {shifted} = {target}",
+                " {kind} JOIN {} ON {source} {equality} {target}",
                 right.from
             ));
+            if join.join_type == JoinType::Inner {
+                let (LogicalPlan::Aggregate(detail), LogicalPlan::Aggregate(_)) =
+                    (join.left.as_ref(), join.right.as_ref())
+                else {
+                    return Err(Reason::UnknownOperator);
+                };
+                let offset = left.columns.len();
+                left.non_null_candidates.extend(0..detail.group_expr.len());
+                left.non_null_candidates.extend(
+                    right
+                        .non_null_candidates
+                        .into_iter()
+                        .map(|index| offset + index),
+                );
+            }
             left.columns.extend(right.columns);
             Ok(left)
         }
@@ -409,7 +429,7 @@ fn aggregate_input(
             result.from = format!("({}) AS agg", result.from);
             Ok(result)
         }
-        LogicalPlan::Join(_) => period_join(query, tables, plan, &mut 0),
+        LogicalPlan::Join(_) => aggregate_join(query, tables, plan, &mut 0),
         LogicalPlan::Filter(filter)
             if matches!(filter.input.as_ref(), LogicalPlan::Aggregate(_)) =>
         {
@@ -497,7 +517,7 @@ fn render(
         from,
         columns,
         params,
-        counts,
+        non_null_candidates,
         rank,
     } = aggregate_input(query, tables, input)?;
     let post = Scope {
@@ -508,10 +528,10 @@ fn render(
     let mut ordered = Vec::new();
     let mut outputs = Vec::new();
     for (expr, field) in project.expr.iter().zip(&query.output_schema) {
-        let direct_count = unalias(expr)
+        let direct_non_null = unalias(expr)
             .try_as_col()
             .and_then(|key| post.schema.index_of_column(key).ok())
-            .is_some_and(|index| counts.contains(&index));
+            .is_some_and(|index| non_null_candidates.contains(&index));
         let fallback = matches!(unalias(expr), Expr::ScalarFunction(function)
         if function.name() == "coalesce"
             && matches!(function.args.last(), Some(Expr::Literal(
@@ -519,7 +539,7 @@ fn render(
             ))));
         let direct_rank = matches!((rank, unalias(expr)), (Some(index), Expr::Cast(cast))
             if cast.expr.try_as_col().and_then(|key| post.schema.index_of_column(key).ok()) == Some(index));
-        if !field.nullable && (direct_count || direct_rank || fallback) {
+        if !field.nullable && (direct_non_null || direct_rank || fallback) {
             non_null_outputs.push(outputs.len());
         }
         let value = post.render(expr, &mut ordered)?;
@@ -571,7 +591,7 @@ fn grouped(
     }
     let mut columns = groups.clone();
     let mut aggregates = groups.clone();
-    let mut counts = std::collections::BTreeSet::new();
+    let mut non_null_candidates = BTreeSet::new();
     for (index, expr) in aggregate.aggr_expr.iter().enumerate() {
         let mut detail = Detail::new(Phase::Aggregate, Operation::Unknown);
         let args = requirements::classify(unalias(expr), Phase::Aggregate, &mut detail);
@@ -579,17 +599,13 @@ fn grouped(
             detail.operation,
             Operation::CountAll | Operation::Count | Operation::CountDistinct
         ) {
-            counts.insert(columns.len());
+            non_null_candidates.insert(columns.len());
         }
         let value = format!("v{index}");
         if let [arg] = args.as_slice() {
             fields.push(format!("{} AS {value}", row.render(arg, &mut params)?));
         }
-        let result = query
-            .aggregate_results
-            .get(index)
-            .ok_or(Reason::UnknownLineage)?;
-        let function = expression::aggregate(&detail, &value, result.as_ref())?;
+        let function = expression::aggregate(&detail, &value, query.aggregate_result(expr)?)?;
         let name = format!("a{index}");
         aggregates.push(format!("{function} AS {name}"));
         columns.push(name);
@@ -607,7 +623,7 @@ fn grouped(
         from: grouped,
         columns,
         params,
-        counts,
+        non_null_candidates,
         rank: None,
     })
 }

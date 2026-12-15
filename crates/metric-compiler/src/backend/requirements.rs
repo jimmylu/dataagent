@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use datafusion::common::{DFSchema, JoinType, ScalarValue};
+use datafusion::common::{DFSchema, JoinType, NullEquality, ScalarValue};
 use datafusion::logical_expr::{Distinct, Expr, ExprSchemable, LogicalPlan, Union};
 
-use super::{CompiledQuery, Detail, Operation, Phase, Reason, SourceColumn, ValueType};
+use super::{CompiledQuery, Condition, Detail, Operation, Phase, Reason, SourceColumn, ValueType};
 
 mod expression;
 pub(super) use expression::classify;
@@ -194,6 +194,9 @@ impl Walker<'_> {
                         _ => Operation::Unknown,
                     },
                 );
+                if join.null_equality == NullEquality::NullEqualsNull {
+                    detail.conditions.push(Condition::PreserveNulls);
+                }
                 if let Some(predicate) = &join.filter {
                     demand(plan.schema(), predicate, &all, &mut outputs);
                 }
@@ -403,10 +406,17 @@ impl Walker<'_> {
             let step = if group { Phase::Row } else { phase };
             let mut path = vec![position];
             let final_type = if step == Phase::Aggregate {
-                self.query
-                    .aggregate_results
-                    .get(position - groups)
-                    .and_then(Option::as_ref)
+                match self.query.aggregate_result(expr) {
+                    Ok(result) => result,
+                    Err(reason) => {
+                        let mut detail = Detail::new(step, Operation::Unknown);
+                        detail.reasons.insert(reason);
+                        detail.expression_path = path;
+                        self.emit(detail, &uses);
+                        columns.push(Sources::new());
+                        continue;
+                    }
+                }
             } else {
                 None
             };

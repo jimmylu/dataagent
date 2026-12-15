@@ -496,6 +496,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 | `activity_events` | [月初与年初至今](crates/metric-doris/src/models/activity_events.json)、跨年、单日和空集，共四个累计计划 |
 | `rolling_events` | [近 7 日与 30 日销售额和活跃用户](crates/metric-doris/src/models/rolling_events.json)，覆盖春秋夏令时、全 NULL 和空集，共四个计划 |
 | `store_sales` | [各区域销售额前两名](crates/metric-doris/src/models/store_sales.json)、全部名次、连续排名、全局截断和空集，共五个计划 |
+| `store_lines` | [门店占区域销售额比重](crates/metric-doris/src/models/store_lines.json)、单店过滤、全局截断和空集，共四个计划 |
 
 以下示例要求 `detail_order_lines` 已按 [020 明细](specs/020-business-metric-parity/plan.md) 装载并核实保真，端口和账号沿用本机查询配置。全局 GMV 为 `46.01`，净销售额为 `29.01`。HTTP 使用同一配置和同一请求文件。
 
@@ -602,6 +603,29 @@ export METRIC_DORIS_CONFIG='{"model":"store_sales","port":9030,"table":"detail_s
 target/debug/metric query --source local --request crates/metric-doris/src/models/store_sales.json
 ```
 
+### 固定粒度与占比
+
+[036](specs/036-fixed-grain-share/spec.md) 的 `FIXED(度量, 维度)` 在指定分组维度重新聚合明细。`SHARE(度量, 维度)` 限直接 Decimal SUM，返回六位小数的占比。分母为零或 NULL 时返回 NULL。单表查询中所有固定粒度表达式共用一个分组维度，还需至少一个更细的分组维度。暂不支持 HAVING 或混用其他高级分析函数。
+
+```sql
+SELECT region, store_id, MEASURE(gmv) AS sales,
+       FIXED(gmv, region) AS regional_sales, SHARE(gmv, region) AS fraction,
+       FIXED(weighted_price, region) AS regional_price,
+       FIXED(buyers, region) AS regional_buyers
+FROM line_metrics WHERE store_id < 90
+GROUP BY region, store_id ORDER BY region, store_id
+```
+
+模型过滤和 WHERE 同时约束门店与区域。在[样例明细](crates/test-support/oracle/fixed.rs)中，区域 1 的两家门店销售额为 30 和 60，销量为 2 和 6。区域加权单价为 `90 / 8 = 11.25`，跨店去重后有 3 名买家。追加 `LIMIT 1` 后首店占比仍为 `0.333333`。改用 `WHERE store_id = 11` 后，分母变为 30，占比为 `1.000000`。
+
+第一条命令可离线编译。执行查询前需配置本机凭据并核实明细表。`region` 和 `buyer_id` 为可空 BIGINT，`amount` 为可空 DECIMAL(12,2)，其余列为非空 BIGINT。
+
+```sh
+target/debug/metric compile --request crates/metric-doris/src/models/store_lines.json
+export METRIC_DORIS_CONFIG='{"model":"store_lines","port":9030,"table":"detail_store_lines","grain":true,"columns":{"region":true,"store_id":true,"paid":true,"amount":true,"units":true,"buyer_id":true},"max_rows":100,"max_bytes":65536,"timeout_secs":15}'
+target/debug/metric query --source local --request crates/metric-doris/src/models/store_lines.json
+```
+
 ### 在本机对照 Doris 与 DataFusion
 
 [014 差分测试](specs/014-doris-execution-parity/spec.md) 需要本机 Docker 和已有镜像 `apache/doris:all-in-one-4.1.3`。请使用本机 Docker 上下文。测试只在临时容器内写入合成商品、订单、广告和时间事件数据，通过回环地址上的随机端口访问，结束后删除容器。常规门禁只执行本地对照。
@@ -611,9 +635,9 @@ cargo test --workspace --all-features --locked --test doris_execution_parity -- 
 DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
-集成测试始终严格核对适配后的结果和错误。[98 个用例](specs/035-ranking-top-n/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口和排名。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
+集成测试始终严格核对适配后的结果和错误。[102 个用例](specs/036-fixed-grain-share/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度与占比。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。
 
-本轮有 46 个用例的 Doris MySQL 协议缺少非空标记，其中 11 个为时间过滤用例，4 个为滚动窗口用例，5 个为排名用例。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列、排名列和直接输出且末参数为非空数字常量的聚合后 COALESCE，按绑定位置逐行检查后恢复逻辑约束。实际 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
+50 个用例的 Doris MySQL 协议缺少非空标记，包括全部 4 个固定粒度计划。`candidate.validate_result(&wire_schema, &rows)` 对直接计数列、排名列、直接输出且末参数为非空数字常量的聚合后 COALESCE 和固定粒度内连接左侧直接输出的非空分组键，按绑定位置逐行检查后恢复缺失的逻辑非空约束。意外 NULL 或其他 schema 差异会报错。`DORIS_STRICT_WIRE=1` 额外要求原始协议完全匹配。生产编译仍不连接数据库。
 
 ## 验证
 

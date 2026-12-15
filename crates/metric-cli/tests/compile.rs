@@ -120,6 +120,66 @@ async fn compile_sql_source(
 }
 
 #[tokio::test]
+async fn fixed_grain_compile_contract() -> TestResult {
+    let app = metric_api::app()?;
+    let mut request = CompileRequest::from_json(include_bytes!(
+        "../../metric-doris/src/models/store_lines.json"
+    ))?;
+    let result = compile_sql_source(&app, &request, 200).await?;
+    assert_eq!(result["output_schema"][3]["type"], "decimal(22,2)");
+    assert_eq!(
+        result["output_schema"][4],
+        json!({"name":"fraction","type":"decimal(38,6)","nullable":true})
+    );
+    assert_eq!(result["output_schema"][5]["type"], "decimal(26,6)");
+    assert_eq!(
+        result["output_schema"][6],
+        json!({"name":"regional_buyers","type":"int64","nullable":false})
+    );
+    let original = request.query.clone();
+    request.query = original.replace(
+        "SHARE(gmv, region)",
+        "SHARE(line_metrics.gmv, line_metrics.region)",
+    );
+    compile_sql_source(&app, &request, 200).await?;
+    for (from, to, code) in [
+        ("FIXED(gmv, region)", "FIXED(gmv)", "INVALID_MEASURE"),
+        ("SHARE(gmv, region)", "SHARE(gmv, 1)", "INVALID_MEASURE"),
+        (
+            "SHARE(gmv, region)",
+            "SHARE(weighted_price, region)",
+            "INVALID_QUERY",
+        ),
+        (
+            "SHARE(gmv, region)",
+            "SHARE(buyers, region)",
+            "INVALID_QUERY",
+        ),
+        (
+            "SHARE(gmv, region)",
+            "SHARE(gmv, store_id)",
+            "INVALID_QUERY",
+        ),
+        (" AS fraction", "", "INVALID_QUERY"),
+        ("MEASURE(gmv)", "YTD(gmv)", "INVALID_QUERY"),
+        (
+            "ORDER BY",
+            "HAVING MEASURE(gmv) > 0 ORDER BY",
+            "INVALID_QUERY",
+        ),
+        ("region, store_id", "store_id", "INVALID_QUERY"),
+        ("region, store_id", "region", "INVALID_QUERY"),
+    ] {
+        request.query = original.replace(from, to);
+        let result = compile_sql_source(&app, &request, 422).await?;
+        assert_eq!(result["error"]["code"], code);
+        assert_eq!(result["error"]["stage"], "query_bind");
+        assert_eq!(result["error"]["path"], "/query");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn ranking_compile_contract() -> TestResult {
     let app = metric_api::app()?;
     let mut request = CompileRequest::from_json(include_bytes!(

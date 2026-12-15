@@ -24,6 +24,12 @@ pub(crate) use ranking::Ranking;
 const MAX_LIMIT: usize = 10_000;
 const QUERY_PATH: &str = "/query";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FixedKind {
+    Value,
+    Share,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum MeasureMode {
     Plain,
@@ -31,6 +37,7 @@ pub(crate) enum MeasureMode {
     ToDate(TimeGrain),
     Rolling(RollingWindow),
     Rank(Ranking),
+    Fixed { dimension: usize, kind: FixedKind },
 }
 
 /// SELECT输出项：维度或度量在定义中的位置，以及输出名称。
@@ -88,6 +95,18 @@ fn is_measure(function: &Function) -> bool {
     single_ident(&function.name).is_some_and(|ident| fold(ident) == "measure")
 }
 
+fn fixed_kind(function: &Function) -> Option<FixedKind> {
+    match fold(single_ident(&function.name)?).as_str() {
+        "fixed" => Some(FixedKind::Value),
+        "share" => Some(FixedKind::Share),
+        _ => None,
+    }
+}
+
+fn is_measure_call(function: &Function) -> bool {
+    measure_mode(function).is_some() || fixed_kind(function).is_some()
+}
+
 fn measure_mode(function: &Function) -> Option<MeasureMode> {
     Some(match fold(single_ident(&function.name)?).as_str() {
         "measure" => MeasureMode::Plain,
@@ -112,21 +131,35 @@ fn is_measure_argument(expr: &AstExpr) -> bool {
     }
 }
 
-/// MEASURE必须恰好带一个标识符参数，且没有DISTINCT、FILTER、OVER等修饰。
-fn well_formed_measure(function: &Function) -> bool {
-    let single_argument = match &function.args {
-        FunctionArguments::List(list) => {
-            list.duplicate_treatment.is_none()
-                && list.clauses.is_empty()
-                && matches!(
-                    list.args.as_slice(),
-                    [FunctionArg::Unnamed(FunctionArgExpr::Expr(argument))]
-                        if is_measure_argument(argument)
-                )
-        }
-        _ => false,
+fn measure_arguments(function: &Function) -> Option<(&AstExpr, Option<&AstExpr>)> {
+    let FunctionArguments::List(list) = &function.args else {
+        return None;
     };
-    single_argument && sql::is_plain_function(function)
+    if !sql::is_plain_function(function)
+        || list.duplicate_treatment.is_some()
+        || !list.clauses.is_empty()
+    {
+        return None;
+    }
+    let [
+        FunctionArg::Unnamed(FunctionArgExpr::Expr(metric)),
+        rest @ ..,
+    ] = list.args.as_slice()
+    else {
+        return None;
+    };
+    if !is_measure_argument(metric) {
+        return None;
+    }
+    match (fixed_kind(function), rest) {
+        (None, []) => Some((metric, None)),
+        (Some(_), [FunctionArg::Unnamed(FunctionArgExpr::Expr(key))])
+            if is_measure_argument(key) =>
+        {
+            Some((metric, Some(key)))
+        }
+        _ => None,
+    }
 }
 
 fn is_reference(expr: &AstExpr) -> bool {
@@ -152,17 +185,17 @@ fn check_measures(
     let mut malformed = false;
     let _ = sql::for_each_expression(query, |expr| {
         if let AstExpr::Function(function) = expr
-            && measure_mode(function).is_some()
+            && is_measure_call(function)
         {
             total += 1;
-            malformed |= !well_formed_measure(function);
+            malformed |= measure_arguments(function).is_none();
         }
         ControlFlow::Continue(())
     });
     let mut projected = 0;
     for expr in select.projection.iter().filter_map(projection_expr) {
         if let AstExpr::Function(function) = expr
-            && (measure_mode(function).is_some()
+            && (is_measure_call(function)
                 || (ranking::is_rank(function) && ranking::ordering(function).is_some()))
         {
             projected += 1;
@@ -190,7 +223,7 @@ fn check_measures(
     {
         return Err(error(
             ErrorCode::InvalidMeasure,
-            "MEASURE只能用于SELECT项或HAVING谓词，并带一个度量标识符参数",
+            "度量函数的位置、标识符参数或修饰符不合法",
         ));
     }
     Ok(())
@@ -228,7 +261,7 @@ fn check_shape(
         let supported = projection_expr(item).is_some_and(|expr| {
             is_reference(expr)
                 || matches!(expr, AstExpr::Function(function)
-                    if measure_mode(function).is_some() || ranking::is_rank(function))
+                    if is_measure_call(function) || ranking::is_rank(function))
         });
         if !supported {
             return Err(unsupported("SELECT项"));
@@ -360,7 +393,8 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
     let mut outputs = Vec::new();
     let mut expansion = ExpansionBudget::default();
     let mut resolve_measure = |function: &Function| {
-        let (qualifier, ident) = function_argument(function)
+        let (qualifier, ident) = measure_arguments(function)
+            .and_then(|(metric, _)| reference_parts(metric))
             .ok_or_else(|| scope.invalid_measure("MEASURE需要一个度量标识符"))?;
         if qualifier.is_some_and(|qualifier| fold(qualifier) != from_name) {
             return Err(scope.invalid_measure("MEASURE参数的限定名不在当前作用域"));
@@ -372,6 +406,9 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
             .position(|measure| measure.name == name)
             .ok_or_else(|| scope.invalid_measure("MEASURE参数不是已定义的度量"))?;
         expansion.charge(definition.measures[index].expansion, QUERY_PATH)?;
+        if fixed_kind(function) == Some(FixedKind::Share) {
+            expansion.charge(definition.measures[index].expansion, QUERY_PATH)?;
+        }
         Ok(index)
     };
     let mut output_names = BTreeSet::new();
@@ -387,6 +424,13 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                 let (measure, mode) = if ranking::is_rank(function) {
                     let (metric, ranking) = ranking::bind(function, public_dimension)?;
                     (resolve_measure(metric)?, MeasureMode::Rank(ranking))
+                } else if let Some(kind) = fixed_kind(function) {
+                    let Some((_, Some(key))) = measure_arguments(function) else {
+                        return Err(internal("固定粒度缺少维度"));
+                    };
+                    let measure = resolve_measure(function)?;
+                    let dimension = public_dimension(key)?;
+                    (measure, MeasureMode::Fixed { dimension, kind })
                 } else {
                     (
                         resolve_measure(function)?,
@@ -394,10 +438,7 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
                     )
                 };
                 let Some(name) = alias else {
-                    return Err(error(
-                        ErrorCode::InvalidQuery,
-                        "MEASURE输出必须显式指定别名",
-                    ));
+                    return Err(error(ErrorCode::InvalidQuery, "度量输出必须显式指定别名"));
                 };
                 Output::Measure {
                     measure,
@@ -503,15 +544,4 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
         order_by,
         limit,
     })
-}
-
-/// 取出已校验MEASURE函数的唯一标识符参数。
-fn function_argument(function: &Function) -> Option<(Option<&Ident>, &Ident)> {
-    let FunctionArguments::List(list) = &function.args else {
-        return None;
-    };
-    match list.args.as_slice() {
-        [FunctionArg::Unnamed(FunctionArgExpr::Expr(expr))] => reference_parts(expr),
-        _ => None,
-    }
 }

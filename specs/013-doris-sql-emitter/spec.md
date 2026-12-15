@@ -1,5 +1,7 @@
 # 013 生成 Doris SQL
 
+[036](../036-fixed-grain-share/spec.md) 在两个聚合之间使用 NULL 安全内连接，按分支顺序绑定相同过滤条件。
+
 [035](../035-ranking-top-n/spec.md) 原生执行排名，分别在窗口前后生成 HAVING 和 Top N 过滤。
 
 [034](../034-rolling-window/spec.md) 将展示日期集合与有界历史明细关联，按展示日执行条件聚合。
@@ -38,4 +40,4 @@
 - H1306 每个排序键显式生成独立空值键和值方向，覆盖两种默认和两种显式优先级，LIMIT 最后应用。
 - H1307 两种策略均拒绝远端已阻断的路径，报告可追溯。缺少证据不计为执行通过。
 - H1308 受检整数计算先扩到 LARGEINT，每步严格转回 BIGINT。行级除法和取余在两端非空且分母为零时报错。聚合后比例仍用 NULLIF。参数只绑定一次。
-- H1309 `DorisCandidate::validate_result(&[Column], &[Vec<Option<T>>])` 核对完整结果，返回经验证的逻辑列或 `DorisResultError`。直接输出的 COUNT(*)、COUNT(expr)、COUNT(DISTINCT expr) 以及 [017](../017-aggregate-scalar-expressions/spec.md) 末参数为非空数值常量的聚合后 COALESCE 可以补全缺失的非空标记，按位置识别并逐行检查。拒绝真实 NULL、宽度、列序、名称、类型及其他可空性差异。原始协议列不变。
+- H1309 `DorisCandidate::validate_result(&[Column], &[Vec<Option<T>>])` 核对完整结果，返回经验证的逻辑列或 `DorisResultError`。直接输出的 COUNT(*)、COUNT(expr)、COUNT(DISTINCT expr)、排名、[017](../017-aggregate-scalar-expressions/spec.md) 末参数为非空数值常量的聚合后 COALESCE 和 [036](../036-fixed-grain-share/spec.md) 固定粒度内连接左侧的非空分组键可以补全缺失的非空标记，按位置识别并逐行检查。拒绝真实 NULL、宽度、列序、名称、类型及其他可空性差异。原始协议列不变。

@@ -3,6 +3,149 @@ mod parity;
 use parity::{Budget, Lab, Outcome, Result, business_cases, cases};
 
 #[tokio::test]
+async fn checks_fixed_grain() -> Result<()> {
+    use datafusion::datasource::MemTable;
+    use metric_compiler::contract::CompileRequest;
+    use parity::oracle::{check_case, fixed, rows};
+    use std::sync::Arc;
+
+    assert_eq!(fixed::cases().await?.len(), 4);
+    let batch = fixed::lines()?;
+    let table = Arc::new(MemTable::try_new(batch.schema(), vec![vec![batch]])?);
+    let mut request = CompileRequest::from_json(fixed::REQUEST)?;
+    request.query = "SELECT store_id, region, FIXED(buyers, region) AS users FROM line_metrics \
+        WHERE store_id < 90 GROUP BY store_id, region ORDER BY store_id LIMIT 2"
+        .into();
+    check_case(
+        "fixed_only",
+        &request,
+        table.clone(),
+        rows("11 1 3\n12 1 3"),
+    )
+    .await?;
+    request
+        .metric_view
+        .definition
+        .push_str("  - name: mean_amount\n    expr: AVG(amount)\n");
+    request.query =
+        "SELECT region, store_id, MEASURE(buyers) AS shoppers, FIXED(mean_amount, region) AS mean \
+        FROM line_metrics WHERE store_id < 90 GROUP BY region, store_id ORDER BY store_id LIMIT 2"
+            .into();
+    let case = check_case(
+        "fixed_mean",
+        &request,
+        table,
+        rows("1 11 2 22.500000\n1 12 2 22.500000"),
+    )
+    .await?;
+    assert_eq!(case.candidate.output_schema[3].data_type, "decimal(16,6)");
+    assert!(
+        case.candidate
+            .sql
+            .contains("AVG(CAST(v0 AS DECIMAL(38,7)))")
+    );
+    Ok(())
+}
+
+#[test]
+fn fixed_grain_candidates() -> Result<()> {
+    use datafusion::common::ScalarValue;
+    use metric_compiler::backend::{
+        BackendTarget, Conclusion, Condition, DorisResultError, Engine, Operation, Policy, Reason,
+    };
+    use metric_compiler::contract::CompileRequest;
+
+    let request = CompileRequest::from_json(parity::oracle::fixed::REQUEST)?;
+    let compiled = metric_compiler::compile(&request)?;
+    let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+    target.build = Some(parity::oracle::BUILD.into());
+    target.time_zone = Some("+00:00".into());
+    let candidate = compiled.emit_doris_for_table(&target, "store_lines", "lab.actual")?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.sql.matches("`lab`.`actual`").count(), 2);
+    assert_eq!(candidate.sql.matches("SUM(").count(), 3);
+    assert_eq!(candidate.sql.matches("COUNT(DISTINCT").count(), 1);
+    assert!(candidate.sql.contains(" <=> "));
+    assert_eq!(
+        candidate.params,
+        [1, 90, 1, 90].map(|value| ScalarValue::Int64(Some(value)))
+    );
+    let join = candidate
+        .report
+        .details
+        .iter()
+        .find(|detail| detail.operation == Operation::InnerJoin)
+        .ok_or("missing join")?;
+    assert_eq!(join.sources, [(0, 0)]);
+    assert!(join.conditions.contains(&Condition::PreserveNulls));
+    let mut wire = candidate.output_schema.clone();
+    wire[1].nullable = true;
+    wire[6].nullable = true;
+    assert_eq!(
+        candidate.validate_result::<i64>(&wire, &[])?,
+        candidate.output_schema
+    );
+    for column in [1, 6] {
+        let mut row = vec![Some(1_i64); wire.len()];
+        row[column] = None;
+        assert_eq!(
+            candidate.validate_result(&wire, &[row]),
+            Err(DorisResultError::UnexpectedNull { row: 0, column })
+        );
+    }
+    wire[0].nullable = false;
+    assert_eq!(
+        candidate.validate_result::<i64>(&wire, &[]),
+        Err(DorisResultError::ColumnMismatch(0))
+    );
+    let mut reordered = CompileRequest::from_json(parity::oracle::fixed::REQUEST)?;
+    reordered.query = "SELECT FIXED(buyers, region) AS users, region, store_id AS shop \
+        FROM line_metrics GROUP BY region, store_id"
+        .into();
+    let reordered = metric_compiler::compile(&reordered)?.emit_doris(&target)?;
+    let mut reordered_wire = reordered.output_schema.clone();
+    reordered_wire[0].nullable = true;
+    reordered_wire[2].nullable = true;
+    assert_eq!(
+        reordered.validate_result(&reordered_wire, &[vec![Some(2), None, Some(41)]])?,
+        reordered.output_schema
+    );
+    reordered_wire.swap(0, 2);
+    assert_eq!(
+        reordered.validate_result::<i64>(&reordered_wire, &[]),
+        Err(DorisResultError::ColumnMismatch(0))
+    );
+    let mut plain = request;
+    plain.query =
+        "SELECT store_id, MEASURE(gmv) AS sales FROM line_metrics GROUP BY store_id".into();
+    let ordinary = metric_compiler::compile(&plain)?.emit_doris(&target)?;
+    let mut ordinary_wire = ordinary.output_schema.clone();
+    ordinary_wire[0].nullable = true;
+    assert_eq!(
+        ordinary.validate_result::<i64>(&ordinary_wire, &[]),
+        Err(DorisResultError::ColumnMismatch(0))
+    );
+    for index in 0..6 {
+        target.columns.insert((0, index), false);
+        assert_eq!(
+            compiled.emit_doris(&target).err().ok_or("loss")?.reason,
+            Reason::DataLoss
+        );
+        target.columns.clear();
+    }
+    target.approximate_distinct_only = true;
+    assert_eq!(
+        compiled
+            .emit_doris(&target)
+            .err()
+            .ok_or("approximate")?
+            .reason,
+        Reason::LossyOperation
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn checks_ranking() -> Result<()> {
     use datafusion::datasource::MemTable;
     use metric_compiler::contract::CompileRequest;
@@ -482,6 +625,7 @@ async fn executes_doris_candidates() -> Result<()> {
     cases.extend(parity::oracle::to_date::cases().await?);
     cases.extend(parity::oracle::rolling::cases().await?);
     cases.extend(parity::oracle::ranking::cases().await?);
+    cases.extend(parity::oracle::fixed::cases().await?);
     let mut lab = Lab::start()?;
     let mut failures = Vec::new();
     for case in &cases {

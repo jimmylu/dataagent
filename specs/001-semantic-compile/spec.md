@@ -4,6 +4,8 @@
 
 ## 目标与边界
 
+[036](../036-fixed-grain-share/spec.md) 增加固定粒度 `FIXED` 和按同一筛选范围计算的 `SHARE`。
+
 [035](../035-ranking-top-n/spec.md) 增加聚合后 `RANK()`、`DENSE_RANK()` 和按排名别名筛选的 `QUALIFY`。
 
 [034](../034-rolling-window/spec.md) 增加按业务日滚动的 `ROLLING_7D` 和 `ROLLING_30D`，支持 SUM 和窗口内精确去重。

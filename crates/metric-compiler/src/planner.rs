@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use datafusion::arrow::datatypes::{DataType, SchemaRef};
@@ -18,6 +18,7 @@ use crate::sql::ScalarType;
 use crate::{CompileError, CompiledQuery, ErrorCode, Stage, definition, query, sql_source};
 
 mod calendar;
+mod fixed;
 mod period;
 mod rolling;
 mod to_date;
@@ -32,26 +33,31 @@ fn group_name(dimension: usize) -> String {
     format!("METRIC_DIM_{dimension}")
 }
 
-fn aggregate_name(position: usize) -> String {
-    format!("METRIC_AGG_{position}")
-}
-
-#[derive(Default)]
 struct Aggregates {
-    positions: HashMap<Expr, usize>,
+    prefix: &'static str,
+    names: HashMap<Expr, String>,
     expressions: Vec<Expr>,
-    results: Vec<Option<DataType>>,
+    results: BTreeMap<String, Option<DataType>>,
 }
 
 impl Aggregates {
+    fn new(prefix: &'static str) -> Self {
+        Self {
+            prefix,
+            names: HashMap::new(),
+            expressions: Vec::new(),
+            results: BTreeMap::new(),
+        }
+    }
+
     fn register(&mut self, node: Expr, result: Option<DataType>) -> Expr {
-        let position = self.positions.entry(node.clone()).or_insert_with(|| {
-            let index = self.expressions.len();
-            self.expressions.push(node.alias(aggregate_name(index)));
-            self.results.push(result);
-            index
+        let name = self.names.entry(node.clone()).or_insert_with(|| {
+            let name = format!("{}_{}", self.prefix, self.expressions.len());
+            self.expressions.push(node.alias(&name));
+            self.results.insert(name.clone(), result);
+            name
         });
-        exact_column(aggregate_name(*position))
+        exact_column(name.clone())
     }
 
     fn project(&mut self, expr: Expr) -> Result<Expr, CompileError> {
@@ -137,8 +143,16 @@ pub(super) fn build(
             .filter(predicate.clone())
             .map_err(CompileError::planner)?;
     }
-    let mut aggregates = Aggregates::default();
+    let mut aggregates = Aggregates::new("METRIC_AGG");
     frame = match query.analysis {
+        Analysis::Fixed(key) => fixed::build(
+            frame,
+            &definition,
+            &query,
+            key,
+            &mut tables,
+            &mut aggregates,
+        )?,
         Analysis::Rolling(width) => rolling::build(
             frame,
             &definition,
@@ -202,6 +216,20 @@ impl query::Ranking {
     }
 }
 
+fn groups(definition: &definition::BoundDefinition, query: &query::BoundQuery) -> Vec<Expr> {
+    query
+        .group
+        .iter()
+        .map(|dimension| {
+            definition.dimensions[*dimension]
+                .value
+                .expr
+                .clone()
+                .alias(group_name(*dimension))
+        })
+        .collect()
+}
+
 fn project(
     mut frame: DataFrame,
     definition: &definition::BoundDefinition,
@@ -213,17 +241,7 @@ fn project(
             .filter(predicate.clone())
             .map_err(CompileError::planner)?;
     }
-    let groups = query
-        .group
-        .iter()
-        .map(|dimension| {
-            definition.dimensions[*dimension]
-                .value
-                .expr
-                .clone()
-                .alias(group_name(*dimension))
-        })
-        .collect();
+    let groups = groups(definition, query);
     let mut outputs = Vec::with_capacity(query.outputs.len());
     let mut ranking = None;
     for output in &query.outputs {
@@ -298,7 +316,15 @@ fn output_columns(
                     let bound = &definition.measures[*measure].value;
                     if matches!(mode, query::MeasureMode::Rank(_)) {
                         (name, ScalarType::Int64, false)
-                    } else if matches!(mode, query::MeasureMode::Compare(kind) if kind.growth()) {
+                    } else if matches!(mode, query::MeasureMode::Compare(kind) if kind.growth())
+                        || matches!(
+                            mode,
+                            query::MeasureMode::Fixed {
+                                kind: query::FixedKind::Share,
+                                ..
+                            }
+                        )
+                    {
                         (name, ScalarType::Decimal(38, 6), true)
                     } else {
                         (name, bound.data_type, bound.nullable)

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use datafusion::arrow::datatypes::DataType;
-use datafusion::logical_expr::Operator;
+use datafusion::logical_expr::{Expr, Operator};
 
 pub use crate::sql::grain::TimeGrain;
 use crate::{CompiledQuery, contract::SEMANTIC_PROFILE};
@@ -231,6 +231,16 @@ pub struct CapabilityReport {
 }
 
 impl CompiledQuery {
+    fn aggregate_result(&self, expr: &Expr) -> Result<Option<&DataType>, Reason> {
+        let Expr::Alias(alias) = expr else {
+            return Err(Reason::UnknownLineage);
+        };
+        self.aggregate_results
+            .get(&alias.name)
+            .map(Option::as_ref)
+            .ok_or(Reason::UnknownLineage)
+    }
+
     pub fn assess_backend(&self, target: &BackendTarget) -> CapabilityReport {
         let mut details = requirements::collect(self);
         for detail in &mut details {

@@ -150,7 +150,7 @@ pub struct CompiledQuery {
     capability_set: &'static str,
     tables: Vec<usize>,
     table_names: Vec<String>,
-    aggregate_results: Vec<Option<DataType>>,
+    aggregate_results: BTreeMap<String, Option<DataType>>,
 }
 
 impl CompiledQuery {

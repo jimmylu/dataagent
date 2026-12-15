@@ -16,6 +16,7 @@ pub enum Model {
     ActivityEvents,
     RollingEvents,
     StoreSales,
+    StoreLines,
 }
 
 fn template(bytes: &[u8]) -> Result<CompileRequest, Error> {
@@ -38,6 +39,7 @@ impl Model {
             Self::ActivityEvents => include_bytes!("models/activity_events.json"),
             Self::RollingEvents => include_bytes!("models/rolling_events.json"),
             Self::StoreSales => include_bytes!("models/store_sales.json"),
+            Self::StoreLines => include_bytes!("models/store_lines.json"),
         })?;
         let plans = match self {
             Self::Items => {
@@ -56,6 +58,7 @@ impl Model {
             Self::ActivityEvents => to_date(&mut request)?,
             Self::RollingEvents => rolling(&mut request)?,
             Self::StoreSales => ranking(&mut request)?,
+            Self::StoreLines => fixed_grain(&mut request)?,
         };
         let [table]: [Table; 1] = request
             .catalog
@@ -64,6 +67,24 @@ impl Model {
             .map_err(|_| Error::Configuration)?;
         Ok((table, plans))
     }
+}
+
+fn fixed_grain(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {
+    let projection = request
+        .query
+        .strip_suffix(" WHERE store_id < 90 GROUP BY region, store_id ORDER BY region, store_id")
+        .ok_or(Error::Configuration)?
+        .to_owned();
+    let mut plans = vec![plan(request)?];
+    request.query.push_str(" LIMIT 1");
+    plans.push(plan(request)?);
+    for predicate in ["store_id = 11", "store_id < 0"] {
+        request.query = format!(
+            "{projection} WHERE {predicate} GROUP BY region, store_id ORDER BY region, store_id"
+        );
+        plans.push(plan(request)?);
+    }
+    Ok(plans)
 }
 
 fn ranking(request: &mut CompileRequest) -> Result<Vec<CompiledQuery>, Error> {

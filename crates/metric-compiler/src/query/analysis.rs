@@ -63,6 +63,7 @@ pub(crate) enum Analysis {
     ToDate(TimeGrain),
     Rolling(RollingWindow),
     Ranked { top_n: Option<i64> },
+    Fixed(usize),
 }
 
 impl Analysis {
@@ -115,7 +116,20 @@ impl Analysis {
                 (MeasureMode::Rank(rank), Self::Aggregate) => Self::Ranked {
                     top_n: ranking::finish(name, rank, outputs, groups, qualify, order)?,
                 },
-                _ => return Err(error(ErrorCode::InvalidQuery, "分析模式不能混用或重复排名")),
+                (MeasureMode::Fixed { dimension, .. }, Self::Aggregate)
+                    if groups.len() > 1 && groups.contains(&dimension) =>
+                {
+                    Self::Fixed(dimension)
+                }
+                (MeasureMode::Fixed { dimension, .. }, Self::Fixed(key)) if dimension == key => {
+                    continue;
+                }
+                _ => {
+                    return Err(error(
+                        ErrorCode::InvalidQuery,
+                        "分析模式、固定粒度或排名组合不合法",
+                    ));
+                }
             };
         }
         if qualify.is_some() && !matches!(analysis, Self::Ranked { .. }) {
