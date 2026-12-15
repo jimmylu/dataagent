@@ -6,7 +6,7 @@
 
 [M6 完成后的仓库架构复盘](plans/2026-12-15-m6-architecture-review/README.md) 记录进入 M7 前的架构风险、验收缺口和建议改进顺序。
 
-M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。后续按 **M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。[038 模型目录与不可变版本](plans/2026-12-13-semantic-compile-roadmap.md#m7-指标资产管理与服务治理) 待设计确认。现有编译入口保持离线、零扫描。
+M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。后续按 **M7 指标资产管理与服务治理 → M5 多引擎一致性** 推进。[M7 整体设计草案](plans/2026-12-15-m7-asset-governance-design/README.md) 待人工评审，[038 模型目录与不可变版本](plans/2026-12-13-semantic-compile-roadmap.md#m7-指标资产管理与服务治理) 暂停实施。现有编译入口保持离线、零扫描。
 
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
