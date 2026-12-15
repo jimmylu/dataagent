@@ -14,7 +14,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
-mod registry;
+pub(crate) mod registry;
 use registry::{Admission, Registry};
 
 pub fn query_routes(reader: BoundReader, token: &str) -> Result<Router, Error> {
@@ -39,7 +39,7 @@ struct Service {
     registry: Mutex<Registry>,
 }
 
-struct Disconnect(CancelHandle);
+pub(crate) struct Disconnect(pub(crate) CancelHandle);
 
 impl Drop for Disconnect {
     fn drop(&mut self) {

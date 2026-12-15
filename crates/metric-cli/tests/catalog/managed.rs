@@ -1,0 +1,285 @@
+use super::*;
+use mysql::prelude::Queryable;
+use uuid::Uuid;
+
+#[tokio::test]
+#[ignore = "requires local PostgreSQL tools and Docker with Doris 4.1.3"]
+async fn managed_inventory() -> TestResult {
+    let (cluster, port) = database()?;
+    let run = |script: &str| sql(&cluster, &port.to_string(), script);
+    run(&std::fs::read_to_string("../metric-catalog/managed.sql")?)?;
+    run("GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
+    let cases = oracle::closing::cases().await?;
+    let fixture: Value = serde_json::from_slice(oracle::closing::REQUEST)?;
+    let table = &fixture["catalog"]["tables"][0];
+    let config = json!({
+        "database":{"port":port,"user":"catalog_test","dbname":"postgres"},
+        "sources":[{"workspace":"shop","id":"stock","version":1,"table":table}],
+        "identities":[
+            {"workspace":"shop","actor":"owner","token":TOKEN,"write":true,"sources":["stock"],
+             "managed":{"publish":true,"rollback":true,"execute":true,"historical":true}},
+            {"workspace":"shop","actor":"user","token":OTHER,"write":true,"sources":["stock"],"managed":{"execute":true}}
+        ]
+    });
+    let (_container, options, mut admin) = cluster::start(oracle::BUILD)?;
+    let password = Uuid::new_v4().to_string();
+    admin.query_drop("CREATE DATABASE readonly_lab")?;
+    admin.query_drop("USE readonly_lab")?;
+    admin.query_drop(format!(
+        "CREATE USER 'metric_reader'@'%' IDENTIFIED BY '{password}'"
+    ))?;
+    cluster::load_table(&mut admin, "stock_detail", oracle::closing::snapshots()?)?;
+    admin.query_drop("GRANT SELECT_PRIV ON readonly_lab.stock_detail TO 'metric_reader'@'%'")?;
+    let mut managed = json!({"workspace":"shop","source":"stock","source_version":1,
+        "bindings":[{"version":7,"reader":{"model":"inventory_snapshots","table":"stock_detail",
+        "port":mysql::Opts::from(options).get_tcp_port(),"grain":true,"columns":{},
+        "max_rows":20,"max_bytes":4096,"timeout_secs":15}}]});
+    for column in table["columns"].as_array().ok_or("columns")? {
+        managed["bindings"][0]["reader"]["columns"][column["name"].as_str().ok_or("name")?] =
+            json!(true);
+    }
+    let server = start(Some(&config), Some((&managed, &password)))?;
+    let mut draft = json!({"name":"inventory_metrics","definition":fixture["metric_view"]["definition"],
+        "expected_head":0,"sources":[{"id":"stock","version":1}],
+        "queries":[{"name":"regional","sql":fixture["query"]}]});
+    success(call(
+        &server.1,
+        TOKEN,
+        &["create", "--request", "-", "--key", "one"],
+        &draft,
+    )?)?;
+    let publish = |revision: i64, expected: i64, key: &str, token: &str| {
+        call(
+            &server.1,
+            token,
+            &[
+                "publish",
+                "inventory_metrics",
+                "--request",
+                "-",
+                "--key",
+                key,
+            ],
+            &json!({"revision":revision,"expected_publication":expected,"expected_binding_version":7}),
+        )
+    };
+    rejected(publish(1, 0, "first", OTHER)?, 2, "FORBIDDEN")?;
+    let first = success(publish(1, 0, "first", TOKEN)?)?;
+    assert_eq!(first["publication"], 1);
+    let request = json!({"model":"inventory_metrics","query_name":"regional"});
+    let id = Uuid::new_v4().to_string();
+    let query = ["query", "--id", &id, "--request", "-"];
+    let result = success(call(&server.1, OTHER, &query, &request)?)?;
+    assert_eq!(result["binding_version"], 7);
+    assert_eq!(result["query_id"], id);
+    let compare = |name: &str, result: &Value| -> TestResult {
+        let case = cases.iter().find(|case| case.name == name).ok_or("case")?;
+        case.compare(
+            &serde_json::from_value::<Vec<_>>(result["schema"].clone())?,
+            &serde_json::from_value(result["rows"].clone())?,
+        )?;
+        println!("{name} {result}");
+        Ok(())
+    };
+    compare("closing_regions", &result)?;
+    rejected(call(&server.1, TOKEN, &query, &request)?, 2, "CONFLICT")?;
+    let query = ["query", "--request", "-"];
+    let mut injected = request.clone();
+    injected["sql"] = json!("SELECT 1");
+    rejected(
+        call(&server.1, OTHER, &query, &injected)?,
+        2,
+        "INVALID_REQUEST",
+    )?;
+    let leap_sql = fixture["query"]
+        .as_str()
+        .ok_or("query")?
+        .replace("2024-03-03", "2024-03-01");
+    draft["expected_head"] = json!(1);
+    draft["queries"]
+        .as_array_mut()
+        .ok_or("queries")?
+        .push(json!({"name":"leap","sql":leap_sql}));
+    let save = |body: &Value, key: &str| {
+        call(
+            &server.1,
+            TOKEN,
+            &["save", "inventory_metrics", "--request", "-", "--key", key],
+            body,
+        )
+    };
+    success(save(&draft, "two")?)?;
+    let (one, two) = std::thread::scope(|scope| {
+        let thread =
+            scope.spawn(|| publish(2, 1, "next", TOKEN).map_err(|error| error.to_string()));
+        let second = publish(2, 1, "competing", TOKEN);
+        (thread.join(), second)
+    });
+    let one = one.map_err(|_| "worker")??;
+    let two = two?;
+    let (winner, loser) = if one.status.success() {
+        (one, two)
+    } else {
+        (two, one)
+    };
+    assert_eq!(success(winner)?["publication"], 2);
+    rejected(loser, 2, "CONFLICT")?;
+    assert_eq!(success(publish(1, 0, "first", TOKEN)?)?, first);
+    let mut historical = request.clone();
+    historical["publication"] = json!(1);
+    rejected(call(&server.1, OTHER, &query, &historical)?, 2, "FORBIDDEN")?;
+    assert_eq!(
+        success(call(&server.1, TOKEN, &query, &historical)?)?["revision"],
+        1
+    );
+    let leap = json!({"model":"inventory_metrics","query_name":"leap"});
+    let current = success(call(&server.1, OTHER, &query, &leap)?)?;
+    assert_eq!(current["publication"], 2);
+    compare("closing_leap", &current)?;
+    draft["expected_head"] = json!(2);
+    draft["queries"]
+        .as_array_mut()
+        .ok_or("queries")?
+        .push(json!({"name":"invalid","sql":leap_sql.replace("2024-02-28","2024-02-27")}));
+    success(save(&draft, "three")?)?;
+    rejected(publish(3, 2, "invalid", TOKEN)?, 2, "POLICY_BLOCKED")?;
+    draft["expected_head"] = json!(3);
+    draft["queries"] = json!([{"name":"regional","sql":fixture["query"]}]);
+    success(save(&draft, "four")?)?;
+    rejected(publish(4, 2, "breaking", TOKEN)?, 2, "BREAKING_CHANGE")?;
+    draft["expected_head"] = json!(4);
+    draft["queries"] = json!([{"name":"regional","sql":leap_sql},{"name":"leap","sql":leap_sql}]);
+    success(save(&draft, "five")?)?;
+    rejected(publish(5, 2, "review", TOKEN)?, 2, "REVIEW_REQUIRED")?;
+    let rollback = [
+        "rollback",
+        "inventory_metrics",
+        "--request",
+        "-",
+        "--key",
+        "restore",
+    ];
+    let intent = json!({"publication":1,"expected_publication":2,"reason":"incident"});
+    rejected(call(&server.1, OTHER, &rollback, &intent)?, 2, "FORBIDDEN")?;
+    let mut missing = managed.clone();
+    missing["bindings"][0]["version"] = json!(8);
+    let missing_server = start(Some(&config), Some((&missing, &password)))?;
+    rejected(
+        call(&missing_server.1, TOKEN, &rollback, &intent)?,
+        2,
+        "BINDING_MISMATCH",
+    )?;
+    drop(missing_server);
+    let pinned = Uuid::new_v4().to_string();
+    run(&format!(
+        "CREATE SEQUENCE metric.gate;
+        GRANT USAGE,SELECT ON metric.gate TO catalog_test;
+        CREATE FUNCTION metric.pause_query() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM nextval('metric.gate');
+            WHILE (SELECT last_value FROM metric.gate) < 2 LOOP
+                PERFORM pg_sleep(0.01);
+            END LOOP;
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER pause_query BEFORE INSERT ON metric.admissions FOR EACH ROW
+          WHEN (NEW.query_id = '{pinned}') EXECUTE FUNCTION metric.pause_query()"
+    ))?;
+    let restored = std::thread::scope(|scope| -> TestResult<Value> {
+        let flight = scope.spawn(|| {
+            call(
+                &server.1,
+                OTHER,
+                &["query", "--id", &pinned, "--request", "-"],
+                &leap,
+            )
+            .map_err(|error| error.to_string())
+        });
+        run(
+            "SET statement_timeout=4000; DO $$ BEGIN WHILE NOT (SELECT is_called FROM metric.gate)
+            LOOP PERFORM pg_sleep(0.01); END LOOP; END $$",
+        )?;
+        let restored = success(call(&server.1, TOKEN, &rollback, &intent)?)?;
+        run("SELECT nextval('metric.gate')")?;
+        let result = success(flight.join().map_err(|_| "worker")??)?;
+        assert_eq!(result["publication"], 2);
+        compare("closing_leap", &result)?;
+        Ok(restored)
+    })?;
+    assert_eq!(restored["publication"], 3);
+    assert_eq!(restored["revision"], 1);
+    assert_eq!(restored["removed_queries"], json!(["leap"]));
+    historical["publication"] = json!(2);
+    rejected(call(&server.1, TOKEN, &query, &historical)?, 2, "FORBIDDEN")?;
+    rejected(call(&server.1, TOKEN, &query, &leap)?, 2, "NOT_FOUND")?;
+    let history = ["history", "inventory_metrics"];
+    assert_eq!(
+        success(call(&server.1, TOKEN, &history, &Value::Null)?)?["publications"][0],
+        restored
+    );
+    drop(server);
+    let mut drift = managed.clone();
+    drift["bindings"][0]["reader"]["table"] = json!("changed");
+    let changed = start(Some(&config), Some((&drift, &password)))?;
+    rejected(
+        call(&changed.1, TOKEN, &query, &request)?,
+        2,
+        "BINDING_MISMATCH",
+    )?;
+    drop(changed);
+    let server = start(Some(&config), Some((&managed, &password)))?;
+    assert_eq!(
+        success(call(&server.1, TOKEN, &query, &request)?)?["publication"],
+        3
+    );
+    run("REVOKE INSERT ON metric.admissions FROM catalog_test")?;
+    rejected(
+        call(&server.1, TOKEN, &query, &request)?,
+        1,
+        "CATALOG_UNAVAILABLE",
+    )?;
+    run("GRANT INSERT ON metric.admissions TO catalog_test")?;
+    admin.query_drop("DROP TABLE stock_detail")?;
+    let failed = json!({"revision":2,"expected_publication":3,"expected_binding_version":7});
+    rejected(
+        call(
+            &server.1,
+            TOKEN,
+            &[
+                "publish",
+                "inventory_metrics",
+                "--request",
+                "-",
+                "--key",
+                "drift",
+            ],
+            &failed,
+        )?,
+        2,
+        "POLICY_BLOCKED",
+    )?;
+    rejected(
+        call(&server.1, TOKEN, &query, &request)?,
+        2,
+        "POLICY_BLOCKED",
+    )?;
+    assert_eq!(
+        success(call(&server.1, TOKEN, &history, &Value::Null)?)?["publications"][0],
+        restored
+    );
+    run("REVOKE INSERT ON metric.completions FROM catalog_test")?;
+    rejected(
+        call(&server.1, TOKEN, &query, &request)?,
+        1,
+        "CATALOG_UNAVAILABLE",
+    )?;
+    run("GRANT INSERT ON metric.completions TO catalog_test")?;
+    rejected(
+        call(&server.1, TOKEN, &query, &request)?,
+        1,
+        "CATALOG_UNAVAILABLE",
+    )?;
+    drop(server);
+    assert!(start(Some(&config), Some((&managed, &password))).is_err());
+    Ok(())
+}

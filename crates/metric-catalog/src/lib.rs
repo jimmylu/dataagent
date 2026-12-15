@@ -12,6 +12,7 @@ mod store;
 
 pub use change::Report;
 use snapshot::{Draft, Snapshot};
+pub use store::managed::{Deployment, Publication, Ticket};
 pub use store::{ModelHead, Revision, VersionLineage};
 
 #[cfg(test)]
@@ -26,6 +27,12 @@ pub enum Error {
     Conflict,
     TooLarge,
     Model,
+    Binding,
+    Policy,
+    Breaking,
+    Review,
+    Backend,
+    Timeout,
     Unavailable,
 }
 
@@ -68,13 +75,25 @@ struct Identity {
     actor: String,
     token: String,
     write: bool,
+    #[serde(default, deserialize_with = "metric_compiler::contract::object")]
+    managed: Grants,
     sources: BTreeSet<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Grants {
+    publish: bool,
+    rollback: bool,
+    execute: bool,
+    historical: bool,
 }
 
 struct Principal {
     workspace: String,
     actor: String,
     write: bool,
+    managed: Grants,
     sources: BTreeSet<String>,
 }
 
@@ -138,6 +157,7 @@ impl Directory {
                 workspace: identity.workspace,
                 actor: identity.actor,
                 write: identity.write,
+                managed: identity.managed,
                 sources: identity.sources,
             };
             if identities.insert(digest, Arc::new(principal)).is_some() {

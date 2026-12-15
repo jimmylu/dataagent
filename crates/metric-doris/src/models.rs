@@ -7,7 +7,7 @@ use super::Error;
 
 mod permits;
 
-#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Model {
     #[default]

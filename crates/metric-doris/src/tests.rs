@@ -269,6 +269,25 @@ fn offline(binding: ItemsBinding) -> Result<BoundReader, Error> {
 }
 
 #[test]
+fn preflight_all_queries() -> TestResult {
+    let reader = offline(binding()?)?;
+    assert_eq!(reader.preflight(&[]), Err(Error::InvalidRequest));
+    let mut other = request()?;
+    other.query.push_str(" WHERE category > 101");
+    assert_eq!(
+        reader.preflight(&[request()?, other]),
+        Err(Error::Rejected(Reason::UnverifiedCombination))
+    );
+    let mut lost = binding()?;
+    lost.grain = Some(false);
+    assert_eq!(
+        offline(lost)?.preflight(&[request()?]),
+        Err(Error::Rejected(Reason::DataLoss))
+    );
+    Ok(())
+}
+
+#[test]
 fn restricts_source_binding() -> TestResult {
     for table in ["", "a.b", "a`b", "a b", "a' OR 1", "a\n"] {
         assert!(matches!(

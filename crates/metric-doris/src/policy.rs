@@ -72,6 +72,16 @@ impl LocalReader {
 }
 
 impl BoundReader {
+    pub fn preflight(&self, requests: &[CompileRequest]) -> Result<(), Error> {
+        if requests.is_empty() {
+            return Err(Error::InvalidRequest);
+        }
+        for request in requests {
+            self.prepare(request)?;
+        }
+        self.verify(&mut self.reader.connect()?)
+    }
+
     pub fn timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.reader.limits.timeout_secs.into())
     }

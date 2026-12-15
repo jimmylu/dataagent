@@ -13,16 +13,25 @@ use metric_compiler::contract::MAX_REQUEST_BYTES;
 use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
 
+mod managed;
+use managed::Managed;
+pub use managed::managed_routes;
+
 struct Service {
     directory: Arc<Directory>,
+    managed: Option<Arc<Managed>>,
     slots: Semaphore,
 }
 
 pub async fn catalog_routes(directory: Directory) -> Result<Router, Error> {
+    routes(directory, None).await
+}
+
+async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<Router, Error> {
     timeout(Duration::from_secs(5), directory.check())
         .await
         .map_err(|_| Error::Unavailable)??;
-    Ok(Router::new()
+    let mut router = Router::new()
         .route("/v1/assets/models", get(handle).post(handle))
         .route("/v1/assets/models/{name}/revisions", post(handle))
         .route("/v1/assets/models/{name}/revisions/{revision}", get(handle))
@@ -30,11 +39,21 @@ pub async fn catalog_routes(directory: Directory) -> Result<Router, Error> {
             "/v1/assets/models/{name}/revisions/{revision}/lineage",
             get(handle),
         )
-        .route("/v1/assets/models/{name}/check", post(handle))
-        .with_state(Arc::new(Service {
-            directory: Arc::new(directory),
-            slots: Semaphore::new(8),
-        })))
+        .route("/v1/assets/models/{name}/check", post(handle));
+    if managed.is_some() {
+        router = router
+            .route(
+                "/v1/assets/models/{name}/publications",
+                get(handle).post(handle),
+            )
+            .route("/v1/assets/models/{name}/rollback", post(handle))
+            .route("/v1/assets/queries/{id}", post(handle));
+    }
+    Ok(router.with_state(Arc::new(Service {
+        directory: Arc::new(directory),
+        managed,
+        slots: Semaphore::new(8),
+    })))
 }
 
 fn failure(status: StatusCode, code: &str) -> Response {
@@ -50,6 +69,12 @@ fn error_response(error: Error) -> Response {
         Error::Conflict => (StatusCode::CONFLICT, "CONFLICT"),
         Error::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT"),
         Error::Model => (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_MODEL"),
+        Error::Policy => (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+        Error::Binding => (StatusCode::UNPROCESSABLE_ENTITY, "BINDING_MISMATCH"),
+        Error::Breaking => (StatusCode::UNPROCESSABLE_ENTITY, "BREAKING_CHANGE"),
+        Error::Review => (StatusCode::UNPROCESSABLE_ENTITY, "REVIEW_REQUIRED"),
+        Error::Backend => (StatusCode::BAD_GATEWAY, "BACKEND_FAILED"),
+        Error::Timeout => (StatusCode::GATEWAY_TIMEOUT, "TIMEOUT"),
         Error::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "CATALOG_UNAVAILABLE"),
     };
     failure(status, code)
@@ -92,6 +117,13 @@ async fn handle(
         if !params.is_empty() {
             return Err(Error::Invalid);
         }
+        if request.method() != Method::POST && request.uri().path().ends_with("/publications") {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            let publications = session
+                .history(&managed.deployment, name.ok_or(Error::Invalid)?)
+                .await?;
+            return Ok(Json(json!({"publications":publications})).into_response());
+        }
         if let Some(revision) = path.get("revision") {
             let number = revision.parse().map_err(|_| Error::Invalid)?;
             let name = name.ok_or(Error::Invalid)?;
@@ -111,12 +143,24 @@ async fn handle(
         let bytes = to_bytes(body, MAX_REQUEST_BYTES)
             .await
             .map_err(|_| Error::TooLarge)?;
+        if let Some(raw) = path.get("id") {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            return managed.submit(session, raw, bytes).await;
+        }
         if parts.uri.path().ends_with("/check") {
             return Ok(
                 Json(session.check(name.ok_or(Error::Invalid)?, &bytes).await?).into_response(),
             );
         }
         let key = unique(&parts.headers, "idempotency-key").ok_or(Error::Invalid)?;
+        let rollback = parts.uri.path().ends_with("/rollback");
+        if rollback || parts.uri.path().ends_with("/publications") {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            let result = managed
+                .publish(&session, name.ok_or(Error::Invalid)?, key, rollback, &bytes)
+                .await?;
+            return Ok((StatusCode::CREATED, Json(result)).into_response());
+        }
         let result = session.write(name, key, &bytes).await?;
         Ok((StatusCode::CREATED, Json(result)).into_response())
     };

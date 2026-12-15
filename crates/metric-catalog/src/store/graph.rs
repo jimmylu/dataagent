@@ -199,7 +199,7 @@ impl Session {
         bounded(report)
     }
 
-    async fn consumers(
+    pub(super) async fn consumers(
         &self,
         transaction: &Transaction<'_>,
         candidate: &Snapshot,

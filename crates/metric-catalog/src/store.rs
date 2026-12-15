@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 
 mod graph;
+pub(crate) mod managed;
 pub use graph::VersionLineage;
 
 use super::{Directory, Draft, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};
@@ -49,6 +50,13 @@ impl Directory {
         ).await?;
         Ok(())
     }
+}
+
+fn valid_key(key: &str) -> bool {
+    (1..=64).contains(&key.len())
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 fn checksum(revision: i64, text: &str) -> Vec<u8> {
@@ -203,11 +211,7 @@ impl Session {
         if !self.principal.write {
             return Err(Error::Forbidden);
         }
-        if !(1..=64).contains(&key.len())
-            || !key
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        {
+        if !valid_key(key) {
             return Err(Error::Invalid);
         }
         let draft = Draft::parse(bytes)?;

@@ -27,6 +27,25 @@ pub enum Command {
         #[arg(long)]
         request: PathBuf,
     },
+    Publish {
+        name: String,
+        #[command(flatten)]
+        input: WriteArgs,
+    },
+    Rollback {
+        name: String,
+        #[command(flatten)]
+        input: WriteArgs,
+    },
+    History {
+        name: String,
+    },
+    Query {
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long)]
+        id: Option<String>,
+    },
     List {
         #[arg(long)]
         after: Option<String>,
@@ -72,6 +91,26 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
         Command::Create(input) => write(url, input)?,
         Command::Save { name, input } if valid_name(&name) => {
             write(format!("{url}/{name}/revisions"), input)?
+        }
+        Command::Publish { name, input } if valid_name(&name) => {
+            write(format!("{url}/{name}/publications"), input)?
+        }
+        Command::Rollback { name, input } if valid_name(&name) => {
+            write(format!("{url}/{name}/rollback"), input)?
+        }
+        Command::History { name } if valid_name(&name) => {
+            client.get(format!("{url}/{name}/publications"))
+        }
+        Command::Query { request, id } => {
+            let raw = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            if !uuid::Uuid::parse_str(&raw).is_ok_and(|id| id.to_string() == raw) {
+                return Err(Failure::Input);
+            }
+            let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
+            client
+                .post(format!("http://{address}/v1/assets/queries/{raw}"))
+                .header("Content-Type", "application/json")
+                .body(body)
         }
         Command::Show { name, revision } if valid_name(&name) && revision > 0 => {
             client.get(format!("{url}/{name}/revisions/{revision}"))

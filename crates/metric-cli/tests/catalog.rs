@@ -4,6 +4,13 @@ use std::process::{Child, Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
+#[path = "../../test-support/doris.rs"]
+pub mod cluster;
+#[path = "catalog/managed.rs"]
+mod managed;
+#[path = "../../test-support/oracle.rs"]
+pub mod oracle;
+
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
@@ -22,8 +29,18 @@ impl Drop for Server {
 }
 
 fn serve(config: Option<&Value>) -> TestResult<Server> {
+    start(config, None)
+}
+
+fn start(config: Option<&Value>, managed: Option<(&Value, &str)>) -> TestResult<Server> {
     let mut command = metric();
     command.args(["serve", "--bind", "127.0.0.1:0"]);
+    if let Some((config, password)) = managed {
+        command
+            .arg("--enable-managed")
+            .env("METRIC_MANAGED_CONFIG", config.to_string())
+            .env("METRIC_DORIS_PASSWORD", password);
+    }
     if let Some(config) = config {
         command
             .arg("--enable-catalog")
@@ -83,6 +100,36 @@ fn catalog_mode() -> TestResult {
         assert!(!output.status.success());
         assert!(!String::from_utf8(output.stderr)?.contains("METRIC_CATALOG_CONFIG"));
     }
+    Ok(())
+}
+
+#[test]
+fn managed_mode() -> TestResult {
+    for command in ["publish", "history", "rollback", "query"] {
+        assert!(
+            metric()
+                .args(["model", command, "--help"])
+                .output()?
+                .status
+                .success()
+        );
+    }
+    assert!(
+        !metric()
+            .args(["serve", "--enable-managed"])
+            .output()?
+            .status
+            .success()
+    );
+    assert!(
+        !metric()
+            .args(["serve", "--enable-catalog", "--enable-managed"])
+            .env_remove("METRIC_MANAGED_CONFIG")
+            .env_remove("METRIC_CATALOG_CONFIG")
+            .output()?
+            .status
+            .success()
+    );
     Ok(())
 }
 

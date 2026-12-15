@@ -47,6 +47,14 @@ pub struct Report {
 }
 
 impl Report {
+    pub(crate) fn approve(&self, reviewed: bool) -> Result<(), Error> {
+        match self.verdict {
+            Verdict::Breaking => Err(Error::Breaking),
+            Verdict::Review if !reviewed => Err(Error::Review),
+            _ => Ok(()),
+        }
+    }
+
     fn record(&mut self, path: &str, verdict: Verdict, reason: &'static str) {
         self.verdict = self.verdict.max(verdict);
         self.changes.insert(path.into(), Change { verdict, reason });

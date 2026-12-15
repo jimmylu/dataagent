@@ -142,7 +142,6 @@ impl LocalReader {
         Conn::new(self.options.clone()).map_err(|_| Error::Connection)
     }
 
-    #[cfg(test)]
     fn connect(&self) -> Result<Conn, Error> {
         let mut connection = Conn::new(self.options.clone()).map_err(|_| Error::Connection)?;
         self.configure(&mut connection)?;

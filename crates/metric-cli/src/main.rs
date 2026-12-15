@@ -37,6 +37,12 @@ enum Commands {
             help = "仅在回环地址启用模型目录"
         )]
         enable_catalog: bool,
+        #[arg(
+            long,
+            requires = "enable_catalog",
+            help = "启用模型发布、回滚和固定版本查询"
+        )]
+        enable_managed: bool,
     },
 }
 
@@ -66,6 +72,7 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
             bind,
             enable_query,
             enable_catalog,
+            enable_managed,
         } => {
             let mut app = metric_api::app()?;
             if enable_catalog {
@@ -77,11 +84,13 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
                     std::env::var("METRIC_CATALOG_PASSWORD").map_err(|_| "缺少目录密码")?;
                 let directory = metric_catalog::Directory::new(&config, &password)
                     .map_err(|_| "目录配置无效")?;
-                app = app.merge(
+                app = app.merge(if enable_managed {
+                    query::managed(directory).await?
+                } else {
                     metric_api::catalog_routes(directory)
                         .await
-                        .map_err(|_| "目录不可用")?,
-                );
+                        .map_err(|_| "目录不可用")?
+                });
             }
             if enable_query {
                 if !bind.ip().is_loopback() {

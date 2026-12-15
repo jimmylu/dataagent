@@ -6,14 +6,14 @@ use uuid::Uuid;
 const CAPACITY: usize = 2;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Admission {
+pub(crate) enum Admission {
     Blocked,
     Duplicate,
     Busy,
 }
 
 #[derive(Default)]
-pub(super) struct Registry {
+pub(crate) struct Registry {
     active: HashMap<Uuid, Job>,
     blocked: bool,
 }
@@ -24,7 +24,7 @@ struct Job {
 }
 
 impl Registry {
-    pub(super) fn register(&mut self, id: Uuid, handle: CancelHandle) -> Result<(), Admission> {
+    pub(crate) fn register(&mut self, id: Uuid, handle: CancelHandle) -> Result<(), Admission> {
         if self.blocked {
             return Err(Admission::Blocked);
         }
@@ -53,7 +53,7 @@ impl Registry {
         true
     }
 
-    pub(super) fn finish<T>(
+    pub(crate) fn finish<T>(
         &mut self,
         id: Uuid,
         result: Option<Result<T, Error>>,

@@ -76,9 +76,44 @@ target/debug/metric model lineage sales_metrics 1
 target/debug/metric model check sales_metrics --request sales.json
 ```
 
-从 `graph.dependencies["query/total"]` 沿直接依赖查看输出、度量、列和行集。`check` 只读，按 `verdict` 区分 `compatible`、`review` 和 `breaking`。检查成功时 CLI 退出 0，自动化需读取判定。`affected_queries` 列出受影响的旧查询及示例路径，`downstream` 列出固定旧版本的下游，未登记 SQL 的影响未知。当前无发布指针，基线为最新保存版本。
+从 `graph.dependencies["query/total"]` 沿直接依赖查看输出、度量、列和行集。`check` 只读，按 `verdict` 区分 `compatible`、`review` 和 `breaking`。检查成功时 CLI 退出 0，自动化需读取判定。`affected_queries` 列出受影响的旧查询及示例路径，`downstream` 列出固定旧版本的下游，未登记 SQL 的影响未知。`check` 基线为最新保存版本，发布时另对当前发布做检查。
 
 下游可在来源条目内添加 `"upstream":{"model":"sales_metrics","revision":1,"query":"total"}`。该来源的受信列必须与查询输出逐列一致，本例要求 `total int64` 可空。服务校验声明与权限，不搬运查询结果。上游改版后须显式保存新下游版本才能改用新合同。
+
+### 发布与固定版本查询
+
+[040 受管模式](specs/040-managed-publications/spec.md) 在格式 2 目录上独立启用。管理员运行一次 `psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/managed.sql` 并执行以下授权。
+
+```sql
+GRANT SELECT, INSERT ON metric.bindings, metric.publications, metric.admissions, metric.completions TO metric_service;
+```
+
+示例使用[库存模型](crates/metric-doris/src/models/inventory_snapshots.json)。目录 `sources` 中配置 `workspace=shop`、`id=stock`、`version=1`，`table` 取样例 `catalog.tables[0]`。在有 `stock` 权限的身份中按需添加 `"managed":{"publish":true,"rollback":true,"execute":true,"historical":true}`。四项独立授权，默认关闭。先准备 028 要求的本机 Doris 明细表、只读账号及 `METRIC_DORIS_PASSWORD`。以下 `METRIC_MANAGED_CONFIG` 示例假定回环端口 9030，保真声明须与实际装载一致。
+
+```json
+{
+  "workspace":"shop","source":"stock","source_version":1,
+  "bindings":[{"version":7,"reader":{
+    "model":"inventory_snapshots","port":9030,"table":"stock_detail","grain":true,
+    "columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},
+    "max_rows":20,"max_bytes":4096,"timeout_secs":15
+  }}]
+}
+```
+
+运行 `target/debug/metric serve --enable-catalog --enable-managed --bind 127.0.0.1:8080`。客户端配置沿用目录模式。以下命令假定空目录、具备相应权限并已安装 `jq`。
+
+```sh
+jq '{name:.metric_view.name,expected_head:0,definition:.metric_view.definition,sources:[{id:"stock",version:1}],queries:[{name:"regional",sql:.query}]}' crates/metric-doris/src/models/inventory_snapshots.json |
+  target/debug/metric model create --request - --key inventory-first
+echo '{"revision":1,"expected_publication":0,"expected_binding_version":7}' |
+  target/debug/metric model publish inventory_metrics --request - --key release-first
+target/debug/metric model history inventory_metrics
+echo '{"model":"inventory_metrics","query_name":"regional"}' |
+  target/debug/metric model query --request -
+```
+
+新发布使用绑定列表中的最高版本，旧绑定需保留原非敏感配置。变更物理表、端口、保真声明或预算都要换号。查询可另传 `publication`，只接受已登记的查询名。若已发布第二版，恢复首发可运行 `echo '{"publication":1,"expected_publication":2,"reason":"incident"}' | target/debug/metric model rollback inventory_metrics --request - --key restore-first`。这会追加发布 3，已准入的请求继续使用原发布。查询不自动重试。启动发现未完成或取消未确认的记录会拒绝受管模式，需人工核查，禁止重放业务 SQL。
 
 ## 选择来源
 
