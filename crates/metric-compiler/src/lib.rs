@@ -3,6 +3,7 @@
 pub mod backend;
 pub mod contract;
 mod definition;
+pub mod lineage;
 mod metric_view;
 mod planner;
 mod query;
@@ -233,12 +234,14 @@ impl<'model> From<&'model CompileRequest> for ModelInput<'model> {
 
 pub struct ValidatedModel<'model> {
     definition: definition::BoundDefinition,
+    text: &'model str,
     catalog: &'model Catalog,
 }
 
 pub fn validate_model(input: ModelInput<'_>) -> Result<ValidatedModel<'_>, CompileError> {
     Ok(ValidatedModel {
         definition: definition::bind(&input)?,
+        text: &input.metric_view.definition,
         catalog: input.catalog,
     })
 }

@@ -18,6 +18,15 @@ pub enum Command {
         name: String,
         revision: i64,
     },
+    Lineage {
+        name: String,
+        revision: i64,
+    },
+    Check {
+        name: String,
+        #[arg(long)]
+        request: PathBuf,
+    },
     List {
         #[arg(long)]
         after: Option<String>,
@@ -66,6 +75,16 @@ async fn request(command: Command) -> Result<(u16, Value), Failure> {
         }
         Command::Show { name, revision } if valid_name(&name) && revision > 0 => {
             client.get(format!("{url}/{name}/revisions/{revision}"))
+        }
+        Command::Lineage { name, revision } if valid_name(&name) && revision > 0 => {
+            client.get(format!("{url}/{name}/revisions/{revision}/lineage"))
+        }
+        Command::Check { name, request } if valid_name(&name) => {
+            let body = crate::compile::read(&request, true).map_err(|_| Failure::Input)?;
+            client
+                .post(format!("{url}/{name}/check"))
+                .header("Content-Type", "application/json")
+                .body(body)
         }
         Command::List { after: Some(after) } if valid_name(&after) => {
             client.get(format!("{url}?after={after}"))

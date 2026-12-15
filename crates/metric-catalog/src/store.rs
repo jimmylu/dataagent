@@ -2,7 +2,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tokio_postgres::{Client, NoTls, Row, Transaction};
+use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
+
+mod graph;
+pub use graph::VersionLineage;
 
 use super::{Directory, Draft, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};
 
@@ -37,7 +40,7 @@ impl Directory {
     pub async fn check(&self) -> Result<(), Error> {
         let client = self.connect().await?;
         client
-            .query_one("SELECT version FROM metric.format WHERE version=1", &[])
+            .query_one("SELECT version FROM metric.format WHERE version=2", &[])
             .await?;
         client.batch_execute(
             "SELECT workspace,name,revision,actor,is_create,request_key,request_hash,snapshot,checksum,created_at
@@ -112,10 +115,17 @@ impl Session {
             return Err(Error::Invalid);
         }
         let client = self.directory.connect().await?;
-        self.read(&client, name, revision).await
+        let result = self.read(&client, name, revision).await?;
+        self.verify_links(&client, &result.snapshot).await?;
+        Ok(result)
     }
 
-    async fn read(&self, client: &Client, name: &str, revision: i64) -> Result<Revision, Error> {
+    async fn read(
+        &self,
+        client: &impl GenericClient,
+        name: &str,
+        revision: i64,
+    ) -> Result<Revision, Error> {
         let row = client
             .query_opt(
                 "SELECT revision, created_at::text, snapshot, checksum, actor FROM metric.revisions
@@ -179,7 +189,9 @@ impl Session {
         if row.try_get::<_, &[u8]>(5)? != hash {
             return Err(Error::Conflict);
         }
-        self.restore(name, row).await.map(Some)
+        let result = self.restore(name, row).await?;
+        self.verify_links(client, &result.snapshot).await?;
+        Ok(Some(result))
     }
 
     pub async fn write(
@@ -211,12 +223,14 @@ impl Session {
             return Ok(revision);
         }
         if !create {
-            self.read(&client, &name, head)
+            let previous = self
+                .read(&client, &name, head)
                 .await
                 .map_err(|error| match error {
                     Error::NotFound => Error::Conflict,
                     other => other,
                 })?;
+            self.verify_links(&client, &previous.snapshot).await?;
         }
         let directory = Arc::clone(&self.directory);
         let principal = Arc::clone(&self.principal);
@@ -234,7 +248,14 @@ impl Session {
             return Err(Error::TooLarge);
         }
         let revision = head + 1;
+        self.verify_links(&client, &snapshot).await?;
         let transaction = client.transaction().await?;
+        transaction
+            .query_one(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 39))",
+                &[&self.principal.workspace],
+            )
+            .await?;
         let row = transaction.query_opt(
             "INSERT INTO metric.revisions (workspace,name,revision,actor,is_create,request_key,request_hash,snapshot,checksum)
              SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9
@@ -246,6 +267,7 @@ impl Session {
             ],
         ).await?;
         if let Some(row) = row {
+            graph::check_heads(&transaction, &snapshot).await?;
             pin_sources(&transaction, &snapshot).await?;
             transaction.commit().await?;
             return Ok(Revision {

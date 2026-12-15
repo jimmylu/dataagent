@@ -49,7 +49,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - [036 固定粒度与占比](../specs/036-fixed-grain-share/spec.md) 从同一批过滤后的明细重算区域总额、加权单价和去重买家数。`store_lines` 四个固定计划通过[本机 Doris 与双入口验收](../specs/036-fixed-grain-share/evidence.md)。
 - [037 半可加指标与重聚合](../specs/037-semi-additive/spec.md) 按实体取过滤范围内的最后快照日，再汇总当天库存与余额。`inventory_snapshots` 五个固定计划通过[本机 Doris 与双入口验收](../specs/037-semi-additive/evidence.md)。
 - 037a—037f 对应 [M6 架构复盘](plans/2026-12-15-m6-architecture-review/README.md)。[分析回归](../specs/037a-analysis-regression/evidence.md) 覆盖日截断、跨区快照和固定粒度溢出。[独立模型校验](../specs/037b-model-validation/evidence.md) 可复用绑定结果。[执行许可](../specs/037c-explicit-permits/evidence.md) 保留 11 个模型、52 个计划。[规划与血缘](../specs/037d-planner-lineage/evidence.md)、[查询生命周期](../specs/037e-query-lifecycle/evidence.md) 和[编译基线](../specs/037f-compile-baseline/evidence.md) 支持后续回归验证。
-- `metric serve --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。逻辑来源及表结构由部署侧配置，目录保存版本快照，登记查询只离线编译。尚未提供发布、按版本执行、外部数据目录同步或 `CREATE VIEW ... WITH METRICS` DDL。其他集合操作和更多 JOIN 形式延后。
+- `metric serve --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。[039 血缘与变更检查](../specs/039-lineage-check/spec.md) 支持查询直接依赖、声明固定上游合同和基于最新保存版本的只读检查。逻辑来源及表结构由部署侧配置，目录保存版本快照，登记查询只离线编译。尚未提供发布、按版本执行、外部数据目录同步或 `CREATE VIEW ... WITH METRICS` DDL。其他集合操作和更多 JOIN 形式延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
 - 当前优先交付 Doris。Druid、PrestoDB 的适配、跨引擎差分与本地补偿延至 M7 验收后的 M5。PrestoDB 详细验证随实际适配开展。
 - Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。

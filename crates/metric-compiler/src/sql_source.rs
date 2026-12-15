@@ -15,6 +15,8 @@ use crate::definition::{BoundSource, MAX_COLUMNS, SOURCE_PATH, bind_table, check
 use crate::sql::{self, BoundColumn, Relation, Scope, fold};
 use crate::{CompileError, ErrorCode, Stage};
 
+mod lineage;
+
 const MAX_DERIVED_DEPTH: usize = 8;
 const MAX_CTES: usize = 8;
 

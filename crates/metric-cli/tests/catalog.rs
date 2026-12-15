@@ -86,6 +86,15 @@ fn catalog_mode() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn lineage_commands() -> TestResult {
+    for command in ["lineage", "check"] {
+        let output = metric().args(["model", command, "--help"]).output()?;
+        assert!(output.status.success(), "{output:?}");
+    }
+    Ok(())
+}
+
 fn call(address: &str, token: &str, args: &[&str], body: &Value) -> TestResult<Output> {
     let mut child = metric()
         .arg("model")
@@ -155,9 +164,7 @@ fn sql(root: &Cluster, port: &str, script: &str) -> TestResult {
     Ok(())
 }
 
-#[test]
-#[ignore = "requires local initdb, pg_ctl, psql and a non-root account"]
-fn postgres_revisions() -> TestResult {
+fn database() -> TestResult<(Cluster, u16)> {
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
     let port_text = port.to_string();
     let directory = format!("/tmp/metric-{}", uuid::Uuid::new_v4());
@@ -195,6 +202,14 @@ fn postgres_revisions() -> TestResult {
     run(
         "CREATE ROLE catalog_test LOGIN PASSWORD 'temporary'; GRANT USAGE ON SCHEMA metric TO catalog_test; GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test",
     )?;
+    Ok((cluster, port))
+}
+
+#[test]
+#[ignore = "requires local initdb, pg_ctl, psql and a non-root account"]
+fn postgres_revisions() -> TestResult {
+    let (cluster, port) = database()?;
+    let run = |script: &str| sql(&cluster, &port.to_string(), script);
     let fixture: Value = serde_json::from_str(include_str!(
         "../../metric-doris/src/models/inventory_snapshots.json"
     ))?;
@@ -343,6 +358,46 @@ fn postgres_revisions() -> TestResult {
         )?)?,
         second
     );
+    let mut candidate = retry.clone();
+    candidate["expected_head"] = json!(2);
+    candidate["definition"] = json!(
+        fixture["metric_view"]["definition"]
+            .as_str()
+            .ok_or("definition")?
+            .replace("  - name: warehouse\n    expr: warehouse\n", "")
+    );
+    let check = success(call(
+        &server.1,
+        TOKEN,
+        &["check", "inventory_metrics", "--request", "-"],
+        &candidate,
+    )?)?;
+    assert_eq!(check["verdict"], "breaking");
+    assert_eq!(check["affected_queries"][0]["name"], "regions");
+    assert_eq!(check["affected_queries"][0]["old_sql_valid"], false);
+    assert!(
+        check["affected_queries"][0]["path"]
+            .as_array()
+            .ok_or("missing path")?
+            .contains(&json!("dimension/warehouse"))
+    );
+    rejected(
+        call(
+            &server.1,
+            TOKEN,
+            &[
+                "save",
+                "inventory_metrics",
+                "--request",
+                "-",
+                "--key",
+                "invalid",
+            ],
+            &candidate,
+        )?,
+        2,
+        "INVALID_MODEL",
+    )?;
     body["expected_head"] = json!(2);
     run("REVOKE INSERT ON metric.revisions FROM catalog_test")?;
     rejected(
@@ -372,5 +427,185 @@ fn postgres_revisions() -> TestResult {
     drop(server);
     run("DELETE FROM metric.format")?;
     assert!(serve(Some(&config)).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires local initdb, pg_ctl, psql and a non-root account"]
+fn postgres_lineage() -> TestResult {
+    let (cluster, port) = database()?;
+    let run = |script: &str| sql(&cluster, &port.to_string(), script);
+    const RAW_ONLY: &str = "2123456789abcdef0123456789abcdef";
+    let source = |id: &str| {
+        json!({"workspace":"shop","id":id,"version":1,
+        "table":{"name":"sales","columns":[{"name":"amount","type":"int64","nullable":true}]}})
+    };
+    let config = json!({
+        "database":{"port":port,"user":"catalog_test","dbname":"postgres"},
+        "sources":[source("raw"),source("derived")],
+        "identities":[
+            {"workspace":"shop","actor":"author","token":TOKEN,"write":true,"sources":["raw","derived"]},
+            {"workspace":"shop","actor":"limited","token":OTHER,"write":true,"sources":["derived"]},
+            {"workspace":"shop","actor":"raw_only","token":RAW_ONLY,"write":true,"sources":["raw"]}
+        ]
+    });
+    let server = serve(Some(&config))?;
+    let model = |name: &str, id: &str| {
+        json!({"name":name,"expected_head":0,
+        "definition":"version: 0.1\nsource: sales\nmeasures: [{name: revenue, expr: SUM(amount)}]\n",
+        "sources":[{"id":id,"version":1}],
+        "queries":[{"name":"report","sql":format!("SELECT MEASURE(revenue) AS amount FROM {name}")}]})
+    };
+    let parent = |name: &str| json!({"model":name,"revision":1,"query":"report"});
+    let mut sales = model("orders", "raw");
+    let create_orders = ["create", "--request", "-", "--key", "orders"];
+    let first = success(call(&server.1, TOKEN, &create_orders, &sales)?)?;
+    assert!(first["snapshot"]["sources"][0].get("upstream").is_none());
+    drop(server);
+    run("DROP INDEX metric.revisions_sources;
+         ALTER TABLE metric.format DROP CONSTRAINT format_version_check;
+         UPDATE metric.format SET version=1;
+         ALTER TABLE metric.format ADD CHECK (version=1)")?;
+    assert!(serve(Some(&config)).is_err());
+    run(&std::fs::read_to_string(
+        "../metric-catalog/upgrade-039.sql",
+    )?)?;
+    let server = serve(Some(&config))?;
+    assert_eq!(
+        success(call(&server.1, TOKEN, &create_orders, &sales)?)?,
+        first
+    );
+    let create = |body: &Value, key: &str| {
+        call(
+            &server.1,
+            TOKEN,
+            &["create", "--request", "-", "--key", key],
+            body,
+        )
+    };
+    let mut totals = model("totals", "derived");
+    totals["sources"][0]["upstream"] = parent("missing");
+    rejected(create(&totals, "missing")?, 2, "INVALID_MODEL")?;
+    totals["sources"][0]["upstream"] = parent("totals");
+    rejected(create(&totals, "self")?, 2, "INVALID_MODEL")?;
+    totals["sources"][0]["upstream"] = parent("orders");
+    rejected(
+        call(
+            &server.1,
+            OTHER,
+            &["create", "--request", "-", "--key", "denied"],
+            &totals,
+        )?,
+        2,
+        "FORBIDDEN",
+    )?;
+    let original = success(create(&totals, "totals")?)?;
+    let mut next = model("summary", "derived");
+    next["sources"][0]["upstream"] = parent("totals");
+    success(create(&next, "summary")?)?;
+    let lineage = ["lineage", "totals", "1"];
+    let graph = success(call(&server.1, TOKEN, &lineage, &Value::Null)?)?;
+    assert_eq!(graph["upstream"][0]["upstream"], parent("orders"));
+    assert_eq!(graph["upstream"][0]["table"]["name"], "sales");
+    assert_eq!(
+        graph["upstream"][0]["table"]["columns"],
+        first["snapshot"]["queries"][0]["schema"]
+    );
+    rejected(
+        call(&server.1, OTHER, &lineage, &Value::Null)?,
+        2,
+        "FORBIDDEN",
+    )?;
+    rejected(
+        call(&server.1, OTHER, &["show", "summary", "1"], &Value::Null)?,
+        2,
+        "FORBIDDEN",
+    )?;
+    sales["expected_head"] = json!(1);
+    rejected(
+        call(
+            &server.1,
+            RAW_ONLY,
+            &["check", "orders", "--request", "-"],
+            &sales,
+        )?,
+        2,
+        "FORBIDDEN",
+    )?;
+    let check = |body: &Value| {
+        call(
+            &server.1,
+            TOKEN,
+            &["check", "orders", "--request", "-"],
+            body,
+        )
+    };
+    sales["queries"][0]["sql"] = json!("SELECT MEASURE(revenue) AS cost FROM orders");
+    let report = success(check(&sales)?)?;
+    assert_eq!(report["baseline"], 1);
+    assert_eq!(report["external_sql"], "unknown");
+    assert_eq!(report["verdict"], "breaking");
+    assert_eq!(
+        report["downstream"].as_array().ok_or("downstream")?.len(),
+        2
+    );
+    assert_eq!(report["downstream"][0]["contract_matches"], false);
+    success(call(
+        &server.1,
+        TOKEN,
+        &["save", "orders", "--request", "-", "--key", "save"],
+        &sales,
+    )?)?;
+    rejected(check(&sales)?, 2, "CONFLICT")?;
+    next["name"] = json!("other");
+    next["queries"] = json!([]);
+    next["sources"][0]["upstream"] = json!({"model":"orders","revision":2,"query":"report"});
+    rejected(create(&next, "wrong")?, 2, "INVALID_MODEL")?;
+    sales["expected_head"] = json!(2);
+    sales["sources"][0]["upstream"] = parent("summary");
+    rejected(check(&sales)?, 2, "INVALID_MODEL")?;
+    let save = |name: &str, target: &str| {
+        let mut body = model(name, "raw");
+        body["expected_head"] = json!(1);
+        body["sources"][0]["upstream"] = parent(target);
+        call(
+            &server.1,
+            TOKEN,
+            &["save", name, "--request", "-", "--key", name],
+            &body,
+        )
+    };
+    for name in ["alpha", "beta"] {
+        success(create(&model(name, "raw"), name)?)?;
+    }
+    let (first, second) = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| save("alpha", "beta").map_err(|error| error.to_string()));
+        let second = save("beta", "alpha");
+        (worker.join(), second)
+    });
+    let first = first.map_err(|_| "thread failed")??;
+    let second = second?;
+    let (winner, loser) = if first.status.success() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    success(winner)?;
+    rejected(loser, 2, "INVALID_MODEL")?;
+    drop(server);
+    let server = serve(Some(&config))?;
+    assert_eq!(
+        success(call(&server.1, TOKEN, &lineage, &Value::Null)?)?,
+        graph
+    );
+    assert_eq!(
+        success(call(
+            &server.1,
+            TOKEN,
+            &["show", "totals", "1"],
+            &Value::Null
+        )?)?,
+        original
+    );
     Ok(())
 }

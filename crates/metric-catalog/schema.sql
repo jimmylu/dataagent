@@ -1,9 +1,9 @@
 BEGIN;
 CREATE SCHEMA metric;
 CREATE TABLE metric.format (
-    version integer PRIMARY KEY CHECK (version = 1)
+    version integer PRIMARY KEY CHECK (version = 2)
 );
-INSERT INTO metric.format VALUES (1);
+INSERT INTO metric.format VALUES (2);
 CREATE TABLE metric.source_versions (
     workspace text NOT NULL,
     source_id text NOT NULL,
@@ -25,4 +25,6 @@ CREATE TABLE metric.revisions (
     PRIMARY KEY (workspace, name, revision),
     UNIQUE (workspace, actor, is_create, request_key)
 );
+CREATE INDEX revisions_sources ON metric.revisions USING gin
+    ((snapshot::jsonb -> 'sources') jsonb_path_ops);
 COMMIT;

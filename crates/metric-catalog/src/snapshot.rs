@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use metric_compiler::contract::{
-    Catalog, Column, MetricViewInput, SEMANTIC_PROFILE, object, objects,
+    Catalog, Column, MetricViewInput, SEMANTIC_PROFILE, Table, object, objects,
 };
-use metric_compiler::{ModelInput, validate_model};
+use metric_compiler::{ModelInput, ValidatedModel, validate_model};
 use serde::{Deserialize, Serialize};
 
 use super::{Directory, Error, MAX_REQUEST_BYTES, Principal, valid_name};
@@ -23,11 +23,31 @@ pub(super) struct Draft {
     queries: Vec<Query>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Reference {
-    id: String,
-    version: i64,
+pub(super) struct Reference {
+    pub id: String,
+    pub version: i64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "upstream"
+    )]
+    pub upstream: Option<Upstream>,
+}
+
+fn upstream<'de, Data: serde::Deserializer<'de>>(
+    data: Data,
+) -> Result<Option<Upstream>, Data::Error> {
+    object(data).map(Some)
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Upstream {
+    pub model: String,
+    pub revision: i64,
+    pub query: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -40,8 +60,8 @@ struct Query {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Registered {
-    name: String,
-    sql: String,
+    pub name: String,
+    pub sql: String,
     pub schema: Vec<Column>,
 }
 
@@ -55,7 +75,7 @@ pub(super) struct Snapshot {
     input_dialect: String,
     semantic_profile: String,
     pub metric_view: MetricViewInput,
-    sources: Vec<Reference>,
+    pub sources: Vec<Reference>,
     pub catalog: Catalog,
     pub queries: Vec<Registered>,
 }
@@ -72,10 +92,15 @@ impl Draft {
             || !(0..i64::MAX).contains(&draft.expected_head)
             || !(1..=16).contains(&draft.sources.len())
             || draft.queries.len() > 16
-            || draft
-                .sources
-                .iter()
-                .any(|source| !valid_name(&source.id) || source.version < 1)
+            || draft.sources.iter().any(|source| {
+                !valid_name(&source.id)
+                    || source.version < 1
+                    || source.upstream.as_ref().is_some_and(|target| {
+                        !valid_name(&target.model)
+                            || target.revision < 1
+                            || !valid_name(&target.query)
+                    })
+            })
         {
             return Err(Error::Invalid);
         }
@@ -98,6 +123,12 @@ impl Principal {
 
 impl Directory {
     pub(super) fn snapshot(&self, principal: &Principal, draft: Draft) -> Result<Snapshot, Error> {
+        let mut snapshot = self.prepare(principal, draft)?;
+        snapshot.validate()?;
+        Ok(snapshot)
+    }
+
+    pub(super) fn prepare(&self, principal: &Principal, draft: Draft) -> Result<Snapshot, Error> {
         principal.authorize(&draft.sources)?;
         let mut tables = Vec::new();
         let mut ids = BTreeSet::new();
@@ -112,7 +143,7 @@ impl Directory {
             );
             tables.push(self.sources.get(&key).ok_or(Error::Model)?.clone());
         }
-        let mut snapshot = Snapshot {
+        Ok(Snapshot {
             format: FORMAT,
             compiler: COMPILER.to_owned(),
             workspace: principal.workspace.clone(),
@@ -134,16 +165,23 @@ impl Directory {
                     schema: Vec::new(),
                 })
                 .collect(),
-        };
-        snapshot.validate()?;
-        Ok(snapshot)
+        })
     }
 }
 
 impl Snapshot {
-    pub fn contracts(
-        &self,
-    ) -> impl Iterator<Item = (&str, i64, &metric_compiler::contract::Table)> {
+    pub fn links(&self) -> impl Iterator<Item = (&Reference, &Upstream, &Table)> {
+        self.sources
+            .iter()
+            .zip(&self.catalog.tables)
+            .filter_map(|(source, table)| Some((source, source.upstream.as_ref()?, table)))
+    }
+
+    pub fn query(&self, name: &str) -> Option<&Registered> {
+        self.queries.iter().find(|query| query.name == name)
+    }
+
+    pub fn contracts(&self) -> impl Iterator<Item = (&str, i64, &Table)> {
         self.sources
             .iter()
             .zip(&self.catalog.tables)
@@ -154,7 +192,7 @@ impl Snapshot {
         principal.authorize(&self.sources)
     }
 
-    pub fn validate(&mut self) -> Result<(), Error> {
+    pub fn check_size(&self) -> Result<(), Error> {
         if self.format != FORMAT
             || self.compiler != COMPILER
             || self.sources.len() != self.catalog.tables.len()
@@ -168,6 +206,11 @@ impl Snapshot {
         {
             return Err(Error::TooLarge);
         }
+        Ok(())
+    }
+
+    pub fn model(&self) -> Result<ValidatedModel<'_>, Error> {
+        self.check_size()?;
         let model = validate_model(ModelInput {
             input_dialect: &self.input_dialect,
             semantic_profile: &self.semantic_profile,
@@ -179,13 +222,30 @@ impl Snapshot {
             return Err(Error::Model);
         }
         let mut names = BTreeSet::new();
-        for query in &mut self.queries {
+        for query in &self.queries {
             if !valid_name(&query.name) || !names.insert(&query.name) {
                 return Err(Error::Invalid);
             }
-            let compiled = model.compile(&query.sql).map_err(|_| Error::Model)?;
-            query.schema = compiled.output_schema().to_vec();
         }
-        Ok(())
+        Ok(model)
+    }
+
+    pub fn validate(&mut self) -> Result<(), Error> {
+        let model = self.model()?;
+        let schemas = self
+            .queries
+            .iter()
+            .map(|query| {
+                model
+                    .compile(&query.sql)
+                    .map(|compiled| compiled.output_schema().to_vec())
+                    .map_err(|_| Error::Model)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(model);
+        for (query, schema) in self.queries.iter_mut().zip(schemas) {
+            query.schema = schema;
+        }
+        self.check_size()
     }
 }

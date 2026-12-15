@@ -65,6 +65,21 @@ target/debug/metric model show sales_metrics 1
 
 将请求的 `expected_head` 改为 1，修改定义或登记查询，再运行 `target/debug/metric model save sales_metrics --request sales.json --key sales-second`。响应丢失时原样重试并保留键。冲突时先读最新版本再合并。表结构变更使用新的来源版本。保存和读取只做离线验证，不访问 Doris 或授予执行权限。
 
+### 血缘与变更检查
+
+[039 合同](specs/039-lineage-check/spec.md) 使用目录库格式 2。已有 038 库先停止写入并备份，在副本验证后由管理员运行 `psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f crates/metric-catalog/upgrade-039.sql`。升级会锁表并建立反向查询索引，保留快照与幂等请求。新库执行 `schema.sql` 即可。服务拒绝未升级的库。
+
+在保存第二版之前，用 `expected_head` 为 1 的同一请求运行以下命令。
+
+```sh
+target/debug/metric model lineage sales_metrics 1
+target/debug/metric model check sales_metrics --request sales.json
+```
+
+从 `graph.dependencies["query/total"]` 沿直接依赖查看输出、度量、列和行集。`check` 只读，按 `verdict` 区分 `compatible`、`review` 和 `breaking`。检查成功时 CLI 退出 0，自动化需读取判定。`affected_queries` 列出受影响的旧查询及示例路径，`downstream` 列出固定旧版本的下游，未登记 SQL 的影响未知。当前无发布指针，基线为最新保存版本。
+
+下游可在来源条目内添加 `"upstream":{"model":"sales_metrics","revision":1,"query":"total"}`。该来源的受信列必须与查询输出逐列一致，本例要求 `total int64` 可空。服务校验声明与权限，不搬运查询结果。上游改版后须显式保存新下游版本才能改用新合同。
+
 ## 选择来源
 
 | YAML `source` | 请求示例 | 成功响应的 `capability_set` |

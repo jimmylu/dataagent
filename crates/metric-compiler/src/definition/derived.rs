@@ -32,6 +32,8 @@ impl ExpansionBudget {
 
 pub(crate) struct BoundMeasure {
     pub name: String,
+    pub references: BTreeSet<String>,
+    pub columns: BTreeSet<String>,
     pub value: BoundColumn,
     pub expansion: usize,
     nodes: usize,
@@ -60,6 +62,8 @@ struct Dependencies {
     current: usize,
     row_depth: Option<usize>,
     references: Vec<(String, usize)>,
+    columns: BTreeSet<String>,
+    in_reference: bool,
 }
 
 impl Visitor for Dependencies {
@@ -69,12 +73,18 @@ impl Visitor for Dependencies {
         self.nodes += 1;
         self.current += 1;
         self.depth = self.depth.max(self.current);
+        if !self.in_reference
+            && let Some((_, column)) = sql::source_reference(expr)
+        {
+            self.columns.insert(sql::fold(column));
+        }
         if self.row_depth.is_none()
             && let AstExpr::Function(function) = expr
         {
             match sql::single_ident(&function.name).map(sql::fold).as_deref() {
                 Some("round" | "coalesce") => {}
                 Some("measure") => {
+                    self.in_reference = true;
                     if let Some(name) = reference(function) {
                         self.references.push((name, self.current - 1));
                     }
@@ -89,6 +99,7 @@ impl Visitor for Dependencies {
     fn post_visit_expr(&mut self, _: &AstExpr) -> ControlFlow<()> {
         if self.row_depth == Some(self.current) {
             self.row_depth = None;
+            self.in_reference = false;
         }
         self.current -= 1;
         ControlFlow::Continue(())
@@ -120,10 +131,10 @@ impl Resolver {
         let _ = field.expr.visit(&mut dependencies);
         let mut depth = dependencies.depth;
         let mut expansion = 0;
-        for (name, ancestors) in dependencies.references {
+        for (name, ancestors) in &dependencies.references {
             let target = fields
                 .iter()
-                .position(|item| item.name == name)
+                .position(|item| item.name == *name)
                 .ok_or_else(|| error(ErrorCode::UnknownField, path, format!("未知度量{name}")))?;
             if self.active.contains(&target) {
                 return Err(error(
@@ -152,6 +163,12 @@ impl Resolver {
             index,
             BoundMeasure {
                 name: field.name.clone(),
+                references: dependencies
+                    .references
+                    .into_iter()
+                    .map(|(name, _)| name)
+                    .collect(),
+                columns: dependencies.columns,
                 value,
                 expansion,
                 nodes: dependencies.nodes + expansion,

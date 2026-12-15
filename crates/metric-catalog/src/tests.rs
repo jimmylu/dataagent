@@ -22,6 +22,75 @@ fn draft() -> Value {
 }
 
 #[test]
+fn change_check() -> Result<(), Error> {
+    let mut config = configuration();
+    let sources = config["sources"].as_array_mut().ok_or(Error::Invalid)?;
+    for (version, tag, nullable) in [
+        (2, "int64", false),
+        (3, "decimal(12,2)", true),
+        (4, "decimal(14,2)", true),
+    ] {
+        sources.push(json!({"workspace":"shop","id":"source","version":version,
+            "table":{"name":"sales","columns":[{"name":"amount","type":tag,"nullable":nullable}]}}));
+    }
+    let directory = Directory::new(&config.to_string(), "secret")?;
+    let actor = directory.authenticate(TOKEN)?;
+    let parse = |body: &Value| Draft::parse(body.to_string().as_bytes());
+    let compare = |base: &Value, next: &Value| {
+        let previous = directory.snapshot(actor, parse(base)?)?;
+        let mut candidate = directory.prepare(actor, parse(next)?)?;
+        let report = previous.compare(&mut candidate)?;
+        serde_json::to_value(report).map_err(|_| Error::Unavailable)
+    };
+    let mut base = draft();
+    base["definition"] = json!(
+        "version: 0.1\nsource: sales\ndimensions: [{name: unused, expr: amount}]\nmeasures: [{name: revenue, expr: SUM(amount)}]\n"
+    );
+    let mut simple = draft();
+    simple["definition"] =
+        json!("version: 0.1\nsource: sales\nmeasures: [{name: revenue, expr: SUM(amount)}]\n");
+    assert_eq!(compare(&simple, &base)?["verdict"], "compatible");
+    assert_eq!(compare(&base, &draft())?["verdict"], "breaking");
+    let mut changed = base.clone();
+    changed["definition"] = json!(
+        base["definition"]
+            .as_str()
+            .ok_or(Error::Invalid)?
+            .replace("source: sales", "source: sales\nfilter: amount > 0")
+    );
+    let review = compare(&base, &changed)?;
+    assert_eq!(review["verdict"], "review");
+    assert_eq!(review["affected_queries"][0]["name"], "total");
+    changed = base.clone();
+    changed["sources"][0]["version"] = json!(2);
+    assert_eq!(compare(&base, &changed)?["verdict"], "breaking");
+    base["sources"][0]["version"] = json!(3);
+    changed["sources"][0]["version"] = json!(4);
+    assert_eq!(compare(&base, &changed)?["verdict"], "breaking");
+    changed = draft();
+    changed["definition"] =
+        json!("version: 0.1\nsource: sales\nmeasures: [{name: renamed, expr: SUM(amount)}]\n");
+    let report = compare(&draft(), &changed)?;
+    assert_eq!(report["verdict"], "breaking");
+    assert_eq!(report["affected_queries"][0]["old_sql_valid"], false);
+    assert_eq!(
+        report["affected_queries"][0]["path"],
+        json!(["query/total", "query/total/output/total", "measure/revenue"])
+    );
+    changed["queries"] = json!([]);
+    assert_eq!(compare(&draft(), &changed)?["verdict"], "breaking");
+    for invalid in [
+        json!(["a", 1, "total"]),
+        json!({"model":"a","revision":0,"query":"total"}),
+        json!({"workspace":"x","model":"a","revision":1,"query":"total"}),
+    ] {
+        changed["sources"][0]["upstream"] = invalid;
+        assert!(matches!(parse(&changed), Err(Error::Invalid)));
+    }
+    Ok(())
+}
+
+#[test]
 fn validates_snapshot() -> Result<(), Error> {
     let mut config = configuration();
     config["sources"]

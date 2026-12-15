@@ -26,6 +26,11 @@ pub async fn catalog_routes(directory: Directory) -> Result<Router, Error> {
         .route("/v1/assets/models", get(handle).post(handle))
         .route("/v1/assets/models/{name}/revisions", post(handle))
         .route("/v1/assets/models/{name}/revisions/{revision}", get(handle))
+        .route(
+            "/v1/assets/models/{name}/revisions/{revision}/lineage",
+            get(handle),
+        )
+        .route("/v1/assets/models/{name}/check", post(handle))
         .with_state(Arc::new(Service {
             directory: Arc::new(directory),
             slots: Semaphore::new(8),
@@ -89,7 +94,11 @@ async fn handle(
         }
         if let Some(revision) = path.get("revision") {
             let number = revision.parse().map_err(|_| Error::Invalid)?;
-            let result = session.show(name.ok_or(Error::Invalid)?, number).await?;
+            let name = name.ok_or(Error::Invalid)?;
+            if request.uri().path().ends_with("/lineage") {
+                return Ok(Json(session.lineage(name, number).await?).into_response());
+            }
+            let result = session.show(name, number).await?;
             return Ok(Json(result).into_response());
         }
         if !super::is_json(request.headers()) {
@@ -99,10 +108,15 @@ async fn handle(
             ));
         }
         let (parts, body) = request.into_parts();
-        let key = unique(&parts.headers, "idempotency-key").ok_or(Error::Invalid)?;
         let bytes = to_bytes(body, MAX_REQUEST_BYTES)
             .await
             .map_err(|_| Error::TooLarge)?;
+        if parts.uri.path().ends_with("/check") {
+            return Ok(
+                Json(session.check(name.ok_or(Error::Invalid)?, &bytes).await?).into_response(),
+            );
+        }
+        let key = unique(&parts.headers, "idempotency-key").ok_or(Error::Invalid)?;
         let result = session.write(name, key, &bytes).await?;
         Ok((StatusCode::CREATED, Json(result)).into_response())
     };

@@ -6,11 +6,13 @@ use metric_compiler::contract::{MAX_REQUEST_BYTES, Table};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+mod change;
 mod snapshot;
 mod store;
 
+pub use change::Report;
 use snapshot::{Draft, Snapshot};
-pub use store::{ModelHead, Revision};
+pub use store::{ModelHead, Revision, VersionLineage};
 
 #[cfg(test)]
 mod tests;
