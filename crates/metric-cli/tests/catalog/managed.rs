@@ -155,6 +155,14 @@ async fn managed_inventory() -> TestResult {
             body,
         )
     };
+    let report = success(call(
+        &server.1,
+        TOKEN,
+        &["check", "inventory_metrics", "--request", "-"],
+        &draft,
+    )?)?;
+    assert_eq!(report["baseline"], 1);
+    assert_eq!(report["verdict"], "compatible");
     success(save(&draft, "two")?)?;
     let (one, two) = std::thread::scope(|scope| {
         let thread =

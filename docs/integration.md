@@ -1,0 +1,143 @@
+# Metric View 开发集成手册
+
+以下示例从交付包解压目录运行。部署与三行库存测试数据见 [运维手册](operations.md)。运行程序只需要本机原生二进制和对应服务依赖。命令示例使用 Bash、curl、jq 和 Python 3 生成请求 ID。客户端只持有所需的 Bearer 令牌，无需数据库密码。
+
+## 1. 选择入口
+
+| 使用场景 | HTTP | CLI |
+|---|---|---|
+| 调试定义与结果列 | `POST /v1/compile` | `bin/metric compile --request 文件` |
+| 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` 直接连接 Doris |
+| 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` 调用受管 HTTP 服务 |
+
+请求体为 UTF-8 `application/json`，最多 256 KiB。拒绝未知字段。业务应用推荐使用受管模式，查询体只有模型、登记查询名和可选发布号。客户端不能指定服务器地址以外的数据库连接、表名绑定、执行许可或凭据。独立查询与受管查询在不同启动模式下提供。
+
+```sh
+export METRIC_CATALOG_ADDR=127.0.0.1:8080
+base="http://$METRIC_CATALOG_ADDR"
+curl -fsS "$base/healthz"
+curl -fsS "$base/readyz"
+curl -fsS -H 'Content-Type: application/json' --data-binary @examples/request.json "$base/v1/compile" |
+  jq -e '.output_schema == [{"name":"total","type":"int64","nullable":true}]'
+```
+
+编译请求由 `input_dialect`、`semantic_profile`、`metric_view`、`catalog` 和 `query` 组成。使用包内样例的方言和 profile，`metric_view.definition` 为 YAML 原文，`catalog.tables` 提供有序列。业务代码应读取 `output_schema`，不要解析 `logical_plan.text`。编译不会查询 Doris，编译成功后仍须通过独立的执行许可检查。
+
+### 独立查询
+
+如果部署的是 `--enable-query`，客户端只需 `METRIC_QUERY_TOKEN`。以下命令使用运维手册的三行库存明细和 `base` 地址。令牌持有者共享查询和取消权限。后续目录操作适用于受管模式。
+
+```sh
+id=$(python3 -c 'import uuid; print(uuid.uuid4())')
+printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
+  curl --noproxy '*' -sS --fail-with-body -H @- -H 'Content-Type: application/json' \
+    --data-binary @examples/inventory_snapshots.json "$base/v1/query/local/$id" |
+  jq -e --arg id "$id" '.query_id == $id and .rows == [["1","12","12.60"]]'
+```
+
+## 2. 准备模型与发布
+
+使用运维手册中的 `author` 身份，由调用环境注入 `METRIC_CATALOG_TOKEN`。`model`、`ddl`、`audit` 通过 `METRIC_CATALOG_ADDR` 访问回环服务。创建、保存、发布、回滚和写入型 DDL 提供 `--key`，HTTP 对应 `Idempotency-Key`，1—64 位 ASCII 字母数字、下划线或连字符。以下仅用于独立空目录和演示数据。
+
+```sh
+set -o pipefail
+draft=$(jq -c '{name:.metric_view.name,expected_head:0,definition:.metric_view.definition,
+  sources:[{id:"stock",version:1}],queries:[{name:"regional",sql:.query}]}' examples/inventory_snapshots.json)
+printf '%s\n' "$draft" | bin/metric model create --request - --key stock-new
+bin/metric model show inventory_metrics 1
+bin/metric model lineage inventory_metrics 1
+printf '%s\n' '{"revision":1,"expected_publication":0,"expected_binding_version":7}' |
+  bin/metric model publish inventory_metrics --request - --key stock-release-1
+bin/metric model history inventory_metrics
+```
+
+`revision` 是不可变定义版本。`expected_head` 表示最近保存的版本，创建时为 0。`publication` 是发布序号，记录特定定义与 `binding_version` 的组合。保存不会切换流量。`expected_publication` 是调用方认定的当前发布号，首发为 0。发布时需指定部署侧最高绑定号并通过预检。固定发布不会冻结 Doris 明细数据。
+
+## 3. 执行和读取结果
+
+切换为 `client` 身份，向该客户端进程单独注入其 `METRIC_CATALOG_TOKEN`。每次提交前生成并保存新的规范小写 UUID v4。以下示例通过 stdin 传入认证头，JSON 正文用 `--data-binary` 发送。HTTP 调用方须分别检查传输错误、状态码和响应体。示例的 `--fail-with-body` 要求 curl 7.76+。
+
+```sh
+id=$(python3 -c 'import uuid; print(uuid.uuid4())')
+url="$base/v1/assets/queries/$id"
+auth() { printf 'Authorization: Bearer %s\n' "$METRIC_CATALOG_TOKEN"; }
+auth | curl --noproxy '*' -sS --fail-with-body -H @- -H 'Content-Type: application/json' \
+  --data-binary '{"model":"inventory_metrics","query_name":"regional","publication":1}' "$url"
+bin/metric model status "$id"
+```
+
+省略 `publication` 则在准入时固定当前发布。指定非当前发布还要有 `managed.historical`，已撤销或因回滚撤下的发布仍会被拒绝。CLI 发起另一笔请求的等价写法如下。
+
+```sh
+printf '%s\n' '{"model":"inventory_metrics","query_name":"regional"}' |
+  bin/metric model query --request - --id "$(python3 -c 'import uuid; print(uuid.uuid4())')"
+```
+
+成功 HTTP 200。三行演示明细对应的响应如下，实际 `query_id` 与请求一致。
+
+```json
+{
+  "query_id":"b8057870-914d-4aba-af1a-2ebef72f0086",
+  "model":"inventory_metrics","query_name":"regional",
+  "publication":1,"revision":1,"binding_version":7,
+  "schema":[
+    {"name":"region","type":"int64","nullable":true},
+    {"name":"units","type":"int64","nullable":true},
+    {"name":"amount","type":"decimal(22,2)","nullable":true}
+  ],
+  "rows":[["1","12","12.60"]]
+}
+```
+
+按 `schema` 的列位置读取行。数字均为字符串，整数用精确整数解析，金额按声明的精度与小数位解析，避免经浮点转换。日期采用 `YYYY-MM-DD`。区分 JSON `null`、`"0"` 和没有行的 `[]`。结果一次返回，超出行数、字节或编码预算会整笔失败。查询状态不保存可下载的结果行。
+
+## 4. 修改、校验和回滚
+
+回到作者会话。以下在版本 1 上新增一个已许可的闰日截止查询。`check` 成功退出说明报告已生成，自动化还要读取 `verdict`。`compatible` 可继续，`review` 需人工复核后在发布请求中明确 `reviewed:true`，`breaking` 阻止普通发布。校验基线为最新保存版本，发布预检另与当前发布比较。
+
+```sh
+next=$(printf '%s\n' "$draft" | jq -c '.expected_head=1 |
+  .queries += [{name:"leap",sql:(.queries[0].sql | sub("2024-03-03";"2024-03-01"))}]')
+printf '%s\n' "$next" | bin/metric model check inventory_metrics --request - |
+  jq -e '.baseline == 1 and .verdict == "compatible"'
+printf '%s\n' "$next" | bin/metric model save inventory_metrics --request - --key stock-save-2
+printf '%s\n' '{"revision":2,"expected_publication":1,"expected_binding_version":7}' |
+  bin/metric model publish inventory_metrics --request - --key stock-release-2
+```
+
+用客户端查询 `leap`，三行演示明细应得 `[["1","8","8.70"]]`。需要恢复首发口径时，作者执行以下命令。回滚会新增发布 3，指向版本 1，`removed_queries` 含 `leap`。已准入任务按原发布结束。
+
+```sh
+printf '%s\n' '{"publication":1,"expected_publication":2,"reason":"incident"}' |
+  bin/metric model rollback inventory_metrics --request - --key stock-rollback-3
+```
+
+## 5. 受管 API 速查
+
+所有路径相对 `/v1/assets`，要求唯一的 `Authorization: Bearer <token>`。模型名采用小写单段标识符。创建、保存、发布和回滚返回 201。仅操作者本人可查状态，控制他人任务需独立权限。
+
+| HTTP | CLI | 必要信息 |
+|---|---|---|
+| `GET /models?after=名称` | `model list [--after 名称]` | 最多 100 条，用最后的名称继续 |
+| `POST /models` | `model create` | 定义、逻辑来源版本、登记查询和 `expected_head` |
+| `POST /models/{name}/revisions` | `model save` | 同创建，必须对齐最新保存版本 |
+| `GET /models/{name}/revisions/{revision}` | `model show` | 校验后返回不可变快照 |
+| `GET /models/{name}/revisions/{revision}/lineage` | `model lineage` | 依赖图和固定上游 |
+| `POST /models/{name}/check` | `model check` | 采用保存请求结构，无写入 |
+| `POST` 或 `GET /models/{name}/publications` | `model publish` 或 `model history` | 预检发布或读取最近 100 个发布 |
+| `POST /models/{name}/rollback` | `model rollback` | 目标发布、当前发布和原因代码 |
+| `POST /models/{name}/revoke` | `model revoke` | `{"publication":1,"reason":"incident"}`，永久停用指定发布 |
+| `POST`、`GET`、`DELETE /queries/{id}` | `model query`、`status`、`cancel` | 同一 ID 提交、查状态、申请取消 |
+| `POST /queries/{id}/recover` | `model recover` | 仅处理运维已核实的启动遗留任务 |
+| `GET /audit` | `audit list` | 本工作区脱敏事件，受管工作区另有 `runtime` |
+| `POST /ddl` | `ddl --request -` | 单条目录语句，写入须带幂等键 |
+
+例如 `{"statement":"SHOW CREATE VIEW inventory_metrics","revision":1}` 返回 `statement`、`sources`、`queries`、`revision` 和 `retired`。取前三项加 `expected_head:0` 可在具备同来源合同的空目录重建。创建语法为 `CREATE VIEW inventory_metrics WITH METRICS LANGUAGE YAML AS $tag$…$tag$`，替换用 `CREATE OR REPLACE VIEW` 和正的 `expected_head`。`DROP VIEW inventory_metrics` 配合 `expected_head` 和 `managed.retire` 只追加退役记录，名称保留。DDL 不会发往 Doris。
+
+## 6. 失败、取消与重试
+
+- 写入响应丢失时，使用原身份、操作、幂等键和相同请求重试。`409 CONFLICT` 时重读版本与发布，合并后再用新键提交。
+- 执行 ID 用于关联，重复提交同一已准入 ID 返回 409。超时或断连后先查 `GET /queries/{id}`，不要自动重放。404 还可能表示权限不足或请求尚未准入。状态有 `admitted`、`running`、`cancelling`、`success`、`failed`、`cancelled`、`pending_review`、`reviewed`。
+- 取消可调用 `bin/metric model cancel "$id"`。202 表示已受理。继续查状态，`cancelled` 表示取消完成。未确认、待核查或终态写入失败时联系运维。
+- 目录失败读取 `error.code`。400/413/415 检查 JSON、大小和媒体类型，401/403/404 检查凭据与可见范围，422 检查模型、许可、变更和绑定，502/503/504 分别检查后端、服务容量与超时。`INVALID_DDL` 附零基字节 `offset`，`RETIREMENT_BLOCKED` 附 `publication`、`dependency`、`query` 中命中的类别。错误无部分结果。
+- 独立查询使用 `METRIC_QUERY_TOKEN`，成功只返回 `query_id`、`schema` 和 `rows`，失败另含 `error.stage`。只支持对活动 ID 发 DELETE，没有持久状态查询。受管查询使用目录令牌，目录 CLI 成功写 stdout，调用错误退出 2，系统错误退出 1，失败 JSON 写 stderr。

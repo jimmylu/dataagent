@@ -18,7 +18,9 @@ const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
 
 fn metric() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_metric"))
+    Command::new(
+        std::env::var_os("METRIC_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_metric").into()),
+    )
 }
 
 struct Server(Child, String);
@@ -93,6 +95,55 @@ fn lose_create_response(server: &Server, body: &Value) -> TestResult {
     stream.read_exact(&mut status)?;
     assert_eq!(&status, b"HTTP/1.1 201");
     Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_drains_request() -> TestResult {
+    use std::time::{Duration, Instant};
+
+    let mut server = serve(None)?;
+    let body = include_bytes!("fixtures/request.json");
+    let mut client = TcpStream::connect(&server.1)?;
+    client.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(
+        client,
+        "POST /v1/compile HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )?;
+    let mut response = BufReader::new(client);
+    let mut header = String::new();
+    response.read_line(&mut header)?;
+    assert!(header.starts_with("HTTP/1.1 100 "), "{header}");
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &server.0.id().to_string()])
+            .status()?
+            .success()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while TcpStream::connect(&server.1).is_ok() {
+        assert!(Instant::now() < deadline, "listener still open");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(server.0.try_wait()?.is_none(), "request was interrupted");
+    response.get_mut().write_all(body)?;
+    let mut result = String::new();
+    response.read_to_string(&mut result)?;
+    let (headers, json_body) = result.split_once("\r\n\r\n").ok_or("response")?;
+    assert!(headers.trim_start().starts_with("HTTP/1.1 200 "));
+    assert_eq!(
+        serde_json::from_str::<Value>(json_body)?["output_schema"][0]["name"],
+        "total"
+    );
+    loop {
+        if let Some(status) = server.0.try_wait()? {
+            assert!(status.success(), "{status}");
+            return Ok(());
+        }
+        assert!(Instant::now() < deadline, "shutdown did not finish");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[test]

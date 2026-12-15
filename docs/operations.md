@@ -1,0 +1,213 @@
+# Metric View 运维手册
+
+适用范围是同一可信主机上的独立 `metric` 服务。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
+
+## 1. 确认部署边界
+
+| 方式 | 启动参数 | 依赖与权限 |
+|---|---|---|
+| 编译 | `serve` | 仅本地编译，不需要数据库 |
+| 独立查询 | `serve --enable-query` | 一个本机 Doris 绑定，一个共享令牌，无持久任务历史 |
+| 纯目录 | `serve --enable-catalog` | 本机 PostgreSQL 格式 2，无执行权限 |
+| 受管服务 | `serve --enable-catalog --enable-managed` | 本机 PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
+
+查询和目录模式互斥，均仅允许回环。所有模式都有未鉴权的编译和探活路由。只允许受信本机客户端访问，隔离同机不可信进程。程序没有 TLS 终止、公开网络入口、跨节点仲裁或多副本故障转移。若要跨主机、连接多节点 Doris 或执行清单以外的查询，应先暂停上线并重新评估部署合同。
+
+只读查询固定连接 `127.0.0.1`，使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。Doris 计划只按内置许可执行。
+
+## 2. 安装与核验
+
+在目标操作系统和 CPU 架构的构建机上运行仓库的 `python3.14 scripts/package_service.py`。Python 3.11+ 即可。此命令执行锁定依赖的 Release 构建，生成 `.artifacts/metric-<系统>-<架构>.tar.gz`。服务运行无需 Python、Cargo 或源码。另经可信渠道保存归档的 SHA-256，并核实 `BUILD.json` 的版本、基线和 `dirty`。生产候选应从已审查的干净提交重新构建，在目标机重新验收。包内清单用于完整性校验，不能代替来源验证。
+
+```sh
+mkdir -p "$release_dir" || exit 1
+tar -xzf "$archive" -C "$release_dir" || exit 1
+cd "$release_dir" || exit 1
+sha256sum -c SHA256SUMS || exit 1
+cat BUILD.json
+bin/metric --version
+bin/metric compile --request examples/request.json
+```
+
+`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。确认 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+
+## 3. 准备数据库
+
+### Doris
+
+由 DBA 创建专用账号、限制来源并授权读取已核实的明细表。严禁服务使用管理员凭据。以下 DDL 仅用于空的隔离验收库，单副本测试配置没有高可用保障。生产数据持久性、备份和恢复需单独验收。
+
+```sql
+CREATE DATABASE readonly_lab;
+CREATE TABLE readonly_lab.stock_detail (
+  region BIGINT NULL,
+  warehouse BIGINT NOT NULL,
+  snapshot_day DATE NULL,
+  approved BIGINT NOT NULL,
+  quantity BIGINT NULL,
+  amount DECIMAL(12,2) NULL
+) DUPLICATE KEY(region)
+DISTRIBUTED BY HASH(region) BUCKETS 1
+PROPERTIES ("replication_num"="1");
+INSERT INTO readonly_lab.stock_detail VALUES
+  (1,10,'2024-02-28',1,3,3.20),
+  (1,10,'2024-03-01',1,7,7.10),
+  (1,20,'2024-02-29',1,5,5.50);
+```
+
+为实际受限主机身份授予 `SELECT_PRIV`，例如 `GRANT SELECT_PRIV ON readonly_lab.stock_detail TO 'metric_reader'@'127.0.0.1'`。按 Doris 实际识别的客户端来源配置账号。核实只读账号可访问所需元数据并能控制自身连接。禁止为解决预检失败而授予全库管理权限。逐列核实导入没有截断、四舍五入、去重或预聚合。库存要求保留每个仓库最后快照日的所有明细。
+
+### 仅需独立查询时
+
+完成 Doris 准备后，可直接运行单身份服务。由部署环境注入 `METRIC_DORIS_PASSWORD` 与独立的 `METRIC_QUERY_TOKEN`，令牌使用 32—128 位随机 ASCII 字母数字串。下例假定已核实三行样例的明细粒度和列保真。可先用 CLI 验证账号，再启动 HTTP。
+
+```sh
+export METRIC_DORIS_CONFIG='{"model":"inventory_snapshots","port":9030,"table":"stock_detail","grain":true,"columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},"max_rows":20,"max_bytes":4096,"timeout_secs":15}'
+bin/metric query --source local --request examples/inventory_snapshots.json || exit 1
+bin/metric serve --enable-query --bind 127.0.0.1:8080
+```
+
+按[集成手册](integration.md)验证 HTTP。此模式跳过 PostgreSQL 和受管配置，监控时使用探活、实际查询及进程指标，目录审计接口不可用。切换模式前先停止原进程。
+
+### PostgreSQL
+
+管理员创建专用本机数据库 `metric_meta`、非所有者登录角色 `metric_service`，配置独立密码及回环 SCRAM 认证。启动不会自动建库或升级。先用 `SELECT version FROM metric.format` 确认现状，格式 2 库另查 `SELECT to_regclass('metric.publications')` 判断是否已执行 040。
+
+| 起点 | 停服备份后执行的 SQL |
+|---|---|
+| 新空库 | `schema.sql` → `managed.sql` → `governance.sql` → `upgrade-042.sql` |
+| 038 格式 1 | 先 `upgrade-039.sql` 升至 2 |
+| 纯目录格式 2 | 需要受管服务时从 `managed.sql` 开始 |
+| 040 已有发布表 | 从 `governance.sql` 开始 |
+| 041 格式 3 | 只执行 `upgrade-042.sql` |
+| 格式 4 | 核对权限和历史数据，禁止重跑初始化 |
+
+以下仅适用新空受管库，每次执行都检查退出状态。
+
+```sh
+for file in schema managed governance upgrade-042; do
+  psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -d metric_meta -f "sql/$file.sql" || exit 1
+done
+```
+
+在目标库内按模式授权。纯目录仅需前三条。
+
+```sql
+GRANT USAGE ON SCHEMA metric TO metric_service;
+GRANT SELECT ON metric.revisions, metric.source_versions, metric.format TO metric_service;
+GRANT INSERT ON metric.revisions, metric.source_versions TO metric_service;
+GRANT SELECT, INSERT ON metric.bindings, metric.publications, metric.admissions,
+  metric.completions, metric.events, metric.retirements TO metric_service;
+GRANT SELECT ON metric.query_state TO metric_service;
+```
+
+## 4. 配置与托管
+
+通过受保护的进程环境注入，禁用命令追踪和环境转储。密码、Bearer 令牌、原始请求与查询结果不得进入日志。`METRIC_CATALOG_CONFIG` 内含令牌，也须按密钥管理。每个身份使用不同的 32—128 位随机 ASCII 字母数字串，可用 `openssl rand -hex 32` 生成。配置变更及轮换需要停服重启。
+
+以下用 `jq` 从 `examples/inventory_snapshots.json` 的 `catalog.tables[0]` 生成 `METRIC_CATALOG_CONFIG`。先由密钥管理工具注入 `AUTHOR_TOKEN`、`CLIENT_TOKEN`、`OPS_TOKEN`、`METRIC_CATALOG_PASSWORD` 和 `METRIC_DORIS_PASSWORD`。避免把输出打印到终端。
+
+```sh
+export METRIC_CATALOG_CONFIG
+METRIC_CATALOG_CONFIG=$(jq -ce '{
+  database:{port:5432,user:"metric_service",dbname:"metric_meta"},
+  sources:[{workspace:"shop",id:"stock",version:1,table:.catalog.tables[0]}],
+  identities:[
+    {workspace:"shop",actor:"author",token:env.AUTHOR_TOKEN,write:true,sources:["stock"],
+     access:{models:["inventory_metrics"],read:true,discover:true},managed:{publish:true,rollback:true}},
+    {workspace:"shop",actor:"client",token:env.CLIENT_TOKEN,write:false,sources:["stock"],
+     access:{models:["inventory_metrics"]},managed:{execute:true}},
+    {workspace:"shop",actor:"ops",token:env.OPS_TOKEN,write:false,sources:["stock"],
+     access:{models:["inventory_metrics"]},managed:{audit:true,recover:true,revoke:true,execute:true,cancel_others:true}}
+  ]}' examples/inventory_snapshots.json) || exit 1
+unset AUTHOR_TOKEN CLIENT_TOKEN OPS_TOKEN
+export METRIC_MANAGED_CONFIG='{"workspace":"shop","source":"stock","source_version":1,"quota":2,"bindings":[{"version":7,"reader":{"model":"inventory_snapshots","port":9030,"table":"stock_detail","grain":true,"columns":{"region":true,"warehouse":true,"snapshot_day":true,"approved":true,"quantity":true,"amount":true},"max_rows":20,"max_bytes":4096,"timeout_secs":15}}]}'
+bin/metric serve --enable-catalog --enable-managed --bind 127.0.0.1:8080
+```
+
+`grain` 和 `columns` 是部署方核验后的声明。按真实环境调整端口和预算。新发布取最高绑定号，物理表、端口、保真声明和预算变更都必须新增绑定号。保留历史绑定以供回滚。逻辑表结构变更另增来源版本，切换前确认历史查询与恢复需求。上例默认禁止退役和历史执行。
+
+Linux 可选用 `metric.service` 模板。预建无登录权限的 `metric` 系统账户，设置 `/opt/metric/current` 指向解压目录。由部署工具将四项 `METRIC_*` 服务端变量写入仅 root 可读的 `/etc/metric/managed.env`，每项一行，JSON 压缩为单行并按 systemd 环境文件规则引用。不要写入 `export` 或依赖 shell 展开。服务仅需要配置和两个密码，客户端令牌按身份单独发放。
+
+```sh
+systemd-analyze verify ./metric.service
+install -m 0644 metric.service /etc/systemd/system/metric.service
+systemctl daemon-reload
+systemctl start metric.service
+systemctl status metric.service
+```
+
+仅在目标 Linux 环境核验后启用开机启动。`Type=simple` 的启动状态无法代替查询检查。一个目录库只运行一个受管进程，禁止新旧进程同时接流量。
+
+## 5. 放量检查与监控
+
+1. `curl -fsS http://127.0.0.1:8080/healthz` 应为 `{"status":"ok"}`。`GET /readyz` 仅声明 `compile`，Doris 故障时也可能为 200。
+2. 以运维身份运行 `bin/metric audit list`，核对 `runtime.blocked=false`、`pending_review=[]`、`audit_failures=0`。只检查接口响应，勿把整个审计结果复制到监控日志。
+3. 首次部署在隔离环境按集成手册创建、发布、查询。上述三行样例返回 `[["1","12","12.60"]]`。已有业务环境只跑预先登记的只读探针，核对发布号、绑定号、列合同和预期数据。未通过时保持摘流。
+4. 监控请求延迟、状态码、取消和超时率、进程重启、内存、数据库连接、磁盘及备份年龄。`runtime.active` 持续达到 `quota` 时限流，`blocked`、待核查或审计故障计数增长时告警并暂停新查询。审计 API 只给最近 100 条，计数器随进程重置。容量和告警阈值须以目标负载实测。
+
+## 6. 停机、故障与回退
+
+先停上游提交，等待在途业务请求返回，受管服务确认 `active=0`。必要时按 ID 取消并核对终态。Unix 使用 `systemctl stop metric` 或 SIGTERM，程序关闭监听并等待已接收 HTTP 请求。慢正文可能拖延退出，模板的 60 秒是进程管理上限，按实际预算调整。断连、超时及强制停止后，重新核查后端和审计，禁止假定所有后台清理都已结束。
+
+| 现象 | 处置 |
+|---|---|
+| 启动失败 | 查回环地址、JSON、凭据、目录格式、表权限、已有进程及未决任务是否有恢复身份。禁止删除锁表或改版本号绕过检查 |
+| `POLICY_BLOCKED` 或 `BINDING_MISMATCH` | 核对完整计划、日期常量、保真、绑定指纹、节点版本、物理列顺序和会话限制。恢复原绑定或更正数据后走新版本发布 |
+| `CATALOG_UNAVAILABLE` | 检查 PostgreSQL、配额、独占租约、事件写权限及 `runtime`。租约断开后先停旧进程，核对任务再重启 |
+| 502、504 或取消未确认 | 保留请求 ID，停止重试。检查 Doris 会话和 PostgreSQL 终态。独立查询阻断后需核实后端已终止再重启 |
+| 口径错误 | 使用集成手册的 `rollback`，追加发布并核对新查询。安全事件用 `revoke`，不会自动切回旧版 |
+
+受管服务非正常退出时，先确认所有未决任务有具备对应工作区、模型、来源和 `managed.recover` 权限的身份。重启后用运维身份读取 `runtime.pending_review`，核对每个请求对应的后端工作已终止，再逐项执行以下命令。无法证明终止时维持阻断。禁止使用上次进程的会话号取消或重放业务 SQL。
+
+```sh
+printf '%s\n' '{"reason":"verified_stopped"}' | bin/metric model recover "$id" --request -
+bin/metric audit list
+```
+
+清单每次最多 100 项，重复核查直至为空且 `blocked=false`。修复后重复放量检查。
+
+### 备份与版本回退
+
+停服后由管理员备份，在已建好的独立空库恢复演练。另备角色授权、密钥、非敏感配置和各绑定对应的 Doris 明细。目录备份包含模型定义、SQL 和审计，须加密、限权并按留存策略管理。
+
+```sh
+umask 077
+pg_dump -h 127.0.0.1 -Fc -f "$backup" metric_meta
+pg_restore -h 127.0.0.1 --exit-on-error -d metric_copy "$backup"
+psql -X -h 127.0.0.1 -d metric_copy -c 'SELECT version FROM metric.format'
+```
+
+在副本执行升级，使用隔离配置核对旧版本、发布、审计、待核查任务和查询。042 事务中断仍为格式 3 时可重试。格式 4 无法直接交给 041 程序。程序回退前先备份当前库和新增写入，再恢复配套旧备份至空库，评估丢失窗口，切换旧配置与程序。记录恢复时长、丢失窗口和对账结果。跨版本切换禁止直接降级 `metric.format`。
+
+## 7. 容量与长稳复验
+
+在隔离环境按真实业务分布准备数据和独立预期。负载脚本位于源码仓库 `scripts/managed_load.py`，仅向本机指定端口提交固定发布的查询。每次使用新 UUID，会产生持久任务和审计记录，开始前先评估 PostgreSQL 和日志磁盘余量。用只含执行权限的客户端身份注入 `METRIC_CATALOG_TOKEN`。
+
+百万行基线可在第 3 节空表上用下列语句替换三行 INSERT，两个数据集不要混用。
+
+```sql
+INSERT INTO readonly_lab.stock_detail
+SELECT 1, number % 10000, IF(number < 10000, '2024-03-01','2024-02-29'),
+       1, IF(number < 10000,2,1), IF(number < 10000,2.50,1.00)
+FROM numbers("number"="1000000");
+```
+
+按集成手册完成首发。每个仓库有 99 行旧日明细，最新日只有 1 行，数量 2、余额 2.50。10,000 个仓库合计 20,000 件，余额 25,000.00。将集成手册的完整成功响应 JSON 去掉 `query_id`，将 `rows` 改成 `[["1","20000","25000.00"]]`，保留 `publication=1`、`revision=1`、`binding_version=7` 和完整 `schema`，保存为 `expected.json`。从仓库根执行以下示例。
+
+```sh
+python3 scripts/managed_load.py --port 8080 --expected expected.json --clients 1 --seconds 60
+python3 scripts/managed_load.py --port 8080 --expected expected.json --clients 2 --seconds 1800
+```
+
+`--seconds 86400 --window 300` 可按 5 分钟分窗运行一天。使用与生产相同的客户端并发和配额。每个客户端在上一笔完成后立即提交下一笔。QPS 是成功响应数除以实际墙钟耗时，包含新建 HTTP 连接和最后在途请求。延迟按毫秒向上取整。出现任何非 200、超时或结果不符立即停止新增请求并非零退出。核对 `total`、实际持续时间和退出码，不能仅凭最后一个窗口放行。
+
+同步采集 `systemctl show metric.service -p MainPID -p NRestarts -p MemoryCurrent`、进程 RSS、文件描述符、数据库连接数、磁盘余量和审计状态。对照相同负载下预热后与最后一小时的延迟、资源增长和审计失败。按业务约定的峰值吞吐、尾延迟、错误预算与持续时间判定，另做突发流量和超额拒绝测试。复测前核实 `active=0`、`blocked=false`、`pending_review=[]`。单个库存计划无法代表订单、广告和不同基数的热点分布。
+
+## 8. 恢复验收
+
+分别计时进程重启、首次可核验查询和全量恢复。记录备份完成时间、源库最后成功写入、恢复库最后成功写入，列出备份后缺失的任务、发布和事件。对账须核实撤销和退役，避免恢复旧备份使失效权限重新生效。未核清前保持摘流。若业务要求的 RPO 小于备份间隔，需另外配置并演练时间点恢复。
+
+仓库 `scripts/systemd_drill.py` 仅用于可销毁的无网络 Docker 容器，会建库、修改测试角色权限、终止实验进程和改名隔离样例表。禁止在业务主机或挂载生产数据卷时运行。演练恢复 PostgreSQL 目录和三行 Doris 样例，并核对恢复点之后的差异。样例导出只适用于手册中的固定字段和数据，不支持生产数据的备份与恢复。
+
+目标环境演练应从独立保存的备份恢复主机配置、密钥引用、角色、目录和 Doris 明细，记录各自的恢复点。先在隔离网络核对明细水位、行数、去重键数、分区校验值、发布与绑定指纹，再用受限账号对照核准的业务结果。单独核实备份后发生的撤销、授权、退役和未决任务。任一核对失败时维持摘流并保留原库。以故障发生至恢复对外服务的时间和实际丢失的业务时间窗口分别对照 RTO、RPO。

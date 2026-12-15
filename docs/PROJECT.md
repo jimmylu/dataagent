@@ -6,7 +6,7 @@
 
 [M6 完成后的仓库架构复盘](plans/2026-12-15-m6-architecture-review/README.md) 记录进入 M7 前的架构风险、验收缺口和建议改进顺序。
 
-M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。当前进入 [M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md)，随后再推进 M5 多引擎一致性。[038 模型目录与不可变版本](../specs/038-model-catalog/spec.md) 提供显式启用的本机 PostgreSQL 目录，现有编译入口保持离线、零扫描。
+M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。[M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md) 的 038—042 已实施。[043 Doris 独立服务交付验收](../specs/043-doris-service-acceptance/evidence.md) 通过本机功能验证，尚未生产放行。[运维手册](operations.md) 和[开发集成手册](integration.md) 说明受信本机的部署和接入边界。编译入口保持离线、零扫描。
 
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
@@ -52,7 +52,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - `metric serve --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。[039 血缘与变更检查](../specs/039-lineage-check/spec.md) 支持查询直接依赖、声明固定上游合同和基于最新保存版本的只读检查。目录写入只离线编译，逻辑来源及表结构由部署侧配置。
 - [040 受管模式](../specs/040-managed-publications/spec.md) 另加 `--enable-managed`，在单工作区、单逻辑来源上发布、回滚并按固定发布执行已获 Doris 许可的登记查询。[041 服务治理](../specs/041-service-governance/spec.md) 提供模型授权、配额、状态、取消、撤销、脱敏审计和人工核查。[042 生命周期](../specs/042-asset-lifecycle/spec.md) 将受管库升级到格式 4，支持受限目录 DDL、依赖保护与退役留档。外部数据目录同步、其他集合操作和更多 JOIN 形式延后。
 - 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
-- 当前优先交付 Doris。Druid、PrestoDB 的适配、跨引擎差分与本地补偿延至 M7 验收后的 M5。PrestoDB 详细验证随实际适配开展。
+- 当前执行引擎仅限 Doris。M5 搁置，Druid、PrestoDB、跨引擎差分与本地补偿均无排期。待实际用户提出具体需求再评估。
 - Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。
 - 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。编译路径不扫描数据。远程部署与本地补偿仍在当前范围外。
 

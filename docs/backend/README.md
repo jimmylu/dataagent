@@ -2,6 +2,33 @@
 
 Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行各模型的固定许可计划。
 
+**交付范围**为可信本机的独立后端服务。唯一执行引擎为 Doris，许可范围固定为 11 个模型、52 个计划。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
+
+| 任务 | 入口 |
+|---|---|
+| 部署、配置、备份、升级与故障恢复 | [运维手册](docs/operations.md) · [systemd 模板](deploy/metric.service) |
+| 接入 HTTP、登记查询、按版本执行与回滚 | [开发集成手册](docs/integration.md) |
+| 理解五个 crate 和变更边界 | [Rust 代码阅读指引](docs/blog/rust-code-reading-guide.md) · [贡献指南](CONTRIBUTING.md) |
+| 核对验收范围 | [产品边界](docs/PROJECT.md) · [验收合同](specs/043-doris-service-acceptance/spec.md) |
+
+## 独立服务交付
+
+**生产验收仍有阻塞。** Linux 容器内已验证 systemd 托管、异常重启、样例备份恢复和百万行查询。严格依赖审查仍有 3 项停维。目标主机、业务峰值、跨日长稳及生产规模恢复尚待验证。复验步骤见[隔离恢复演练](CONTRIBUTING.md#隔离恢复演练)与[运维手册](docs/operations.md)。
+
+在目标平台的干净工作区构建。打包脚本调用 `cargo build --release --locked`，只收录二进制、建库和升级 SQL、样例、服务模板、运维与集成手册、构建信息和校验清单。
+
+```sh
+archive=$(python3 scripts/package_service.py) || exit 1
+release_dir=$(mktemp -d) || exit 1
+tar -xzf "$archive" -C "$release_dir" || exit 1
+cd "$release_dir" || exit 1
+shasum -a 256 -c SHA256SUMS || exit 1
+bin/metric --version
+bin/metric serve --bind 127.0.0.1:8080
+```
+
+默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需本机 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
+
 ## 开始
 
 需要Rustup、Python 3.11+、Git。仓库固定Rust 1.98.1；Cargo.lock固定依赖。
@@ -602,7 +629,7 @@ target/debug/metric query --source local --request crates/metric-doris/src/items
 如需在临时库完整验证，可用本机 Docker 和已有的 `apache/doris:all-in-one-4.1.3` 镜像运行下列测试。测试创建并清理容器，自动准备只读账号，无需设置上面的环境变量。
 
 ```sh
-cargo test --workspace --all-features --locked --test query -- --include-ignored --nocapture
+cargo test --workspace --all-features --locked --test query -- --include-ignored --test-threads=1 --nocapture
 ```
 
 ### Doris 查询 HTTP API
@@ -797,7 +824,6 @@ target/debug/metric query --source local --request crates/metric-doris/src/model
 
 ```bash
 cargo test --workspace --all-features --locked --test doris_execution_parity -- --include-ignored --nocapture
-DORIS_STRICT_PARITY=1 cargo test --workspace --all-features --locked --test doris_execution_parity -- --ignored --nocapture
 ```
 
 集成测试始终严格核对适配后的结果和错误。[111 个用例](specs/037a-analysis-regression/evidence.md) 已在固定构建上通过，覆盖行级除零、取余、整数溢出、Decimal 折扣、比例舍入、聚合后条件、派生度量、HAVING、空集、[两套业务模型](specs/020-business-metric-parity/evidence.md)、来源子查询、CTE 重复引用、UNION、微秒精度、夏令时边界、日历分桶、时间过滤、同比环比、月度年度累计、滚动窗口、排名、固定粒度、占比与期末汇总。时间点按 UTC 存入 DATETIME(6)，会话固定为 `+00:00`。生成 SQL 的 `SET_VAR` 设置必须随语句保留，包括严格转换和 Decimal 分母所需的 `enable_decimal256=true`。

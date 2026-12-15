@@ -1,10 +1,10 @@
-# Rust 代码阅读指引：从指标定义到 Doris 查询
+# Rust 代码阅读指引 · 从指标定义到版本化 Doris 服务
 
-本文以 `main` 的 `7921d35` 为基线，覆盖 037a—037f。面向第一次读仓库、准备修改指标语义或排查查询失败的开发者。命令均从仓库根目录运行。源码链接配合函数名定位，便于后续重构时继续使用。
+本文以 042 的 `6a45d58` 为基线，包含 [043 独立服务验收](../../specs/043-doris-service-acceptance/spec.md) 的停机与交付改动。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
 
 这个 Rust 后端把 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构清单（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划。这里的“消费查询”指业务调用者对已定义指标发出的 `SELECT`。定义中的来源 SQL 负责从物理表组织明细，两者使用不同的名称作用域和语法子集。
 
-**编译成功、生成 SQL、获准执行是三个独立的判断。** `metric compile` 和 `POST /v1/compile` 只规划，返回输出列合同和调试计划。`metric query --source local` 及显式启用的查询 API 才会访问本机 Doris，执行范围由内置许可和部署事实共同决定。
+**编译成功、生成 SQL、获准执行是三个独立的判断。** `metric compile` 和 `POST /v1/compile` 只规划，返回输出列合同和调试计划。目录保存调用同一编译器，持久化到 PostgreSQL。发布预检会访问 Doris 元数据。独立查询与受管版本查询都由 `BoundReader` 检查内置许可和部署事实。当前只交付 Doris，M5 按用户需求重评。
 
 | 阅读目标 | 从这里开始 | 对照样例或测试 |
 |---|---|---|
@@ -13,6 +13,8 @@
 | 为什么滚动和期末的过滤位置不同 | [模式绑定](../../crates/metric-compiler/src/query/analysis.rs) → [分析规划模块](../../crates/metric-compiler/src/planner) | [分析组合测试](../../crates/metric-compiler/tests/analysis.rs) |
 | 为什么能生成 SQL 却不能查 | [能力评估](../../crates/metric-compiler/src/backend/mod.rs) → [执行策略](../../crates/metric-doris/src/policy.rs) | [许可与拒绝测试](../../crates/metric-doris/src/tests.rs) |
 | 请求超时后为什么仍占名额 | [HTTP 查询](../../crates/metric-api/src/query.rs) → [任务登记](../../crates/metric-api/src/query/registry.rs) → [会话控制](../../crates/metric-doris/src/control.rs) | [HTTP 生命周期](../../crates/metric-cli/tests/query/http.rs) |
+| 发布后到底查询哪一版 | [发布事务](../../crates/metric-catalog/src/store/managed/publish.rs) → [准入快照](../../crates/metric-catalog/src/store/managed/query.rs) → [受管执行](../../crates/metric-api/src/catalog/managed.rs) | [库存发布和回滚](../../crates/metric-cli/tests/catalog/managed.rs) |
+| 已撤销发布为何仍不能退役 | [目录语句](../../crates/metric-catalog/src/ddl.rs) → [退役检查](../../crates/metric-catalog/src/store/lifecycle.rs) | [退役、留档和升级](../../crates/metric-cli/tests/catalog/governance/lifecycle.rs) |
 
 ## 1. 先跑通一个指标
 
@@ -41,7 +43,7 @@ Projection: CAST(METRIC_AGG_0 AS Int64) AS total
 2. **中间为什么有 `Decimal256`？** [`checked_sum`](../../crates/metric-compiler/src/lib.rs) 先扩宽再累加，最后转回目标类型，在转换时检查范围，避免整数累加静默回绕。空集或全 NULL 时 `SUM` 仍可返回 NULL。
 3. **谁保证 `total` 的声明可信？** `planner::output_columns` 将实际计划的列数、顺序、名字、类型和可空性与绑定预期逐项核对。调用者读取 `output_schema`，排错时再看计划文本。文本会随 DataFusion 或规划规则变化。
 
-## 2. 四个 crate 如何分工
+## 2. 五个 crate 如何分工
 
 下图只画 workspace 内部的普通依赖，箭头指向被依赖方。
 
@@ -50,6 +52,9 @@ flowchart LR
     CLI["metric-cli<br/>命令与进程装配"] --> API["metric-api<br/>HTTP 与任务管理"]
     CLI --> DORIS["metric-doris<br/>许可、连接与结果"]
     CLI --> COMPILER["metric-compiler<br/>语义、规划与 SQL 生成"]
+    CLI --> CATALOG["metric-catalog<br/>目录、发布与持久任务"]
+    API --> CATALOG
+    CATALOG --> COMPILER
     API --> DORIS
     API --> COMPILER
     DORIS --> COMPILER
@@ -61,6 +66,7 @@ flowchart LR
 | [`metric-api`](../../crates/metric-api/src/lib.rs) | 媒体类型、正文限制、鉴权、状态码、并发和取消 | 编译与查询有独立的工作名额。`/readyz` 只声明 `compile` |
 | [`metric-compiler`](../../crates/metric-compiler/src/lib.rs) | 定义与查询绑定、类型化计划、能力评估、参数化 SQL | Doris 方言规则在这里，MySQL 客户端仅为该 crate 的测试依赖 |
 | [`metric-doris`](../../crates/metric-doris/src/lib.rs) | 执行许可、连接、会话核验、预算和结果编码 | 复用编译器的计划与 SQL，持有数据库连接和执行状态 |
+| [`metric-catalog`](../../crates/metric-catalog/src/lib.rs) | 工作区身份、不可变快照、血缘、变更判定、发布和任务事务 | 只依赖编译器与 PostgreSQL 等基础库。通过回调接收预检能力，执行时返回 `Ticket` |
 
 SQL 生成放在编译器中，可以直接使用计划的类型、聚合与血缘信息，离线测试也能检查改写。代价是编译器了解 Doris 方言与 DataFusion 节点形状。升级 DataFusion 时，绑定、计划遍历、SQL 生成和许可比较都要回归。当前没有通用多引擎执行器或自动本地补偿。
 
@@ -213,7 +219,9 @@ TableScan
 
 ## 6. HTTP 并发、超时与取消
 
-从 [`main.rs`](../../crates/metric-cli/src/main.rs) 的 `Commands::Serve` 看装配。启动时 `metric_api::app()` 运行离线探针。只有 `--enable-query` 才会合并查询路由，要求回环监听、配置好的 reader 和 `METRIC_QUERY_TOKEN`。示例见 [README 的查询 API](../../README.md#doris-查询-http-api)。
+从 [`main.rs`](../../crates/metric-cli/src/main.rs) 的 `Commands::Serve` 看装配。启动时 `metric_api::app()` 运行离线探针。`--enable-query` 合并独立查询路由，要求回环监听、配置好的 reader 和 `METRIC_QUERY_TOKEN`。另一条路径是 `--enable-catalog`，可叠加 `--enable-managed`。两种查询模式互斥。`/readyz` 在所有模式下只报告编译能力。示例见 [README 的查询 API](../../README.md#doris-查询-http-api)。
+
+### 6.1 独立查询
 
 | 路由 | 工作名额 | 谁负责释放 |
 |---|---|---|
@@ -229,11 +237,37 @@ TableScan
 
 两个入口都在收齐正文后占用工作名额。256 KiB 是单请求上限，工作并发数无法约束所有慢连接接收正文时的总内存。扩大服务范围前应单独测量这部分负载。
 
+### 6.2 受管库存查询的版本来自哪里
+
+打开 [库存场景](../../crates/metric-cli/tests/catalog/managed.rs)，从 `managed_inventory` 依次跟到下面五步。可与[开发集成手册](../integration.md)对照。测试用完整库存夹具，手册另用三行简化明细。
+
+1. **请求归属。** [`model.rs`](../../crates/metric-cli/src/model.rs) 将目录命令发给回环服务。[`catalog::handle`](../../crates/metric-api/src/catalog.rs) 从唯一 Bearer 头取得 `Session`。工作区、主体和可用来源来自服务端配置。正文接收前占用 8 个普通名额之一，取消和状态各有独立的 2 个名额。
+2. **保存定义。** [`Session::ddl`](../../crates/metric-catalog/src/ddl.rs) 把受限 CREATE 解析为 `Draft`，与 `model create` 汇入 [`write_with`](../../crates/metric-catalog/src/store.rs)。先核对主体与幂等键，再在阻塞任务中生成 [Snapshot](../../crates/metric-catalog/src/snapshot.rs)。保存 YAML、来源合同、登记 SQL 和输出列。读取时 `restore` 校验摘要和身份，再按快照重编译。表结构来自已保存的来源版本，访问权取当前配置。
+3. **评估影响。** [`Session::check`](../../crates/metric-catalog/src/store/graph.rs) 在只读一致快照中取最新保存版本，调用 [`Snapshot::compare`](../../crates/metric-catalog/src/change.rs)。`verify_links` 验证上游指定版本的输出与下游列合同，`consumers` 反查未退役的下游。`upstream` 只声明合同，不复制数据。检查报告无法覆盖未登记的外部报表。
+4. **决定发布。** [`Session::publish`](../../crates/metric-catalog/src/store/managed/publish.rs) 以当前发布为比较基线。API 注入 `BoundReader::preflight`，先核准全部登记查询再验证物理元数据。预检期间不持有工作区写锁。`commit_publication` 在锁内复核退役、版本集合和当前发布，写入绑定指纹与新发布。幂等重试使用原键，发布竞争失败要重读基线。
+5. **固定执行。** [`Session::admit`](../../crates/metric-catalog/src/store/managed/query.rs) 在一致快照中解析发布号、核对撤销和绑定、写入准入记录并返回 `Ticket`。[`Managed::submit`](../../crates/metric-api/src/catalog/managed.rs) 先调用 `begin_execution`，再按固定绑定执行登记查询。终态写入成功后才返回结果。回滚创建发布 3 时，已经按发布 2 准入的任务继续用版本 2。发布号固定口径，Doris 行数据仍可能变化。
+
+| 遇到的号码 | 在哪里核对 | 改动影响 |
+|---|---|---|
+| 目录库格式 2 或 4 | `Directory::check`、`check_managed` | 制约可用的表、路由和升级脚本 |
+| 快照 `format` 与 `compiler` | `snapshot.rs` | 制约旧定义的可重建性，升级须演练旧库恢复 |
+| `revision` 与来源 `version` | `revisions`、`source_versions` | 指定定义与逻辑表合同 |
+| `publication` 与 `binding_version` | `publications`、`bindings` | 指定发布时选中的定义和物理读取配置 |
+| `query_id` | `admissions`、`completions`、`query_state` | 标识一次执行，用于取消、状态和审计关联 |
+
+### 6.3 取消、撤销、退役和停机
+
+- **取消与撤销。** [`governance.rs`](../../crates/metric-catalog/src/store/managed/governance.rs) 的 `transition` 用工作区事务锁串行裁决派发、取消、撤销和完成。查看 [`governance.sql`](../../crates/metric-catalog/governance.sql) 的 `query_state` 可以还原状态来源。取消已受理时不能把随后到达的成功结果交给调用方。终态丢失或取消未确认会阻断准入，重启后用 `Lease::pending_review` 核对待查任务。
+- **退役。** [`retire`](../../crates/metric-catalog/src/store/lifecycle.rs) 先排他锁住工作区准入，再取写锁。准入路径在开启一致性事务前取得对应共享锁，随独立数据库连接释放。未来若引入连接池，须重新验证会话锁的释放时点。当前发布未撤销、未退役模型的任一保存版本依赖目标或仍有未决任务，都会阻止退役。历史读取保留，列表和变更报告排除已退役模型。
+- **停机。** Unix 注册 SIGINT 和 SIGTERM，交由 Axum 等待已接收的 HTTP 请求。`sigterm_drains_request` 在收到 `100 Continue` 后发送信号，再补齐正文检查完整响应。断连后的工作可能独立于 HTTP 请求存在，停机前仍需查看活动数，异常退出按[运维手册](../operations.md)核查后端。
+
 ## 7. 用设计原则审查改动
 
 | 原则 | 现有实现 | 评审时追问 |
 |---|---|---|
-| 单一职责和依赖方向 | CLI 组装环境，API 管理协议，编译器决定语义，Doris 负责运行时事实 | 新规则放到 HTTP 后，CLI 会不会得到另一种答案？ |
+| 单一职责和依赖方向 | CLI 组装环境，API 协调请求，目录管理事务，编译器决定语义，Doris 核查运行事实 | 新规则放到 HTTP 后，CLI 会不会得到另一种答案？ |
+| 版本和权限分别复核 | 快照不可变，重放、上游读取和执行仍核对当前权限 | 同名跨工作区、撤权重试、旧绑定和并发回滚能否绕过检查？ |
+| 故障可恢复 | 变更与成功审计同事务，终态不明时阻断新请求 | 请求断开、事件写入失败或进程中断后，哪个持久记录能说明实际结果？ |
 | 用类型表达合法状态 | `ValidatedModel` 字段私有，`Analysis` 和 `SourceBindings` 用枚举区分模式 | 新增分支后，哪些组合必须显式拒绝？穷尽匹配能否提醒遗漏？ |
 | 先确定粒度和阶段 | 行表达式、聚合、聚合后表达式、窗口分别处理 | 把过滤提前或把聚合复用到另一分支，会不会改变分母、历史范围或去重集合？ |
 | 独立核验输出合同 | 输出列对照实际计划，数据库结果再对照候选 schema | 类型、精度、可空性、行序和错误路径都验证了吗？ |
@@ -254,6 +288,7 @@ TableScan
 | 新增分析模式 | `query.rs`、`query/analysis.rs`、`planner/` | 与既有模式的非法组合、交换投影顺序、读取范围和展示范围 |
 | 新增 Doris 计划 | `backend/`、`models/permits.rs`、`policy.rs` | 自动 SQL 差分、独立参数预期、越界拒绝、实际部署事实和双入口 |
 | 调整服务资源限制 | `metric-api/src/lib.rs`、`query.rs`、`registry.rs`、`metric-doris/src/control.rs` | 断连、取消与完成竞争、超时后名额、异常阻断和恢复 |
+| 修改版本和治理逻辑 | `snapshot.rs`、`store/`、`metric-api/src/catalog/` | 格式升级、原键重试、权限、事务锁顺序、撤销竞争和历史重建 |
 
 开始改行为前，按 [SDD 流程](../engineering/sdd.md) 找到 `specs/<切片>/spec.md` 和 `plan.md`，把验收 ID 映射到真实测试，先建立能复现问题的失败用例。涉及计算或下推时按[语义验收约定](../engineering/semantic-tests.md)列出输入、手算值和错误预期。测试要执行编译器生成的计划及 SQL。
 
@@ -286,7 +321,7 @@ python3 scripts/check.py
 下面的命令需要本机 Docker 和已准备好的 `apache/doris:all-in-one-4.1.3` 镜像，会启动临时容器。按需串行运行，常规门禁默认跳过这些测试。
 
 ```bash
-DORIS_STRICT_PARITY=1 cargo test --workspace --locked --all-features \
+cargo test --workspace --locked --all-features \
   --test doris_execution_parity -- --ignored --nocapture
 cargo test --workspace --locked --all-features --test query -- \
   --ignored --test-threads=1 --nocapture
@@ -294,6 +329,8 @@ cargo test --workspace --locked --all-features --lib -- \
   --ignored --test-threads=1 --nocapture
 ```
 
+还需验收受管服务时，在非 root 账户下准备 PostgreSQL 客户端、`initdb`、`pg_ctl`、`pg_dump` 和 `pg_restore`。运行 `cargo test --workspace --locked --all-features --test catalog -- --include-ignored --test-threads=1`。测试使用临时集群，`METRIC_TEST_BIN` 可指向解包后的绝对路径。完整命令见[贡献指南](../../CONTRIBUTING.md)。
+
 读结果时分开看差分用例、执行许可和双入口验证。[037a](../../specs/037a-analysis-regression/evidence.md) 记录了 111 个差分用例，其中含 14 个预期错误，51 例原始协议缺少非空标记。[037c](../../specs/037c-explicit-permits/evidence.md) 记录了 52 个许可计划，其中 49 个业务计划和 3 个 `items` 计划分别验证。差分用例不会自动进入执行许可。以上都是固定构建上的历史验收结果，切换版本或部署环境后需要重新验证。
 
-当前模型校验结果只在进程内复用。038 模型目录与不可变版本仍待人工确认设计。若后续引入持久化，应分别讨论模型原文与语义上下文、进程内绑定产物、部署侧执行许可的生命周期。调试计划文本、`Arc` 身份和许可 ID 都不适合作为模型版本的唯一依据。
+排查历史口径时先找请求 ID 对应的发布号、定义版本和绑定号，再按当时的快照及当前授权重建。`ValidatedModel` 只在进程内复用，调试计划文本、`Arc` 身份和许可 ID 都不适合作为持久化版本依据。

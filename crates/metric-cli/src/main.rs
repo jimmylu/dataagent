@@ -109,14 +109,28 @@ async fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
                 let token = std::env::var("METRIC_QUERY_TOKEN").map_err(|_| "缺少查询令牌")?;
                 app = app.merge(metric_api::query_routes(query::reader()?, &token)?);
             }
+            #[cfg(unix)]
+            let shutdown = {
+                use tokio::signal::unix::{SignalKind, signal};
+                let mut terminate = signal(SignalKind::terminate())?;
+                let mut interrupt = signal(SignalKind::interrupt())?;
+                async move {
+                    tokio::select! {
+                        _ = terminate.recv() => {},
+                        _ = interrupt.recv() => {},
+                    }
+                }
+            };
+            #[cfg(not(unix))]
+            let shutdown = async {
+                if let Err(error) = tokio::signal::ctrl_c().await {
+                    eprintln!("无法监听退出信号: {error}");
+                }
+            };
             let listener = tokio::net::TcpListener::bind(bind).await?;
             eprintln!("metric listening on {}", listener.local_addr()?);
             axum::serve(listener, app)
-                .with_graceful_shutdown(async {
-                    if let Err(error) = tokio::signal::ctrl_c().await {
-                        eprintln!("无法监听退出信号: {error}");
-                    }
-                })
+                .with_graceful_shutdown(shutdown)
                 .await?;
         }
     }

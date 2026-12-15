@@ -19,6 +19,97 @@ def load_checker():
 
 
 class HarnessTests(unittest.TestCase):
+    def test_stock_backup(self):
+        import systemd_drill
+
+        row = "1\t10\t2024-02-28\t1\t3\t3.20"
+        sample = '\n'.join([row] * 3)
+        self.assertEqual(systemd_drill.stock_values(sample).count("'2024-02-28'"), 3)
+        for invalid in [row, sample + ';', sample.replace('3.20', '3.201'), sample + '\n' + row]:
+            with self.assertRaises(RuntimeError):
+                systemd_drill.stock_values(invalid)
+
+    def test_systemd_drill(self):
+        import systemd_drill
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(RuntimeError):
+                systemd_drill.require_lab(root)
+            for name in ['.dockerenv', 'run/metric-disposable', 'proc/1/comm', 'proc/net/route']:
+                path = root / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.touch()
+            (root / 'proc/1/comm').write_text('systemd\n')
+            (root / 'proc/net/route').write_text('Iface Destination\neth0 00000000\n')
+            with self.assertRaises(RuntimeError):
+                systemd_drill.require_lab(root)
+            (root / 'proc/net/route').write_text('Iface Destination\n')
+            systemd_drill.require_lab(root)
+            (root / 'etc/metric').mkdir(parents=True)
+            (root / 'etc/metric/managed.env').touch()
+            with self.assertRaises(RuntimeError):
+                systemd_drill.require_lab(root)
+
+    def test_advisory_policy(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/security.yml').read_text()
+        self.assertIn('cargo audit --file Cargo.lock --deny warnings\n', workflow)
+        self.assertNotIn('--ignore', workflow)
+
+    def test_managed_load(self):
+        import managed_load
+
+        expected = dict(model='inventory_metrics', query_name='regional', publication=3,
+                        revision=1, binding_version=7, schema=[{'name': 'units'}], rows=[['12']])
+        actual = dict(expected, query_id='first')
+        self.assertTrue(managed_load.matches(expected, 'first', actual))
+        for drift in [dict(rows=[['13']]), dict(schema=[]), dict(revision=2), dict(revision=True),
+                      dict(binding_version=8), dict(publication=1), dict(query_id='other')]:
+            self.assertFalse(managed_load.matches(expected, 'first', actual | drift))
+        self.assertFalse(managed_load.success({}))
+        self.assertFalse(managed_load.success({'ok': 3, '503': 1}))
+        self.assertTrue(managed_load.success({'ok': 4}))
+        self.assertEqual(managed_load.percentile({100: 95, 500: 5}, 95), 100)
+        self.assertEqual(managed_load.percentile({100: 95, 500: 5}, 99), 500)
+        with (patch.object(managed_load, 'query', return_value='503') as query,
+              contextlib.redirect_stdout(io.StringIO())):
+            self.assertFalse(managed_load.measure(8080, 'unused', expected, 1, 1, 1))
+            query.assert_called_once()
+
+    def test_service_package(self):
+        import hashlib
+        import json
+        import tarfile
+        import package_service
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'metric'
+            binary.write_bytes(b'test binary')
+            binary.chmod(0o755)
+            (root / '.env').write_text('private')
+            archive = root / 'service.tar.gz'
+            package_service.package(binary, archive, {'version': 'test'})
+            with tarfile.open(archive) as bundle:
+                names = set(bundle.getnames())
+                self.assertEqual(names, {'bin/metric', 'SHA256SUMS', 'BUILD.json', *package_service.FILES})
+                self.assertTrue(bundle.getmember('bin/metric').mode & 0o111)
+                self.assertIn('sql/upgrade-042.sql', names)
+                self.assertIn('examples/inventory_snapshots.json', names)
+                inventory = json.load(bundle.extractfile('examples/inventory_snapshots.json'))
+                columns = []
+                for column in inventory['catalog']['tables'][0]['columns']:
+                    kind = column['type'].upper().replace('INT64', 'BIGINT')
+                    nullable = 'NULL' if column['nullable'] else 'NOT NULL'
+                    columns.append(f"{column['name']} {kind} {nullable}")
+                handbook = ' '.join(bundle.extractfile('operations.md').read().decode().split())
+                ddl = 'CREATE TABLE readonly_lab.stock_detail ( ' + ', '.join(columns) + ' )'
+                self.assertTrue(ddl in handbook, f'库存建表示例应符合 {ddl}')
+                manifest = bundle.extractfile('SHA256SUMS').read().decode().splitlines()
+                expected = {f'{hashlib.sha256(bundle.extractfile(name).read()).hexdigest()}  {name}'
+                            for name in names - {'SHA256SUMS'}}
+                self.assertEqual(set(manifest), expected)
+
     def test_compile_benchmark(self):
         import benchmark_compile
         self.assertEqual(benchmark_compile.percentile([3, 1, 2, 4], 50), 2)

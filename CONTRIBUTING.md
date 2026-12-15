@@ -1,0 +1,82 @@
+# 贡献指南
+
+项目提供 Rust HTTP 服务和 CLI。当前只交付 Doris 只读执行，M5 由实际用户需求触发重评。先读[产品范围](docs/PROJECT.md)、[代码阅读指引](docs/blog/rust-code-reading-guide.md)和对应 `specs/<切片>/{spec.md,plan.md}`。历史验证、参考源码和提案用于理解背景。
+
+## 从一次改动开始
+
+1. 使用 Git、Rustup、仓库固定的工具链和 Python 3.11+。从仓库根运行 `rustup show`、`cargo test --workspace --all-features --locked --test cli`。初次构建 DataFusion 需要较多时间和磁盘空间。
+2. 先描述用户输入、预期输出、错误、权限、预算、兼容性和非目标。按 [SDD](docs/engineering/sdd.md) 修改对应合同。新切片建立 `spec.md`、`plan.md`、`spec.toml`、`tasks.md` 和 `evidence.md`。每项验收有唯一 ID，映射到真实测试文件和名称。
+3. 用最小失败用例复现，记录基线及失败原因。只改与目标相关的模块，先跑专项再跑完整门禁。涉及公开行为时同步更新 [README](README.md)、[集成](docs/integration.md)及[运维说明](docs/operations.md)。
+4. 记录实际命令、退出结果、环境、失败与限制。未执行的测试单独写明。`implemented` 需要可核对的实现、测试和证据。
+
+## 代码边界
+
+| 改动 | 主要位置 | 重点回归 |
+|---|---|---|
+| 模型、SQL、类型、规划与生成 | `crates/metric-compiler` | 作用域、粒度、schema、零扫描、NULL、边界和错误 |
+| Doris 许可、会话、传输 | `crates/metric-doris` | 完整计划和常量、表漂移、明细保真、取消、结果精度 |
+| 模型快照、发布、任务事务 | `crates/metric-catalog` | 工作区、权限、幂等重放、竞争、审计失败回滚、迁移 |
+| 路由、并发与脱敏 | `crates/metric-api` | 真实回环、非法请求、超限、断连、超时后的名额释放 |
+| 进程启动与命令行 | `crates/metric-cli` | 配置错误、退出码、stdout/stderr、信号、双入口结果 |
+
+遵循 [Rust 约定](docs/engineering/rust.md)。保持类型化错误、明确的资源所有权和并发上限。禁止 `unsafe`、`unwrap`、`expect`，避免跨 `await` 持有同步互斥锁。不要放宽验证来消除失败。新增依赖先检查用途、维护状态和影响，更新 `Cargo.lock`。保持 DataFusion、Arrow 和 sqlparser 兼容。
+
+语义改动按[语义测试规范](docs/engineering/semantic-tests.md)准备手算值和独立预期。固定 schema、明细粒度、时区与数据集，分开检验编译器、DataFusion 执行、自动生成的 Doris SQL、真实 CLI 和 HTTP。拒绝用手写 SQL 或只比较 HTTP 200 替代语义断言。新增许可同时加入越界和信息损失拒绝测试。
+
+## 运行验证
+
+```sh
+cargo test --workspace --locked --all-features --test catalog -- sigterm_drains_request
+cargo test --workspace --locked --all-features --lib -- approved_model_contracts
+python3 scripts/check.py
+git diff --check
+```
+
+`scripts/check.py` 检查 Python harness、规格映射、格式、严格 Clippy、Rust 测试和 rustdoc，日志在 `.artifacts/check.log`。`quality` CI 在推送和 PR 上运行相同入口。独立的 `dependency-security` 工作流使用 `cargo audit --file Cargo.lock --deny warnings`，停维和撤回警告也会导致失败。用 `cargo deny check advisories` 交叉复核，用 `cargo tree --locked -p metric-cli -e normal -i 包名` 查引入路径。记录公告库提交和未修复项，下载失败时单列工具错误。不要添加忽略项或将停维警告数量当作漏洞数量。
+
+以下为独立的本机集成专项。使用非 root 账户，确认 Docker 指向本机并已准备 `apache/doris:all-in-one-4.1.3`。`PATH` 中需要 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore`。测试会启动临时容器及数据库，串行运行可限制资源占用。只在隔离环境运行，不提供生产凭据。
+
+```sh
+cargo test --workspace --locked --all-features \
+  --test doris_execution_parity -- --ignored --test-threads=1 --nocapture
+cargo test --workspace --locked --all-features --lib -- --ignored --test-threads=1 --nocapture
+cargo test --workspace --locked --all-features --test query -- --ignored --test-threads=1 --nocapture
+cargo test --workspace --locked --all-features --test catalog -- --include-ignored --test-threads=1 --nocapture
+```
+
+### 验证独立交付包
+
+```sh
+archive=$(python3 scripts/package_service.py) || exit 1
+release_dir=$(mktemp -d) || exit 1
+tar -xzf "$archive" -C "$release_dir" || exit 1
+(cd "$release_dir" && shasum -a 256 -c SHA256SUMS && bin/metric compile --request examples/request.json) || exit 1
+METRIC_TEST_BIN="$release_dir/bin/metric" cargo test --workspace --locked --all-features \
+  --test catalog -- --include-ignored --test-threads=1
+```
+
+`METRIC_TEST_BIN` 仅用于目录测试，必须指向可信的本机程序。`METRIC_TEST_041_BIN` 可另外指定 041 二进制进行升级前后启动对照。不要在常规 CI 中设置这两个变量。归档不包含数据库、运行凭据或源码。目标平台需额外验收服务管理器、数据库权限、实际负载、备份恢复和告警。
+
+## 隔离恢复演练
+
+仅在可销毁的 Linux 实验容器中执行。使用 `--network none`，不挂载主机目录、数据库卷或 Docker socket。容器内需以 systemd 为 PID 1，安装 Python 3.10+、PostgreSQL 客户端和服务端、MySQL 客户端。准备空白 PostgreSQL 和固定构建 Doris，分别监听回环 5432 和 9030。确认 `postgres` 通过本地套接字管理新库，Doris 临时管理员仅在隔离环境使用。禁止接入真实凭据。按[运维手册](docs/operations.md)预建 `metric` 系统账户，将核验过的 Linux 包解压到 `/opt/metric/current`，将 `scripts/systemd_drill.py` 和 `scripts/managed_load.py` 分别复制到容器的 `/root/drill.py` 与 `/root/managed_load.py`。
+
+核实容器无外部路由、无业务数据且专供本次演练后，在容器内用 root 执行以下操作。
+
+```sh
+set -eu
+install -d -m 0755 /etc/metric
+install -m 0644 /opt/metric/current/metric.service /etc/systemd/system/metric.service
+touch /run/metric-disposable
+python3 -u /root/drill.py
+systemctl show metric.service -p Result -p ActiveState
+```
+
+脚本校验归档、unit、进程身份和监听地址，创建随机凭据，用真实查询验证审计写失败、重启阻断和人工核查流程。随后停服，使用 `pg_dump` 和样例明细快照恢复到新库与新表。成功时输出两段耗时、备份后差异和空闲审计状态，正常停止服务。异常时只在隔离环境检查错误，勿公开环境文件和数据库日志。完成后销毁实验容器及临时卷，复测使用新的空白环境。负载复验方法见[运维手册第 7 节](docs/operations.md)。
+
+## 提交前
+
+- 复核 `git status --short` 和 `git diff --cached`，排除 `.artifacts/`、`target/`、`def/`、历史虚拟环境、令牌、行数据和私有配置。
+- 保持每个提交可独立说明和回退，沿用 `feat: …（编号）`、`fix: …` 或 `docs: …`。PR 描述关联规格，列出运行证据、风险、升级步骤与回退路径。
+- 涉及目录格式时验证旧备份恢复、升级中断、原版本重读及旧程序隔离。涉及服务行为时检查慢请求、取消、重启和不可用状态。
+- 合并前核实远端 CI 对应具体 SHA。发布归档、外部写入和生产部署单独授权。
