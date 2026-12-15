@@ -12,7 +12,7 @@ mod model;
 #[command(
     name = "metric",
     version,
-    about = "通过 METRIC_CATALOG_ADDR 维护、发布和消费语义模型"
+    about = "通过 METRIC_CATALOG_ADDR（回环 IP:端口或双向 TLS 的 https://主机:端口）维护、发布和消费语义模型"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -56,10 +56,18 @@ fn setting(name: &str) -> Result<String, Failure> {
 }
 
 fn client() -> Result<Client, Failure> {
-    let address = setting("METRIC_CATALOG_ADDR")?
-        .parse()
-        .map_err(|_| Failure::Service)?;
-    Client::new(address)
+    let address = setting("METRIC_CATALOG_ADDR")?;
+    match (
+        env::var_os("METRIC_CLIENT_CERT_FILE"),
+        env::var_os("METRIC_CLIENT_KEY_FILE"),
+        env::var_os("METRIC_SERVER_CA_FILE"),
+    ) {
+        (None, None, None) => Client::new(address.parse().map_err(|_| Failure::Service)?),
+        (Some(cert), Some(key), Some(ca)) => {
+            Client::https(&address, cert.as_ref(), key.as_ref(), ca.as_ref())
+        }
+        _ => Err(Failure::Service),
+    }
 }
 
 async fn run(command: Command, id: Option<&QueryId>) -> Result<Value, Error> {

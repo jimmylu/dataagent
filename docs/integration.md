@@ -1,6 +1,6 @@
 # Metric View 开发集成手册
 
-以下示例从交付包解压目录运行。部署与三行库存测试数据见 [运维手册](operations.md)。运行程序只需要本机原生二进制和对应服务依赖。命令示例使用 Bash、curl、jq 和 Python 3 生成请求 ID。客户端只持有所需的 Bearer 令牌，无需数据库密码。
+以下示例从交付包解压目录运行。部署与三行库存测试数据见 [运维手册](operations.md)。命令示例使用 Bash、curl、jq 和 Python 3 生成请求 ID。客户端按模式持有证书和 Bearer 令牌，无需数据库密码。
 
 ## 1. 选择入口
 
@@ -10,9 +10,9 @@
 | 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` |
 | 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` |
 
-自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，只接受回环 IP 和非零端口，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
+自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，接受回环 IP 和非零端口或双向 TLS 地址，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
 
-`METRIC_CATALOG_ADDR` 指向语义服务的 HTTP 端口。即使运维已配置[私网数据库](operations.md#数据库网络与密码)，客户端仍通过同一回环地址访问服务，独立查询继续使用 `--source local`。SDK 和业务请求都无需提供数据库主机、端口或密钥文件。
+`METRIC_CATALOG_ADDR` 指向语义服务。无论运维如何配置[私网数据库](operations.md#数据库网络与密码)，独立查询继续使用 `--source local`。SDK 和业务请求都无需提供数据库主机、端口或数据库密钥文件。
 
 Rust 应用可直接依赖工作区的 [`metric-client`](../crates/metric-client/src/lib.rs) 库。在 Tokio 运行时创建 `Client::new(address)` 并复用，调用 `compile(body)`、`query(&id, body, token)` 或 `catalog(request, token)`。`QueryId::generate()` 生成独立查询标识，[`CatalogRequest`](../crates/metric-client/src/model.rs) 描述目录操作。请求正文为 JSON 字节。成功返回 `serde_json::Value`，失败按 `Failure::Input`、`Failure::Service` 和 `Failure::Rejected { status, detail }` 处理。
 
@@ -34,9 +34,28 @@ curl -fsS -H 'Content-Type: application/json' --data-binary @examples/request.js
 
 编译请求由 `input_dialect`、`semantic_profile`、`metric_view`、`catalog` 和 `query` 组成。使用包内样例的方言和 profile，`metric_view.definition` 为 YAML 原文，`catalog.tables` 提供有序列。业务代码应读取 `output_schema`，不要解析 `logical_plan.text`。编译不会查询 Doris，编译成功后仍须通过独立的执行许可检查。
 
+### 远程接入
+
+从部署方领取专属于调用方的客户端证书链、私钥和服务端 CA 公钥证书。只读挂载 PEM 文件，限制私钥读取权限。使用证书 SAN 覆盖的主机名和显式非零端口，地址末尾不加 `/`。SDK 只信任指定的 CA，拒绝代理、重定向和明文降级。
+
+```sh
+export METRIC_CATALOG_ADDR=https://metric-api:8443
+export METRIC_CLIENT_CERT_FILE=/run/secrets/client-chain.pem
+export METRIC_CLIENT_KEY_FILE=/run/secrets/client-key.pem
+export METRIC_SERVER_CA_FILE=/run/secrets/server-ca.pem
+base="$METRIC_CATALOG_ADDR"
+bin/metric compile --request examples/request.json
+curl --noproxy '*' --cacert "$METRIC_SERVER_CA_FILE" --cert "$METRIC_CLIENT_CERT_FILE" \
+  --key "$METRIC_CLIENT_KEY_FILE" -fsS "$base/readyz"
+```
+
+远程执行下文 curl 示例时同样附加证书选项。所有路由都要求双向 TLS 1.3。客户端证书允许探活和编译。查询、目录、审计和 DDL 还需相应的 Bearer 令牌。不要把令牌、私钥内容或完整环境写入日志。回到本机 HTTP 时，清除三个 TLS 变量并改回 `127.0.0.1:8080`。
+
+Rust 调用方用 `Client::https(origin, cert, key, ca)` 构造客户端，后三项为 `&Path`。证书文件在构造时读取，轮换后重建客户端。握手失败时检查双方时钟、签发链、证书用途和 SAN。收到 HTTP 401 或 403 时核对业务令牌与授权。
+
 ### 独立查询
 
-如果部署的是 `--enable-query`，客户端只需 `METRIC_QUERY_TOKEN`。以下命令使用运维手册的三行库存明细和 `base` 地址。令牌持有者共享查询和取消权限。后续目录操作适用于受管模式。
+如果部署的是 `--enable-query`，客户端使用 `METRIC_QUERY_TOKEN`。以下命令使用运维手册的三行库存明细和 `base` 地址。令牌持有者共享查询和取消权限。后续目录操作适用于受管模式。
 
 ```sh
 id=$(python3 -c 'import uuid; print(uuid.uuid4())')
@@ -48,7 +67,7 @@ printf 'Authorization: Bearer %s\n' "$METRIC_QUERY_TOKEN" |
 
 ## 2. 准备模型与发布
 
-使用运维手册中的 `author` 身份，由调用环境注入 `METRIC_CATALOG_TOKEN`。`model`、`ddl`、`audit` 通过 `METRIC_CATALOG_ADDR` 访问回环服务。创建、保存、发布、回滚和写入型 DDL 提供 `--key`，HTTP 对应 `Idempotency-Key`，1—64 位 ASCII 字母数字、下划线或连字符。以下仅用于独立空目录和演示数据。
+使用运维手册中的 `author` 身份，由调用环境注入 `METRIC_CATALOG_TOKEN`。`model`、`ddl`、`audit` 通过 `METRIC_CATALOG_ADDR` 访问服务。创建、保存、发布、回滚和写入型 DDL 提供 `--key`，HTTP 对应 `Idempotency-Key`，1—64 位 ASCII 字母数字、下划线或连字符。以下仅用于独立空目录和演示数据。
 
 ```sh
 set -o pipefail

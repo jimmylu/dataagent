@@ -2,7 +2,7 @@
 
 Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在服务端配置的只读库执行各模型的固定许可计划。
 
-**交付范围**为可信本机的独立后端服务。唯一执行引擎为 Doris，许可范围固定为 11 个模型、52 个计划。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
+**交付范围**为可信本机或受控网络中的独立后端服务。唯一执行引擎为 Doris，许可范围固定为 11 个模型、52 个计划。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
 
 | 任务 | 入口 |
 |---|---|
@@ -13,7 +13,9 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 
 ## 独立服务交付
 
-[M8 交付路线图](docs/plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](specs/044-server-client-split/spec.md) 开始。服务端和客户端可分别构建，当前只在同一可信主机上通过回环 HTTP 通信。
+[M8 交付路线图](docs/plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](specs/044-server-client-split/spec.md) 开始。服务端和客户端可分别构建，默认通过回环 HTTP 通信。
+
+[046 远程 API](specs/046-remote-api-tls/spec.md) 使用双向 TLS 1.3。运维配置[服务证书和客户端信任库](docs/operations.md#远程-api)，再用 `metric-server --mtls --bind 私网IP:8443` 启动。调用方配置[客户端证书和服务端信任库](docs/integration.md#远程接入)，将 `METRIC_CATALOG_ADDR` 设为 `https://服务名:8443`。探活与编译也需要客户端证书。查询、目录、DDL 和审计额外检查原有 Bearer 权限。
 
 | 程序 | 构建 | 使用位置 |
 |---|---|---|
@@ -45,11 +47,11 @@ bin/metric compile --request examples/request.json
 
 默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
 
-[045 数据库配置](specs/045-database-network/spec.md) 默认连接 `127.0.0.1`。在可信隔离网络内，给 `metric-server` 增加 `--allow-private-databases`，可在 `METRIC_CATALOG_CONFIG.database.host`、`METRIC_DORIS_CONFIG.host` 或 `METRIC_MANAGED_CONFIG.bindings[].reader.host` 指定私网 IPv4 或解析到唯一允许 IPv4 的主机名。数据库未启用 TLS，HTTP 仍限回环。密码可通过 `METRIC_CATALOG_PASSWORD_FILE` 与 `METRIC_DORIS_PASSWORD_FILE` 分别挂载，详见[网络、密码与绑定升级](docs/operations.md#数据库网络与密码)。
+[045 数据库配置](specs/045-database-network/spec.md) 默认连接 `127.0.0.1`。在可信隔离网络内，给 `metric-server` 增加 `--allow-private-databases`，可在 `METRIC_CATALOG_CONFIG.database.host`、`METRIC_DORIS_CONFIG.host` 或 `METRIC_MANAGED_CONFIG.bindings[].reader.host` 指定私网 IPv4 或解析到唯一允许 IPv4 的主机名。数据库未启用 TLS，明文 HTTP 仍限回环。密码可通过 `METRIC_CATALOG_PASSWORD_FILE` 与 `METRIC_DORIS_PASSWORD_FILE` 分别挂载，详见[网络、密码与绑定升级](docs/operations.md#数据库网络与密码)。
 
 ## 开始
 
-需要Rustup、Python 3.11+、Git。仓库固定Rust 1.98.1；Cargo.lock固定依赖。
+需要 Rustup、Python 3.11+、Git 和 C 构建工具。准备 CMake 和 OpenSSL 3+ 命令行供原生依赖构建和 TLS 测试使用。仓库固定 Rust 1.98.1，Cargo.lock 固定依赖。
 
 ```bash
 python3 scripts/check.py
@@ -665,7 +667,7 @@ cargo test --workspace --all-features --locked --test query -- --include-ignored
 
 ### Doris 查询 HTTP API
 
-默认 `metric-server` 只提供编译和探活。独立查询模式需配置服务端只读绑定，另行注入 `METRIC_QUERY_TOKEN`，推荐用 `openssl rand -hex 32` 生成，避免记录到日志。仅限可信回环环境。一个令牌代表一个身份，持有者可以查询 `local` 并取消该身份的活动请求。`/readyz` 只检查离线编译。
+默认 `metric-server` 只提供编译和探活。独立查询模式需配置服务端只读绑定，另行注入 `METRIC_QUERY_TOKEN`，推荐用 `openssl rand -hex 32` 生成，避免记录到日志。下例仅限可信回环环境。一个令牌代表一个身份，持有者可以查询 `local` 并取消该身份的活动请求。`/readyz` 只检查离线编译。
 
 ```sh
 target/debug/metric-server --enable-query --bind 127.0.0.1:8080

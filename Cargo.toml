@@ -8,6 +8,7 @@ members = [
     "crates/metric-db-host",
     "crates/metric-doris",
     "crates/metric-server",
+    "crates/metric-tls",
 ]
 resolver = "2"
 

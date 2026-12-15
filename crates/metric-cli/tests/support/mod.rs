@@ -4,9 +4,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 
 pub fn metric() -> Command {
-    Command::new(
+    let mut command = Command::new(
         std::env::var_os("METRIC_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_metric").into()),
-    )
+    );
+    command
+        .env_remove("METRIC_CLIENT_CERT_FILE")
+        .env_remove("METRIC_CLIENT_KEY_FILE")
+        .env_remove("METRIC_SERVER_CA_FILE");
+    command
 }
 
 pub fn server_command() -> Command {
@@ -40,6 +45,9 @@ pub fn server_command() -> Command {
             .unwrap_or_else(|| panic!("missing metric-server"))
     }));
     command
+        .env_remove("METRIC_SERVER_CERT_FILE")
+        .env_remove("METRIC_SERVER_KEY_FILE")
+        .env_remove("METRIC_CLIENT_CA_FILE")
         .env_remove("METRIC_CATALOG_PASSWORD_FILE")
         .env_remove("METRIC_DORIS_PASSWORD_FILE");
     command

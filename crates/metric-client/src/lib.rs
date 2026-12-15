@@ -1,6 +1,7 @@
-//! 受信回环服务的异步 HTTP 客户端。
-use std::{net::SocketAddr, time::Duration};
+//! 回环 HTTP 与双向 TLS 服务的异步客户端。
+use std::{net::SocketAddr, path::Path, time::Duration};
 
+use metric_tls::Credentials;
 use reqwest::{RequestBuilder, redirect};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -32,7 +33,7 @@ impl std::error::Error for Failure {}
 
 pub struct Client {
     http: reqwest::Client,
-    address: SocketAddr,
+    origin: String,
 }
 
 pub struct QueryId(Uuid);
@@ -54,13 +55,33 @@ impl Client {
         if !address.ip().is_loopback() || address.port() == 0 {
             return Err(Failure::Service);
         }
+        Self::build(format!("http://{address}"), None)
+    }
+
+    pub fn https(origin: &str, cert: &Path, key: &Path, ca: &Path) -> Result<Self, Failure> {
+        let authority = origin.strip_prefix("https://").ok_or(Failure::Service)?;
+        let url = reqwest::Url::parse(origin).map_err(|_| Failure::Service)?;
+        let host = url.host_str().ok_or(Failure::Service)?;
+        let port = url.port_or_known_default().ok_or(Failure::Service)?;
+        if port == 0 || !authority.eq_ignore_ascii_case(&format!("{host}:{port}")) {
+            return Err(Failure::Service);
+        }
+        let credentials = Credentials::load(cert, key, ca).map_err(|_| Failure::Service)?;
+        Self::build(origin.to_owned(), Some(credentials))
+    }
+
+    fn build(origin: String, credentials: Option<Credentials>) -> Result<Self, Failure> {
+        let https = credentials.is_some();
+        let tls = metric_tls::client(credentials).map_err(|_| Failure::Service)?;
         let http = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
+            .https_only(https)
             .no_proxy()
             .redirect(redirect::Policy::none())
             .timeout(Duration::from_secs(12))
             .build()
             .map_err(|_| Failure::Service)?;
-        Ok(Self { http, address })
+        Ok(Self { http, origin })
     }
 
     fn post(&self, url: String, body: Vec<u8>) -> Result<RequestBuilder, Failure> {
@@ -75,12 +96,12 @@ impl Client {
     }
 
     pub async fn compile(&self, body: Vec<u8>) -> Result<Value, Failure> {
-        let request = self.post(format!("http://{}/v1/compile", self.address), body)?;
+        let request = self.post(format!("{}/v1/compile", self.origin), body)?;
         send(request, Endpoint::Compile).await
     }
 
     pub async fn query(&self, id: &QueryId, body: Vec<u8>, token: &str) -> Result<Value, Failure> {
-        let url = format!("http://{}/v1/query/local/{id}", self.address);
+        let url = format!("{}/v1/query/local/{id}", self.origin);
         send(
             self.post(url, body)?.bearer_auth(token),
             Endpoint::Query(id),

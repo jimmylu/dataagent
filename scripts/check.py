@@ -24,6 +24,7 @@ def main():
         ['cargo', 'test', '--workspace', '--all-features', '--locked'],
         ['cargo', 'doc', '--workspace', '--no-deps', '--locked'],
         [sys.executable, 'scripts/check_split.py'],
+        [sys.executable, 'scripts/check_tls.py'],
     ]
     output = ROOT / '.artifacts'
     output.mkdir(exist_ok=True)

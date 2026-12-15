@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 
 mod binding;
 mod secret;
+mod tls;
 
 #[derive(Parser)]
 #[command(version, about = "启动语义编译与 Doris HTTP 服务")]
@@ -12,16 +13,17 @@ struct Options {
     bind: SocketAddr,
     #[arg(
         long,
+        help = "启用双向 TLS 1.3，允许非回环监听，所有路由要求客户端证书"
+    )]
+    mtls: bool,
+    #[arg(
+        long,
         help = "允许隔离私网数据库 IPv4 和 DNS 名称，不改变 HTTP 监听范围"
     )]
     allow_private_databases: bool,
-    #[arg(long, help = "在回环地址启用需认证的 Doris 查询接口")]
+    #[arg(long, help = "启用需认证的 Doris 查询接口")]
     enable_query: bool,
-    #[arg(
-        long,
-        conflicts_with = "enable_query",
-        help = "仅在回环地址启用模型目录"
-    )]
+    #[arg(long, conflicts_with = "enable_query", help = "启用模型目录")]
     enable_catalog: bool,
     #[arg(
         long,
@@ -32,9 +34,6 @@ struct Options {
 }
 
 async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::Error>> {
-    if !options.bind.ip().is_loopback() {
-        return Err("仅允许回环监听".into());
-    }
     let app = metric_api::app()?;
     let mut resolver = if options.allow_private_databases {
         Resolver::private()
@@ -69,6 +68,10 @@ async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::E
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::parse();
+    let tls = tls::configure(options.mtls)?;
+    if tls.is_none() && !options.bind.ip().is_loopback() {
+        return Err("未启用双向 TLS 时仅允许回环监听".into());
+    }
     let app = routes(&options).await?;
     #[cfg(unix)]
     let shutdown = {
@@ -90,8 +93,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let listener = tokio::net::TcpListener::bind(options.bind).await?;
     eprintln!("metric listening on {}", listener.local_addr()?);
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await?;
+    if let Some(acceptor) = tls {
+        tls::serve(listener, app, acceptor, shutdown).await?;
+    } else {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown)
+            .await?;
+    }
     Ok(())
 }

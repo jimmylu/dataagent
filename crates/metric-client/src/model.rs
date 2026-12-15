@@ -74,9 +74,9 @@ fn valid_name(name: &str) -> bool {
 impl Client {
     pub async fn catalog(&self, command: CatalogRequest, token: &str) -> Result<Value, Failure> {
         use CatalogRequest as Command;
-        let address = self.address;
+        let origin = &self.origin;
         let client = &self.http;
-        let url = format!("http://{address}/v1/assets/models");
+        let url = format!("{origin}/v1/assets/models");
         let query_url = |raw: &str| {
             if !uuid::Uuid::parse_str(raw).is_ok_and(|id| {
                 id.to_string() == raw
@@ -85,16 +85,16 @@ impl Client {
             }) {
                 return Err(Failure::Input);
             }
-            Ok(format!("http://{address}/v1/assets/queries/{raw}"))
+            Ok(format!("{origin}/v1/assets/queries/{raw}"))
         };
         let write = |url: String, input: Write| {
             self.post(url, input.request)
                 .map(|builder| builder.header("Idempotency-Key", input.key))
         };
         let builder = match command {
-            Command::AuditList => client.get(format!("http://{address}/v1/assets/audit")),
+            Command::AuditList => client.get(format!("{origin}/v1/assets/audit")),
             Command::Ddl { request, key } => {
-                let builder = self.post(format!("http://{address}/v1/assets/ddl"), request)?;
+                let builder = self.post(format!("{origin}/v1/assets/ddl"), request)?;
                 match key {
                     Some(key) => builder.header("Idempotency-Key", key),
                     None => builder,

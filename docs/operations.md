@@ -1,6 +1,6 @@
 # Metric View 运维手册
 
-客户端通过回环访问独立 `metric-server` 服务，数据库可在本机或受控私网内。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
+客户端通过回环 HTTP 或受控网络中的双向 TLS 访问独立 `metric-server` 服务，数据库可在本机或受控私网内。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
 
 ## 1. 确认部署边界
 
@@ -11,7 +11,24 @@
 | 纯目录 | `metric-server --enable-catalog` | PostgreSQL 格式 2，无执行权限 |
 | 受管服务 | `metric-server --enable-catalog --enable-managed` | PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
 
-查询和目录模式互斥，HTTP 均仅允许回环。所有模式都有未鉴权的编译和探活路由。只允许受信本机客户端访问，隔离同机不可信进程。程序没有 TLS 终止、公开网络入口、跨节点仲裁或多副本故障转移。若要远程调用 API、连接多节点 Doris 或执行清单以外的查询，应先暂停上线并重新评估部署合同。
+查询和目录模式互斥。默认 HTTP 仅允许回环，编译和探活无需认证，须隔离同机不可信进程。远程调用使用[双向 TLS](#远程-api)。当前不支持公开互联网部署、跨节点仲裁或多副本故障转移。
+
+### 远程 API
+
+为本服务准备专用的客户端签发 CA。信任该 CA 意味着允许其全部有效客户端证书访问探活和编译。服务端证书的 SAN 必须覆盖调用方使用的 DNS 名或 IP。按用途签发 `serverAuth` 和 `clientAuth`，分别保管两端私钥。服务端只需自己的证书链和私钥，以及客户端 CA 公钥证书。每个 PEM 文件最多 1 MiB，证书链按叶证书在前排列，私钥为未加密 PEM，只读挂载并限制为服务账户可读。不要分发 CA 私钥。
+
+在已配置业务模式的环境中启用。下面的 `0.0.0.0` 仅用于隔离的容器网络。主机部署绑定指定私网 IP，防火墙只放行授权来源。
+
+```sh
+export METRIC_SERVER_CERT_FILE=/run/secrets/server-chain.pem
+export METRIC_SERVER_KEY_FILE=/run/secrets/server-key.pem
+export METRIC_CLIENT_CA_FILE=/run/secrets/client-ca.pem
+bin/metric-server --mtls --bind 0.0.0.0:8443 --enable-catalog --enable-managed --allow-private-databases
+```
+
+服务只在这个端口提供 TLS 1.3 和 HTTP/1.1。握手限时 5 秒，请求头限时 10 秒，同时最多 128 个连接（含握手）。这是资源限制，业务容量须单独实测。`--allow-private-databases` 仅在数据库需要时添加。API 的 TLS 保护到 `metric-server` 为止。下文 HTTP 探针与 systemd 模板默认走回环，远程部署改用[带客户端证书的探针](integration.md#远程接入)，并在 unit 的启动命令中配置相应参数。
+
+轮换时先为对端加入新 CA，保留旧 CA，摘流重启，再更换叶证书和私钥并重建 SDK 客户端。核对探活、编译、业务请求及错误令牌拒绝后移除旧 CA 并重启。程序没有在线撤销或热加载。私钥泄露时先隔离受影响来源，停止信任相关签发链并轮换有风险的 Bearer 令牌。客户端证书与业务主体未一一绑定。回退到回环时先关闭外部入口，移除 `--mtls` 和两端各自的 TLS 变量，恢复回环地址。残留配置会导致启动或连接失败。
 
 只读查询使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。Doris 计划只按内置许可执行。
 

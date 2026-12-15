@@ -5,8 +5,11 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
+
+from check_tls import certificates
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = 'apache/doris:all-in-one-4.1.3'
@@ -18,6 +21,8 @@ def docker(*args, body=None):
 
 
 class DatabaseNetwork(unittest.TestCase):
+    remote = False
+
     def setUp(self):
         endpoint = os.environ.get('DOCKER_HOST') or docker('context', 'inspect', '--format',
                                                            '{{.Endpoints.docker.Host}}')
@@ -25,9 +30,21 @@ class DatabaseNetwork(unittest.TestCase):
         network = docker('network', 'create', '--internal', 'metric-' + secrets.token_hex(8))
         self.addCleanup(docker, 'network', 'rm', network)
         self.network = network
-        self.service = self.container('--entrypoint', '/bin/sleep', IMAGE, '900')
-        for name in ['metric', 'metric-server']:
-            docker('cp', str(BIN / name), f'{self.service}:/tmp/{name}')
+        sleeper = ['--entrypoint', '/bin/sleep', IMAGE, '900']
+        self.service = self.container('--network-alias', 'metric-api', *sleeper)
+        self.client = self.container(*sleeper) if self.remote else self.service
+        docker('cp', str(BIN / 'metric-server'), f'{self.service}:/tmp/metric-server')
+        docker('cp', str(BIN / 'metric'), f'{self.client}:/tmp/metric')
+        self.client_flags = []
+        self.server_flags = []
+        if self.remote:
+            with tempfile.TemporaryDirectory() as directory:
+                server, client = certificates(Path(directory))
+                for container, files, flags in [(self.service, server, self.server_flags),
+                                                (self.client, client, self.client_flags)]:
+                    for variable, path in files.items():
+                        docker('cp', str(path), f'{container}:/tmp/{path.name}')
+                        flags.extend(['-e', f'{variable}=/tmp/{path.name}'])
         self.key = secrets.token_hex(24)
         self.token = secrets.token_hex(24)
         self.fixture = json.loads((ROOT / 'crates/metric-doris/src/items.json').read_text())
@@ -41,16 +58,24 @@ class DatabaseNetwork(unittest.TestCase):
         for name, value in [('config', json.dumps(config)), ('key', self.key), ('token', self.token)]:
             docker('exec', '-i', self.service, 'sh', '-ec', f'umask 077; cat >/tmp/{name}', body=value + '\n')
         prefix = 'METRIC_DORIS' if mode == 'query' else 'METRIC_CATALOG'
-        docker('exec', '-d', self.service, 'sh', '-ec',
+        options = '--mtls --bind 0.0.0.0:8080' if self.remote else ''
+        docker('exec', '-d', *self.server_flags, self.service, 'sh', '-ec',
                f'export {prefix}_CONFIG=$(cat /tmp/config) {prefix}_PASSWORD_FILE=/tmp/key '
                'METRIC_QUERY_TOKEN=$(cat /tmp/token); '
-               f'exec /tmp/metric-server --enable-{mode} --allow-private-databases')
-        docker('exec', self.service, 'curl', '-fsS', '--retry-connrefused', '--retry', '5',
-               'http://127.0.0.1:8080/healthz')
+               f'exec /tmp/metric-server --enable-{mode} --allow-private-databases {options}')
+        if self.remote:
+            docker('exec', '-i', self.client, 'sh', '-ec', 'umask 077; cat >/tmp/token', body=self.token)
+            probe = ['--cacert', '/tmp/servers.pem', '--cert', '/tmp/client.pem', '--key', '/tmp/client.key',
+                     'https://metric-api:8080/healthz']
+            address = 'https://metric-api:8080'
+        else:
+            probe = ['http://127.0.0.1:8080/healthz']
+            address = '127.0.0.1:8080'
+        self.client_flags.extend(['-e', f'METRIC_CATALOG_ADDR={address}'])
+        docker('exec', self.client, 'curl', '-fsS', '--retry-connrefused', '--retry', '5', *probe)
 
     def metric(self, *args, body=None):
-        result = docker('exec', '-i', self.service, 'sh', '-ec',
-                        'export METRIC_CATALOG_ADDR=127.0.0.1:8080; '
+        result = docker('exec', '-i', *self.client_flags, self.client, 'sh', '-ec',
                         'export METRIC_QUERY_TOKEN=$(cat /tmp/token) METRIC_CATALOG_TOKEN=$(cat /tmp/token); '
                         'exec /tmp/metric "$@"', 'metric', *args, body=json.dumps(body) if body else None)
         return json.loads(result)
@@ -79,6 +104,11 @@ class DatabaseNetwork(unittest.TestCase):
         author = dict(workspace='shop', actor='author', token=self.token, write=True, sources=['sales'])
         connection = dict(host='catalog-db', port=5432, dbname='postgres', user='service')
         self.start('catalog', dict(database=connection, sources=[source], identities=[author]))
+        with self.assertRaises(subprocess.CalledProcessError) as rejected:
+            docker('exec', *self.client_flags, '-e', 'METRIC_CATALOG_TOKEN=' + 'b' * 32,
+                   self.client, '/tmp/metric', 'model', 'list')
+        self.assertEqual(rejected.exception.returncode, 2)
+        self.assertEqual(json.loads(rejected.exception.stderr), {'error': {'code': 'UNAUTHORIZED'}})
         draft = dict(self.fixture['metric_view'], expected_head=0, sources=[dict(id='sales', version=1)], queries=[])
         created = self.metric('model', 'create', '--request', '-', '--key', 'create', body=draft)
         self.assertEqual(created['revision'], 1)
@@ -119,6 +149,10 @@ class DatabaseNetwork(unittest.TestCase):
         self.start('query', source)
         result = self.metric('query', '--source', 'local', '--request', '-', body=self.fixture)
         self.assertEqual(result['rows'], [['8.5000', '2.006', '2']])
+
+
+class RemoteNetwork(DatabaseNetwork):
+    remote = True
 
 
 if __name__ == '__main__':

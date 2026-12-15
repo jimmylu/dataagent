@@ -4,7 +4,7 @@
 
 ## 从一次改动开始
 
-1. 使用 Git、Rustup、仓库固定的工具链和 Python 3.11+。从仓库根运行 `rustup show`、`cargo test --workspace --all-features --locked --test cli`。初次构建 DataFusion 需要较多时间和磁盘空间。
+1. 使用 Git、Rustup、仓库固定的工具链和 Python 3.11+。准备 C 编译器和 CMake 构建 AWS-LC，使用 OpenSSL 3+ CLI 生成短期测试证书。从仓库根运行 `rustup show`、`cargo test --workspace --all-features --locked --test cli`。初次构建 DataFusion 需要较多时间和磁盘空间。
 2. 先描述用户输入、预期输出、错误、权限、预算、兼容性和非目标。按 [SDD](docs/engineering/sdd.md) 修改对应合同。新切片建立 `spec.md`、`plan.md`、`spec.toml`、`tasks.md` 和 `evidence.md`。每项验收有唯一 ID，映射到真实测试文件和名称。
 3. 用最小失败用例复现，记录基线及失败原因。只改与目标相关的模块，先跑专项再跑完整门禁。涉及公开行为时同步更新 [README](README.md)、[集成](docs/integration.md)及[运维说明](docs/operations.md)。
 4. 记录实际命令、退出结果、环境、失败与限制。未执行的测试单独写明。`implemented` 需要可核对的实现、测试和证据。
@@ -18,6 +18,7 @@
 | 模型快照、发布、任务事务 | `crates/metric-catalog` | 工作区、权限、幂等重放、竞争、审计失败回滚、迁移 |
 | 路由、并发与脱敏 | `crates/metric-api` | 真实回环、非法请求、超限、断连、超时后的名额释放 |
 | 数据库网络 | `crates/metric-db-host` | 回环默认、私网选择、DNS 多地址拒绝、驱动收到的 IP 和端口 |
+| 远程传输 | `crates/metric-tls`、`crates/metric-server/src/tls.rs` | 双向校验、明文拒绝、信任库隔离、业务授权和停机 |
 | 服务进程与配置 | `crates/metric-server` | 回环、凭据互斥与脱敏、路由组合、历史绑定指纹、信号与停机 |
 | Rust HTTP SDK | `crates/metric-client` | 依赖隔离、身份、路径、超限、错误分类与脱敏 |
 | 客户端命令 | `crates/metric-cli` | 参数、文件、stdin、JSON、退出码及与 HTTP 结果对照 |
@@ -49,7 +50,9 @@ cargo test --workspace --locked --all-features --test catalog -- --include-ignor
 
 ### 跨容器数据库专项
 
-使用本机 Docker 的 Unix socket，预先准备上述 Doris 镜像与 `postgres:16-alpine`。准备可在 Doris 镜像内运行的 Linux `metric`、`metric-server` 后运行 `python3.14 scripts/check_database_network.py target/x86_64-unknown-linux-gnu/release`，路径按实际构建目录调整。脚本为每个测试创建内部网络和两个临时容器，无宿主端口映射。分别通过服务名访问 PostgreSQL 和 Doris，核对模型创建和列表版本、`items` 三个结果值，随后清理网络和容器。
+使用本机 Docker 的 Unix socket，预先准备上述 Doris 镜像与 `postgres:16-alpine`。准备可在 Doris 镜像内运行的 Linux `metric`、`metric-server` 后运行 `python3.14 scripts/check_database_network.py target/x86_64-unknown-linux-gnu/release`，路径按实际构建目录调整。脚本为每个测试创建内部网络，无宿主端口映射。`DatabaseNetwork` 在服务容器内执行回环 CLI，`RemoteNetwork` 在第三个容器中使用客户端证书访问服务。两组分别核对 PostgreSQL 模型创建和列表版本、无效 Bearer 拒绝、Doris `items` 三个结果值，随后清理网络和容器。
+
+常规门禁在独立进程测试后运行 `scripts/check_tls.py`。可单独执行 `python3.14 scripts/check_tls.py target/release` 复验交付程序。测试生成临时 CA 和密钥，不使用业务证书。
 
 ### 验证独立交付包
 
