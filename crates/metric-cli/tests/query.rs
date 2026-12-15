@@ -271,7 +271,15 @@ fn queries_local_doris() -> TestResult {
     ]);
     let rows = json!([["8.5000", "2.006", "2"]]);
     let mut ids = std::collections::HashSet::new();
-    let server = http::serve(&source, &password, true)?;
+    let mut named = source.clone();
+    named["host"] = json!("localhost");
+    let server = Server::start(
+        server_command()
+            .args(["--enable-query", "--allow-private-databases"])
+            .env("METRIC_DORIS_CONFIG", named.to_string())
+            .env("METRIC_DORIS_PASSWORD", &password)
+            .env("METRIC_QUERY_TOKEN", http::TOKEN),
+    )?;
     for (args, input) in [
         (vec!["--request", "items.json"], ""),
         (vec!["--request", "-"], ITEMS),

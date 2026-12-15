@@ -1,6 +1,6 @@
 # Rust 代码阅读指引 · 从指标定义到版本化 Doris 服务
 
-本文以 043 的 `2080809` 为基线，包含 [044 服务端与客户端拆分](../../specs/044-server-client-split/spec.md)。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
+本文以 [044 服务端与客户端拆分](../../specs/044-server-client-split/spec.md) 的 `d86ac2b` 为基线，包含 [045 数据库网络连接](../../specs/045-database-network/spec.md)。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
 
 这个 Rust 后端把 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构清单（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划。这里的“消费查询”指业务调用者对已定义指标发出的 `SELECT`。定义中的来源 SQL 负责从物理表组织明细，两者使用不同的名称作用域和语法子集。
 
@@ -50,7 +50,7 @@ Projection: CAST(METRIC_AGG_0 AS Int64) AS total
 2. **中间为什么有 `Decimal256`？** [`checked_sum`](../../crates/metric-compiler/src/lib.rs) 先扩宽再累加，最后转回目标类型，在转换时检查范围，避免整数累加静默回绕。空集或全 NULL 时 `SUM` 仍可返回 NULL。
 3. **谁保证 `total` 的声明可信？** `planner::output_columns` 将实际计划的列数、顺序、名字、类型和可空性与绑定预期逐项核对。调用者读取 `output_schema`，排错时再看计划文本。文本会随 DataFusion 或规划规则变化。
 
-## 2. 七个 crate 如何分工
+## 2. 八个 crate 如何分工
 
 实线指向普通 Rust 依赖。虚线表示两个进程间的 HTTP 调用。CLI 和 SDK 一起编入 `metric`，服务端另行构建。
 
@@ -61,6 +61,9 @@ flowchart LR
     SERVER --> API["metric-api<br/>HTTP 与任务管理"]
     SERVER --> CATALOG["metric-catalog<br/>目录、发布与持久任务"]
     SERVER --> DORIS["metric-doris<br/>许可、连接与结果"]
+    SERVER --> HOST["metric-db-host<br/>主机名与出站地址策略"]
+    DORIS --> HOST
+    CATALOG --> HOST
     API --> CATALOG
     CATALOG --> COMPILER["metric-compiler<br/>语义、规划与 SQL 生成"]
     API --> DORIS
@@ -71,6 +74,7 @@ flowchart LR
 | 模块 | 负责的决定 | 读代码时要留意的边界 |
 |---|---|---|
 | [`metric-server`](../../crates/metric-server/src/main.rs) | 配置、监听地址、路由装配与信号 | 保留绑定序列化顺序，变更会影响历史发布的指纹核验 |
+| [`metric-db-host`](../../crates/metric-db-host/src/lib.rs) | 主机名规范化、IPv4 策略与启动解析 | `Host` 表示配置身份，`Address` 只包含已核准的 IP。客户端与编译器均无需依赖它 |
 | [`metric-client`](../../crates/metric-client/src/lib.rs) | HTTP、鉴权、请求和响应上限、错误分类 | SDK 不解析命令行，编译不携带查询或目录令牌 |
 | [`metric-cli`](../../crates/metric-cli/src/main.rs) | 命令、输入、JSON 输出与退出码 | 只调用 SDK，无服务端实现和数据库驱动 |
 | [`metric-api`](../../crates/metric-api/src/lib.rs) | 媒体类型、正文限制、鉴权、状态码、并发和取消 | 编译与查询有独立的工作名额。`/readyz` 只声明 `compile` |
@@ -221,7 +225,7 @@ TableScan
 
 ### 许可清单和运行时事实
 
-部署侧由 [`binding::reader`](../../crates/metric-server/src/binding.rs) 读取 `METRIC_DORIS_CONFIG` 和 `METRIC_DORIS_PASSWORD`，通过 `LocalReader::bind` 创建 `BoundReader`。当前[清单](../../crates/metric-doris/src/models/permits.rs)包含 11 个模型、52 个计划，按定义变体分组复用模型校验。空清单、重复 ID、重复逻辑计划或非法定义会导致绑定失败。
+部署侧由 [`binding::reader`](../../crates/metric-server/src/binding.rs) 读取 `METRIC_DORIS_CONFIG`，从 [`secret::read`](../../crates/metric-server/src/secret.rs) 取得服务端密码，经 `LocalReader::at` 和 `LocalReader::bind` 创建 `BoundReader`。当前[清单](../../crates/metric-doris/src/models/permits.rs)包含 11 个模型、52 个计划，按定义变体分组复用模型校验。空清单、重复 ID、重复逻辑计划或非法定义会导致绑定失败。
 
 计划 ID 只用于清单维护。把库存起始日从 `2024-02-28` 改为 `2024-02-27` 仍能离线编译，却会在执行前返回 `UNVERIFIED_COMBINATION`。可在 [`approved_model_contracts`](../../crates/metric-doris/src/tests.rs) 查看这个反例和[独立冻结的参数及字段预期](../../crates/metric-doris/src/models/expected.txt)。若部署方未提供必要的保真事实，查 `MISSING_SOURCE_FACT`。已知丢失明细粒度或必需列信息时，查 `DATA_LOSS`。
 
@@ -230,6 +234,10 @@ TableScan
 ## 6. HTTP 并发、超时与取消
 
 从 [独立服务入口](../../crates/metric-server/src/main.rs) 的 `main` 跟到 `routes`。启动时 `metric_api::app()` 运行离线探针。`--enable-query` 合并独立查询路由，要求回环监听、配置好的 reader 和 `METRIC_QUERY_TOKEN`。另一条路径是 `--enable-catalog`，可叠加 `--enable-managed`。两种查询模式互斥。`/readyz` 在所有模式下只报告编译能力。示例见 [README 的查询 API](../../README.md#doris-查询-http-api)。
+
+排查数据库连接时，先核对 `routes` 选择的 `Resolver`。默认只允许回环字面量，`--allow-private-databases` 只扩展出站范围。`Directory::configured` 和 `binding::bind` 共用这个解析器。驱动收到唯一核准的 IPv4，重连和取消沿用它，避免控制连接因 DNS 变化而连到其他 FE。
+
+排查 `BINDING_MISMATCH` 时，看 `binding::managed` 序列化的 `Source`。指纹保留规范化的主机名，省略默认地址以兼容旧发布。密码和解析出的动态 IP 不参与指纹。这样轮换密码不影响历史发布，但同名服务重启后可能指向不同数据库，部署方要核对实际数据源。对照 `reader_identity` 的旧字节测试与 `managed_inventory` 的重启测试。
 
 ### 6.1 独立查询
 

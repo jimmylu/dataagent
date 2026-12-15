@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,7 @@ class SplitTests(unittest.TestCase):
                                             '-e', 'normal', '--prefix', 'none'], cwd=ROOT, text=True)
             names = {line.split()[0] for line in tree.splitlines()}
             self.assertFalse(names & {'metric-server', 'metric-api', 'metric-doris',
-                                      'metric-catalog', 'metric-compiler', 'mysql', 'postgres',
+                                      'metric-catalog', 'metric-compiler', 'metric-db-host', 'mysql', 'postgres',
                                       'tokio-postgres', 'datafusion', 'arrow', 'axum'})
             if package == 'metric-client':
                 self.assertFalse(names & {'metric-cli', 'clap'})
@@ -116,6 +117,58 @@ class SplitTests(unittest.TestCase):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     raise
+
+    def test_database_configuration(self):
+        command = [BIN / 'metric-server', '--enable-query', '--bind', '127.0.0.1:0']
+        source = dict(host='10.0.0.9', port=9030, table='stock', grain=True,
+                      columns={}, max_rows=10, max_bytes=4096, timeout_secs=3)
+        private = ['--allow-private-databases']
+        with tempfile.TemporaryDirectory() as directory:
+            secret = Path(directory) / 'private-key'
+            secret.write_bytes(b'private-value\r\n')
+            env = dict(ENV, METRIC_DORIS_PASSWORD_FILE=str(secret), METRIC_QUERY_TOKEN=QUERY_TOKEN,
+                       METRIC_DORIS_CONFIG=json.dumps(source))
+
+            def refused(args, settings):
+                result = subprocess.run(args, env=settings, capture_output=True, timeout=8)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, b'')
+                for sensitive in [str(secret), 'private-value', QUERY_TOKEN, TOKEN, source['host'], 'sensitive']:
+                    self.assertNotIn(sensitive.encode(), result.stderr)
+                return result.stderr
+
+            refused(command, env)
+            with subprocess.Popen(command + private, env=env, stderr=subprocess.PIPE) as process:
+                try:
+                    self.assertTrue(select.select([process.stderr], [], [], 8)[0])
+                    line = process.stderr.readline()
+                    self.assertTrue(line.startswith(b'metric listening on 127.0.0.1:'), line)
+                finally:
+                    process.kill()
+            refused([BIN / 'metric-server', '--bind', '0.0.0.0:0', *private], env)
+            for host in ['203.0.113.1', '169.254.1.1', 'user:sensitive@host', '/tmp/sensitive', None]:
+                refused(command + private, dict(env, METRIC_DORIS_CONFIG=json.dumps(dict(source, host=host))))
+            refused(command + private, dict(env, METRIC_DORIS_PASSWORD='private-value'))
+            catalog = [BIN / 'metric-server', '--enable-catalog', *private]
+            with socket.create_server(('127.0.0.1', 0)) as listener:
+                database = dict(port=listener.getsockname()[1], user='reader', dbname='metric')
+                identity = dict(workspace='shop', actor='reader', token=TOKEN, write=False, sources=[])
+                config = dict(database=database, sources=[], identities=[identity])
+                settings = dict(ENV, METRIC_CATALOG_PASSWORD_FILE=str(secret),
+                                METRIC_CATALOG_CONFIG=json.dumps(config))
+                conflict = dict(settings, METRIC_CATALOG_PASSWORD='private-value')
+                self.assertIn('数据库凭据配置无效'.encode(), refused(catalog, conflict))
+                database['host'] = 'user:sensitive@host'
+                invalid = dict(settings, METRIC_CATALOG_CONFIG=json.dumps(config))
+                self.assertIn('目录配置无效'.encode(), refused(catalog, invalid))
+                self.assertFalse(select.select([listener], [], [], 0)[0])
+                self.assertIn('目录不可用'.encode(), refused(catalog, settings))
+                self.assertTrue(select.select([listener], [], [], 0)[0])
+            for content in [b'', b'\n', b'one\ntwo', b'one\rtwo', b'a\0b', b'\xff', b'x' * 4097]:
+                secret.write_bytes(content)
+                refused(command + private, env)
+            secret.unlink()
+            refused(command + private, env)
 
     def test_http_client(self):
         compile_args = ['compile', '--request', '-']

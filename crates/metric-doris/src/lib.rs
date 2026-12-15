@@ -7,6 +7,7 @@ use metric_compiler::CompiledQuery;
 use metric_compiler::backend::{BackendTarget, Policy};
 use metric_compiler::backend::{DorisCandidate, Reason};
 use metric_compiler::contract::Column;
+use metric_db_host::Address;
 use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder};
 
@@ -104,6 +105,10 @@ pub struct LocalReader {
 
 impl LocalReader {
     pub fn new(port: u16, password: &str, limits: Limits) -> Result<Self, Error> {
+        Self::at(Address::LOCAL, port, password, limits)
+    }
+
+    pub fn at(address: Address, port: u16, password: &str, limits: Limits) -> Result<Self, Error> {
         if port == 0
             || password.is_empty()
             || limits.rows == 0
@@ -113,7 +118,7 @@ impl LocalReader {
             return Err(Error::Configuration);
         }
         let options = OptsBuilder::new()
-            .ip_or_hostname(Some("127.0.0.1"))
+            .ip_or_hostname(Some(address.ip().to_string()))
             .tcp_port(port)
             .prefer_socket(false)
             .user(Some("metric_reader"))

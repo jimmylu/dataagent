@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use metric_compiler::contract::{MAX_REQUEST_BYTES, Table};
+use metric_db_host::{Address, Host, Resolver};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -76,6 +77,8 @@ struct Database {
     port: u16,
     user: String,
     dbname: String,
+    #[serde(default)]
+    host: Host,
 }
 
 #[derive(Deserialize)]
@@ -168,6 +171,24 @@ pub struct Directory {
 impl Directory {
     pub fn new(config: &str, password: &str) -> Result<Self, Error> {
         let config: Config = serde_json::from_str(config).map_err(|_| Error::Invalid)?;
+        let address = config.database.host.loopback().ok_or(Error::Invalid)?;
+        Self::build(config, password, address)
+    }
+
+    pub async fn configured(
+        config: &str,
+        secret: &str,
+        resolver: &mut Resolver,
+    ) -> Result<Self, Error> {
+        let config: Config = serde_json::from_str(config).map_err(|_| Error::Invalid)?;
+        let address = resolver
+            .resolve(&config.database.host)
+            .await
+            .map_err(|_| Error::Invalid)?;
+        Self::build(config, secret, address)
+    }
+
+    fn build(config: Config, password: &str, address: Address) -> Result<Self, Error> {
         let database = config.database;
         if database.port == 0
             || !valid_name(&database.user)
@@ -179,7 +200,7 @@ impl Directory {
         }
         let mut connection = tokio_postgres::Config::new();
         connection
-            .host("127.0.0.1")
+            .host(address.ip().to_string())
             .port(database.port)
             .user(database.user)
             .password(password)

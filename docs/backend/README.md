@@ -1,6 +1,6 @@
 # Metric View Rust Backend
 
-Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在已配置的本机只读库执行各模型的固定许可计划。
+Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在服务端配置的只读库执行各模型的固定许可计划。
 
 **交付范围**为可信本机的独立后端服务。唯一执行引擎为 Doris，许可范围固定为 11 个模型、52 个计划。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
 
@@ -43,7 +43,9 @@ export METRIC_CATALOG_ADDR=127.0.0.1:8080
 bin/metric compile --request examples/request.json
 ```
 
-默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需本机 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
+默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
+
+[045 数据库配置](specs/045-database-network/spec.md) 默认连接 `127.0.0.1`。在可信隔离网络内，给 `metric-server` 增加 `--allow-private-databases`，可在 `METRIC_CATALOG_CONFIG.database.host`、`METRIC_DORIS_CONFIG.host` 或 `METRIC_MANAGED_CONFIG.bindings[].reader.host` 指定私网 IPv4 或解析到唯一允许 IPv4 的主机名。数据库未启用 TLS，HTTP 仍限回环。密码可通过 `METRIC_CATALOG_PASSWORD_FILE` 与 `METRIC_DORIS_PASSWORD_FILE` 分别挂载，详见[网络、密码与绑定升级](docs/operations.md#数据库网络与密码)。
 
 ## 开始
 
@@ -637,7 +639,7 @@ cargo test --workspace --all-features --locked --lib -- executes_bound_queries -
 
 ### Doris 查询 CLI
 
-[029 查询合同](specs/029-doris-query-cli/spec.md) 要求显式选择 `--source local`。部署方负责进程环境、数据装载和只读权限。固定连接 `127.0.0.1`，数据库 `readonly_lab`，账号 `metric_reader`。`METRIC_DORIS_PASSWORD` 由部署方单独注入，不能通过参数或请求指定。控制进程环境的人也能改变绑定与保真声明，因此此入口限受信本机环境。
+[029 查询合同](specs/029-doris-query-cli/spec.md) 要求显式选择 `--source local`。`local` 是独立查询的逻辑来源名。服务端配置实际地址，固定数据库 `readonly_lab` 和账号 `metric_reader`。部署方负责进程环境、数据装载、只读权限及密码注入。客户端参数和请求均不能指定数据库连接信息。
 
 以下示例假定本机端口 9030，物理表 `sales_detail` 已按 [014 明细](specs/014-doris-execution-parity/plan.md) 建好，且已核实粒度和各列保真。按实际部署设置端口、表名和声明。`max_bytes` 按 [027](specs/027-doris-readonly-execution/spec.md) 的单元格预算计量，`timeout_secs` 是 Doris 单条语句的查询时限。
 

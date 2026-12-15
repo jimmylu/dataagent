@@ -11,7 +11,7 @@ pub fn metric() -> Command {
 
 pub fn server_command() -> Command {
     static BINARY: OnceLock<PathBuf> = OnceLock::new();
-    Command::new(BINARY.get_or_init(|| {
+    let mut command = Command::new(BINARY.get_or_init(|| {
         if let Some(binary) = std::env::var_os("METRIC_TEST_SERVER_BIN") {
             return binary.into();
         }
@@ -38,7 +38,11 @@ pub fn server_command() -> Command {
                 }
             })
             .unwrap_or_else(|| panic!("missing metric-server"))
-    }))
+    }));
+    command
+        .env_remove("METRIC_CATALOG_PASSWORD_FILE")
+        .env_remove("METRIC_DORIS_PASSWORD_FILE");
+    command
 }
 
 pub struct Server(pub Child, pub String);

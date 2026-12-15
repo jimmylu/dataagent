@@ -3,6 +3,35 @@ use serde_json::{Value, json};
 
 const TOKEN: &str = "01234567890123456789012345678901";
 
+#[tokio::test]
+async fn database_address() -> Result<(), Error> {
+    let mut config = configuration();
+    config["database"]["host"] = json!("192.168.1.17");
+    let raw = config.to_string();
+    assert!(matches!(
+        Directory::new(&raw, "secret"),
+        Err(Error::Invalid)
+    ));
+    let directory =
+        Directory::configured(&raw, "secret", &mut metric_db_host::Resolver::private()).await?;
+    assert_eq!(
+        directory.database.get_hosts(),
+        &[tokio_postgres::config::Host::Tcp("192.168.1.17".into())]
+    );
+    assert_eq!(directory.database.get_ports(), &[5432]);
+    config["database"]["host"] = json!("203.0.113.1");
+    assert!(matches!(
+        Directory::configured(
+            &config.to_string(),
+            "secret",
+            &mut metric_db_host::Resolver::private()
+        )
+        .await,
+        Err(Error::Invalid)
+    ));
+    Ok(())
+}
+
 fn configuration() -> Value {
     json!({
         "database":{"port":5432,"user":"metric","dbname":"metric"},

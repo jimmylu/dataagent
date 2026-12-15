@@ -46,7 +46,28 @@ async fn managed_inventory() -> TestResult {
         managed["bindings"][0]["reader"]["columns"][column["name"].as_str().ok_or("name")?] =
             json!(true);
     }
-    let server = start(Some(&config), Some((&managed, &password)))?;
+    let mut initial = config.clone();
+    initial["database"]["host"] = json!("localhost");
+    let catalog_secret = std::path::Path::new(&cluster.0).join("catalog-key");
+    let doris_secret = std::path::Path::new(&cluster.0).join("doris-key");
+    std::fs::write(&catalog_secret, "temporary\n")?;
+    std::fs::write(&doris_secret, format!("{}\r\n", password))?;
+    let server = Server::start(
+        server_command()
+            .args([
+                "--enable-catalog",
+                "--enable-managed",
+                "--allow-private-databases",
+            ])
+            .env("METRIC_CATALOG_CONFIG", initial.to_string())
+            .env("METRIC_MANAGED_CONFIG", managed.to_string())
+            .env_remove("METRIC_CATALOG_PASSWORD")
+            .env_remove("METRIC_DORIS_PASSWORD")
+            .env("METRIC_CATALOG_PASSWORD_FILE", &catalog_secret)
+            .env("METRIC_DORIS_PASSWORD_FILE", &doris_secret),
+    )?;
+    std::fs::remove_file(catalog_secret)?;
+    std::fs::remove_file(doris_secret)?;
     let mut draft = json!({"name":"inventory_metrics","definition":fixture["metric_view"]["definition"],
         "expected_head":0,"sources":[{"id":"stock","version":1}],
         "queries":[{"name":"regional","sql":fixture["query"]}]});
@@ -284,6 +305,18 @@ async fn managed_inventory() -> TestResult {
         "BINDING_MISMATCH",
     )?;
     drop(changed);
+    let mut named = managed.clone();
+    named["bindings"][0]["reader"]["host"] = json!("localhost");
+    let mut command = server_command();
+    command.arg("--allow-private-databases");
+    let changed = start_with(command, Some(&config), Some((&named, &password)))?;
+    rejected(
+        call(&changed.1, TOKEN, &query, &request)?,
+        2,
+        "BINDING_MISMATCH",
+    )?;
+    drop(changed);
+    managed["bindings"][0]["reader"]["host"] = json!("127.0.0.1");
     let server = start(Some(&config), Some((&managed, &password)))?;
     assert_eq!(
         success(call(&server.1, TOKEN, &query, &request)?)?["publication"],

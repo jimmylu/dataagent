@@ -10,6 +10,7 @@ axum.workspace = true
 clap.workspace = true
 metric-api = { path = "../metric-api" }
 metric-catalog = { path = "../metric-catalog" }
+metric-db-host = { path = "../metric-db-host" }
 metric-doris = { path = "../metric-doris" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

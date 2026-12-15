@@ -1,19 +1,19 @@
 # Metric View 运维手册
 
-适用范围是同一可信主机上的独立 `metric-server` 服务。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
+客户端通过回环访问独立 `metric-server` 服务，数据库可在本机或受控私网内。本手册以受管库存查询为例。下文相对路径从解压目录开始。接口调用见 [开发集成手册](integration.md)。多引擎搁置，当前只支持固定构建、单 FE、单 BE 的 Doris 只读执行。
 
 ## 1. 确认部署边界
 
 | 方式 | 启动参数 | 依赖与权限 |
 |---|---|---|
 | 编译 | `metric-server` | 仅本地编译，不需要数据库 |
-| 独立查询 | `metric-server --enable-query` | 一个本机 Doris 绑定，一个共享令牌，无持久任务历史 |
-| 纯目录 | `metric-server --enable-catalog` | 本机 PostgreSQL 格式 2，无执行权限 |
-| 受管服务 | `metric-server --enable-catalog --enable-managed` | 本机 PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
+| 独立查询 | `metric-server --enable-query` | 一个 Doris 绑定，一个共享令牌，无持久任务历史 |
+| 纯目录 | `metric-server --enable-catalog` | PostgreSQL 格式 2，无执行权限 |
+| 受管服务 | `metric-server --enable-catalog --enable-managed` | PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
 
-查询和目录模式互斥，均仅允许回环。所有模式都有未鉴权的编译和探活路由。只允许受信本机客户端访问，隔离同机不可信进程。程序没有 TLS 终止、公开网络入口、跨节点仲裁或多副本故障转移。若要跨主机、连接多节点 Doris 或执行清单以外的查询，应先暂停上线并重新评估部署合同。
+查询和目录模式互斥，HTTP 均仅允许回环。所有模式都有未鉴权的编译和探活路由。只允许受信本机客户端访问，隔离同机不可信进程。程序没有 TLS 终止、公开网络入口、跨节点仲裁或多副本故障转移。若要远程调用 API、连接多节点 Doris 或执行清单以外的查询，应先暂停上线并重新评估部署合同。
 
-只读查询固定连接 `127.0.0.1`，使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。Doris 计划只按内置许可执行。
+只读查询使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。Doris 计划只按内置许可执行。
 
 ## 2. 安装与核验
 
@@ -79,7 +79,7 @@ bin/metric query --source local --request examples/inventory_snapshots.json
 
 ### PostgreSQL
 
-管理员创建专用本机数据库 `metric_meta`、非所有者登录角色 `metric_service`，配置独立密码及回环 SCRAM 认证。启动不会自动建库或升级。先用 `SELECT version FROM metric.format` 确认现状，格式 2 库另查 `SELECT to_regclass('metric.publications')` 判断是否已执行 040。
+管理员创建专用数据库 `metric_meta`、非所有者登录角色 `metric_service`，配置独立密码及仅限服务来源的 SCRAM 认证。下文管理命令假定在数据库主机执行。启动不会自动建库或升级。先用 `SELECT version FROM metric.format` 确认现状，格式 2 库另查 `SELECT to_regclass('metric.publications')` 判断是否已执行 040。
 
 | 起点 | 停服备份后执行的 SQL |
 |---|---|
@@ -133,7 +133,32 @@ export METRIC_MANAGED_CONFIG='{"workspace":"shop","source":"stock","source_versi
 bin/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080
 ```
 
-`grain` 和 `columns` 是部署方核验后的声明。按真实环境调整端口和预算。新发布取最高绑定号，物理表、端口、保真声明和预算变更都必须新增绑定号。保留历史绑定以供回滚。逻辑表结构变更另增来源版本，切换前确认历史查询与恢复需求。上例默认禁止退役和历史执行。
+`grain` 和 `columns` 是部署方核验后的声明。按真实环境调整端口和预算。新发布取最高绑定号，主机、物理表、端口、保真声明和预算变更都必须新增绑定号。保留历史绑定以供回滚。逻辑表结构变更另增来源版本，切换前确认历史查询与恢复需求。上例默认禁止退役和历史执行。
+
+### 数据库网络与密码
+
+默认使用 `127.0.0.1`，仅接受 IPv4 回环字面量。数据库位于独立网络时，在服务启动命令上增加 `--allow-private-databases`。该选项仅影响服务端出站连接。两个驱动均未启用 TLS，只可使用可信隔离网络。限制出站目的地址和端口，在数据库侧仅允许服务来源。使用受控 DNS，避免在不可信网络中发送查询、元数据或凭据。
+
+| 连接 | 服务端 JSON 中的字段 | 可选密码文件变量 |
+|---|---|---|
+| PostgreSQL | `METRIC_CATALOG_CONFIG` 的 `database.host` | `METRIC_CATALOG_PASSWORD_FILE` |
+| 独立 Doris | `METRIC_DORIS_CONFIG` 的 `host` | `METRIC_DORIS_PASSWORD_FILE` |
+| 受管 Doris | `METRIC_MANAGED_CONFIG` 的 `bindings[].reader.host` | `METRIC_DORIS_PASSWORD_FILE`，所有绑定共用 |
+
+例如在新部署的 `database` 中增加 `"host":"catalog-db"`，在 `reader` 中增加 `"host":"doris-fe"`。端口仍单独填写 `port`。可用 RFC 1918 私网 IPv4 或 ASCII 主机名。启动时每个名称最多等待解析 3 秒，忽略 AAAA，要求唯一的回环或私网 IPv4。拒绝公网、链路本地、IPv6 字面量、URL 与带端口的主机名。连接、重连和取消均使用启动时确定的 IP。地址变化后核对新目标仍为原数据源，再摘流重启。PostgreSQL 连接和认证限时 3 秒。Doris 在发布预检或查询时核验，启动成功不能证明其可用。
+
+每个启用的数据库在密码变量与对应 `_FILE` 变量中选一项。文件应只读挂载，服务账户可读，内容为非空 UTF-8 单行，含可选的一个末尾 LF 或 CRLF 最多 4096 字节。保留空格，拒绝 NUL。下面的命令用于已配置上述主机的新受管服务，替换回环示例的启动行。
+
+```sh
+unset METRIC_CATALOG_PASSWORD METRIC_DORIS_PASSWORD
+export METRIC_CATALOG_PASSWORD_FILE=/run/secrets/catalog
+export METRIC_DORIS_PASSWORD_FILE=/run/secrets/doris
+bin/metric-server --enable-catalog --enable-managed --allow-private-databases
+```
+
+044 的默认绑定可原样使用。显式 `127.0.0.1` 与省略主机等价。主机名按小写计入指纹，`localhost` 和 `127.0.0.1` 即便解析相同也属于不同绑定。迁移时保留原绑定及其可达的数据库，新增更高绑定号并重新发布，核对登记查询再切流。若出现 `BINDING_MISMATCH`，恢复原绑定配置并重启。回退至 044 前先回滚到兼容发布、恢复回环数据库和密码变量，移除新增字段及启动选项。045 无目录格式升级。
+
+### systemd 托管
 
 Linux 可选用 `metric.service` 模板。预建无登录权限的 `metric` 系统账户，设置 `/opt/metric/current` 指向解压目录。由部署工具将四项 `METRIC_*` 服务端变量写入仅 root 可读的 `/etc/metric/managed.env`，每项一行，JSON 压缩为单行并按 systemd 环境文件规则引用。不要写入 `export` 或依赖 shell 展开。服务仅需要配置和两个密码，客户端令牌按身份单独发放。
 
@@ -160,7 +185,7 @@ systemctl status metric.service
 
 | 现象 | 处置 |
 |---|---|
-| 启动失败 | 查回环地址、JSON、凭据、目录格式、表权限、已有进程及未决任务是否有恢复身份。禁止删除锁表或改版本号绕过检查 |
+| 启动失败 | 查 HTTP 回环监听、数据库私网选项、DNS 的 IPv4 结果、JSON、密码来源冲突和文件权限。再查目录格式、表权限、已有进程及未决任务是否有恢复身份。禁止删除锁表或改版本号绕过检查 |
 | `POLICY_BLOCKED` 或 `BINDING_MISMATCH` | 核对完整计划、日期常量、保真、绑定指纹、节点版本、物理列顺序和会话限制。恢复原绑定或更正数据后走新版本发布 |
 | `CATALOG_UNAVAILABLE` | 检查 PostgreSQL、配额、独占租约、事件写权限及 `runtime`。租约断开后先停旧进程，核对任务再重启 |
 | 502、504 或取消未确认 | 保留请求 ID，停止重试。检查 Doris 会话和 PostgreSQL 终态。独立查询阻断后需核实后端已终止再重启 |

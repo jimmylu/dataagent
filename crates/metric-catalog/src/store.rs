@@ -32,7 +32,12 @@ impl From<tokio_postgres::Error> for Error {
 
 impl Directory {
     async fn connect(&self) -> Result<Client, Error> {
-        let (client, connection) = self.database.connect(NoTls).await?;
+        let (client, connection) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            self.database.connect(NoTls),
+        )
+        .await
+        .map_err(|_| Error::Unavailable)??;
         tokio::spawn(async move {
             let _ = connection.await;
         });

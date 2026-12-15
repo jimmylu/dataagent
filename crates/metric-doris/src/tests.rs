@@ -13,6 +13,25 @@ mod cluster;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
 
+#[tokio::test]
+async fn reader_address() -> TestResult {
+    let limits = Limits {
+        rows: 10,
+        bytes: 4096,
+        timeout_secs: 3,
+    };
+    let host = metric_db_host::Host::try_from("172.19.0.3".to_string())?;
+    let address = metric_db_host::Resolver::private().resolve(&host).await?;
+    let reader = LocalReader::at(address, 9030, "secret", limits)?;
+    let options = Opts::from(reader.options);
+    assert_eq!(options.get_ip_or_hostname(), "172.19.0.3");
+    assert_eq!(options.get_tcp_port(), 9030);
+    assert!(!options.get_prefer_socket());
+    let local = LocalReader::new(9030, "secret", limits)?;
+    assert_eq!(Opts::from(local.options).get_ip_or_hostname(), "127.0.0.1");
+    Ok(())
+}
+
 #[test]
 fn approved_model_contracts() -> TestResult {
     use Model::*;

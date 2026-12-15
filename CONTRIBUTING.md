@@ -17,7 +17,8 @@
 | Doris 许可、会话、传输 | `crates/metric-doris` | 完整计划和常量、表漂移、明细保真、取消、结果精度 |
 | 模型快照、发布、任务事务 | `crates/metric-catalog` | 工作区、权限、幂等重放、竞争、审计失败回滚、迁移 |
 | 路由、并发与脱敏 | `crates/metric-api` | 真实回环、非法请求、超限、断连、超时后的名额释放 |
-| 服务进程与配置 | `crates/metric-server` | 回环、路由组合、绑定指纹、信号与停机 |
+| 数据库网络 | `crates/metric-db-host` | 回环默认、私网选择、DNS 多地址拒绝、驱动收到的 IP 和端口 |
+| 服务进程与配置 | `crates/metric-server` | 回环、凭据互斥与脱敏、路由组合、历史绑定指纹、信号与停机 |
 | Rust HTTP SDK | `crates/metric-client` | 依赖隔离、身份、路径、超限、错误分类与脱敏 |
 | 客户端命令 | `crates/metric-cli` | 参数、文件、stdin、JSON、退出码及与 HTTP 结果对照 |
 
@@ -45,6 +46,10 @@ cargo test --workspace --locked --all-features --lib -- --ignored --test-threads
 cargo test --workspace --locked --all-features --test query -- --ignored --test-threads=1 --nocapture
 cargo test --workspace --locked --all-features --test catalog -- --include-ignored --test-threads=1 --nocapture
 ```
+
+### 跨容器数据库专项
+
+使用本机 Docker 的 Unix socket，预先准备上述 Doris 镜像与 `postgres:16-alpine`。准备可在 Doris 镜像内运行的 Linux `metric`、`metric-server` 后运行 `python3.14 scripts/check_database_network.py target/x86_64-unknown-linux-gnu/release`，路径按实际构建目录调整。脚本为每个测试创建内部网络和两个临时容器，无宿主端口映射。分别通过服务名访问 PostgreSQL 和 Doris，核对模型创建和列表版本、`items` 三个结果值，随后清理网络和容器。
 
 ### 验证独立交付包
 

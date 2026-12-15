@@ -1,13 +1,20 @@
 use clap::Parser;
+use metric_db_host::Resolver;
 use std::net::SocketAddr;
 
 mod binding;
+mod secret;
 
 #[derive(Parser)]
 #[command(version, about = "启动语义编译与 Doris HTTP 服务")]
 struct Options {
     #[arg(long, default_value = "127.0.0.1:8080")]
     bind: SocketAddr,
+    #[arg(
+        long,
+        help = "允许隔离私网数据库 IPv4 和 DNS 名称，不改变 HTTP 监听范围"
+    )]
+    allow_private_databases: bool,
     #[arg(long, help = "在回环地址启用需认证的 Doris 查询接口")]
     enable_query: bool,
     #[arg(
@@ -29,13 +36,19 @@ async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::E
         return Err("仅允许回环监听".into());
     }
     let app = metric_api::app()?;
+    let mut resolver = if options.allow_private_databases {
+        Resolver::private()
+    } else {
+        Resolver::default()
+    };
     if options.enable_catalog {
         let config = std::env::var("METRIC_CATALOG_CONFIG").map_err(|_| "缺少目录配置")?;
-        let password = std::env::var("METRIC_CATALOG_PASSWORD").map_err(|_| "缺少目录密码")?;
-        let directory =
-            metric_catalog::Directory::new(&config, &password).map_err(|_| "目录配置无效")?;
+        let credential = secret::read("METRIC_CATALOG_PASSWORD")?;
+        let directory = metric_catalog::Directory::configured(&config, &credential, &mut resolver)
+            .await
+            .map_err(|_| "目录配置无效")?;
         let catalog = if options.enable_managed {
-            binding::managed(directory).await?
+            binding::managed(directory, &mut resolver).await?
         } else {
             metric_api::catalog_routes(directory)
                 .await
@@ -45,7 +58,10 @@ async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::E
     }
     if options.enable_query {
         let token = std::env::var("METRIC_QUERY_TOKEN").map_err(|_| "缺少查询令牌")?;
-        return Ok(app.merge(metric_api::query_routes(binding::reader()?, &token)?));
+        return Ok(app.merge(metric_api::query_routes(
+            binding::reader(&mut resolver).await?,
+            &token,
+        )?));
     }
     Ok(app)
 }

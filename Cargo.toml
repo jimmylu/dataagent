@@ -5,6 +5,7 @@ members = [
     "crates/metric-cli",
     "crates/metric-client",
     "crates/metric-compiler",
+    "crates/metric-db-host",
     "crates/metric-doris",
     "crates/metric-server",
 ]

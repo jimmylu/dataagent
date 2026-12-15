@@ -12,6 +12,8 @@
 
 自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，只接受回环 IP 和非零端口，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
 
+`METRIC_CATALOG_ADDR` 指向语义服务的 HTTP 端口。即使运维已配置[私网数据库](operations.md#数据库网络与密码)，客户端仍通过同一回环地址访问服务，独立查询继续使用 `--source local`。SDK 和业务请求都无需提供数据库主机、端口或密钥文件。
+
 Rust 应用可直接依赖工作区的 [`metric-client`](../crates/metric-client/src/lib.rs) 库。在 Tokio 运行时创建 `Client::new(address)` 并复用，调用 `compile(body)`、`query(&id, body, token)` 或 `catalog(request, token)`。`QueryId::generate()` 生成独立查询标识，[`CatalogRequest`](../crates/metric-client/src/model.rs) 描述目录操作。请求正文为 JSON 字节。成功返回 `serde_json::Value`，失败按 `Failure::Input`、`Failure::Service` 和 `Failure::Rejected { status, detail }` 处理。
 
 Agent 可通过 stdin 非交互提交请求。退出 0 从 stdout 读取 JSON，退出 2 检查参数、输入和 HTTP 4xx，退出 1 检查服务配置、传输和 HTTP 5xx。失败从 stderr 读取 `error.code`，避免按提示语分支。
