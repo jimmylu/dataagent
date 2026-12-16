@@ -2,7 +2,7 @@
 
 Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结构的 YAML 定义、请求内 catalog 和 PG 风格的消费查询。编译器返回结果列的名称、类型、可空性及 DataFusion 逻辑计划的调试文本。编译路径不扫描数据或持久化模型。可单独启用[模型目录](#模型目录)管理不可变版本。[Doris 查询 CLI](#doris-查询-cli) 和[可选查询 API](#doris-查询-http-api) 可在服务端配置的只读库执行各模型的固定许可计划。
 
-**交付范围**为可信本机或受控网络中的独立后端服务。唯一执行引擎为 Doris，许可范围固定为 11 个模型、52 个计划。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
+**交付范围**为可信本机或受控网络中的独立后端服务。唯一执行引擎为 Doris，默认许可 11 个模型、52 个固定计划。受管临时查询可按账号开启[动态执行许可](specs/047b-dynamic-sql-policy/spec.md)。运行时核验单 FE、单 BE 的 `doris-4.1.3-rc02-7126cf65d96`、明细表与会话合同。M5 多引擎工作搁置，按实际用户需求再评估。上线前先阅读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。
 
 | 任务 | 入口 |
 |---|---|
@@ -17,6 +17,12 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 管理员已配置受管服务、连接凭据并发布模型后，在终端运行 `metric`。输入 `\d` 查看可用模型，输入 `\d inventory_metrics` 查看示例，输入 `\run inventory_metrics.regional` 查询地区库存。用 `\status` 查看刚才的任务，`\q` 退出。
 
 有 `managed.execute` 和 `managed.sql` 权限时，可以在提示符后直接输入一条语义 SQL，以分号结束。`FROM` 填已发布的模型名。服务端仍核对 Doris 许可计划。脚本可用 `metric -f report.sql --format json`。首次部署见[从建库到第一张结果表](docs/cli-deployment.md#84-查库存)。
+
+再开启 `managed.dynamic_sql` 后，就能用公开维度查询有哪些地区和仓库。
+
+```sql
+SELECT region, warehouse FROM inventory_metrics GROUP BY region, warehouse;
+```
 
 ## 独立服务交付
 

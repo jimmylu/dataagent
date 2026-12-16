@@ -291,7 +291,11 @@ impl Managed {
             .readers
             .get(&publication.binding_version)
             .ok_or(DorisError::Configuration)?;
-        let result = reader.execute_controlled(&ticket.request, control)?;
+        let result = if ticket.dynamic_sql {
+            reader.execute_dynamic_controlled(&ticket.request, control)?
+        } else {
+            reader.execute_controlled(&ticket.request, control)?
+        };
         let rows = result.text_rows()?;
         let mut body = json!({
             "query_id":id.to_string(),"model":publication.model,

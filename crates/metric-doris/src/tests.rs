@@ -94,6 +94,69 @@ const LIMITS: Limits = Limits {
 };
 
 #[test]
+fn dynamic_plan_policy() -> TestResult {
+    let mut request = CompileRequest::from_json(include_bytes!("models/inventory_snapshots.json"))?;
+    let columns: std::collections::BTreeMap<_, _> = request.catalog.tables[0]
+        .columns
+        .iter()
+        .map(|column| (column.name.clone(), true))
+        .collect();
+    let bind = |columns, grain| {
+        LocalReader::new(1, "unused", LIMITS)?.bind(
+            Model::InventorySnapshots,
+            ItemsBinding {
+                table: "snapshots".into(),
+                grain,
+                columns,
+            },
+        )
+    };
+    let reader = bind(columns.clone(), Some(true))?;
+    request.query =
+        "select region,warehouse from inventory_metrics group by region,warehouse;".into();
+    let denied = Error::Rejected(Reason::UnverifiedCombination);
+    assert_eq!(reader.prepare(&request).err(), Some(denied));
+    let (_, candidate) = reader.prepare_dynamic(&request)?;
+    assert_eq!(candidate.report.conclusion, Conclusion::Unverified);
+    assert_eq!(candidate.params, [ScalarValue::Int64(Some(1))]);
+    assert!(candidate.sql.contains("GROUP BY"));
+    let mut wire = candidate.output_schema.clone();
+    wire[1].nullable = true;
+    assert_eq!(
+        candidate.validate_result(&wire, &[vec![None, Some(10)]])?,
+        candidate.output_schema
+    );
+    assert_eq!(
+        candidate.validate_result(&wire, &[vec![None::<i64>, None]]),
+        Err(metric_compiler::backend::DorisResultError::UnexpectedNull { row: 0, column: 1 })
+    );
+    wire.swap(0, 1);
+    assert!(candidate.validate_result::<i64>(&wire, &[]).is_err());
+    let mut missing = columns.clone();
+    missing.remove("approved");
+    assert_eq!(
+        bind(missing, Some(true))?.prepare_dynamic(&request).err(),
+        Some(Error::Rejected(Reason::MissingSourceFact))
+    );
+    assert_eq!(
+        bind(columns, Some(false))?.prepare_dynamic(&request).err(),
+        Some(Error::Rejected(Reason::DataLoss))
+    );
+    request.query = "SELECT approved FROM inventory_metrics".into();
+    assert_eq!(
+        reader.prepare_dynamic(&request).err(),
+        Some(Error::InvalidRequest)
+    );
+    request.query = "SELECT region, warehouse, MEASURE(stock) AS units, RANK() OVER (PARTITION BY region ORDER BY MEASURE(stock) DESC NULLS LAST) AS place FROM inventory_metrics GROUP BY region, warehouse ORDER BY region, place".into();
+    compile(&request)?;
+    assert_eq!(
+        reader.prepare_dynamic(&request).err(),
+        Some(Error::Rejected(Reason::UnverifiedCombination))
+    );
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires Docker and the local Doris 4.1.3 image"]
 fn cancels_only_owned_connection() -> TestResult {
     use std::thread;

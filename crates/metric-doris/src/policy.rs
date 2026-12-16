@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use metric_compiler::backend::{BackendTarget, DorisCandidate, Engine, Policy, Reason};
+use metric_compiler::backend::{
+    BackendTarget, CapabilityReport, DorisCandidate, Engine, Operation, Phase, Policy, Reason,
+};
 use metric_compiler::contract::{Column, CompileRequest};
 use metric_compiler::{CompiledQuery, compile};
 use mysql::prelude::Queryable;
@@ -11,6 +13,49 @@ use super::{Control, Error, LocalReader, Model, QueryResult};
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
 const DENIED: Error = Error::Rejected(Reason::ReadBlocked);
 const UNKNOWN_BUILD: Error = Error::Rejected(Reason::UnknownBuild);
+
+#[derive(Clone, Copy)]
+enum Permission {
+    Fixed,
+    Dynamic,
+}
+
+fn supports_dynamic(report: &CapabilityReport) -> bool {
+    use Operation::*;
+    if report.target.policy != Policy::RemoteOnly
+        || report.reasons.iter().any(|reason| {
+            !matches!(
+                reason,
+                Reason::UnverifiedShape | Reason::UnverifiedCombination
+            )
+        })
+    {
+        return false;
+    }
+    let mut scans = 0;
+    let mut aggregate = false;
+    for detail in &report.details {
+        match (detail.phase, detail.operation) {
+            (Phase::Source, Scan(0)) => scans += 1,
+            (Phase::Aggregate, Group | Global) => aggregate = true,
+            (Phase::Aggregate, Sum | Average | Min | Max | CountAll | Count | CountDistinct)
+            | (Phase::Row, ClosingDay | BusinessDate | DateTrunc(_))
+            | (
+                Phase::Row | Phase::PostAggregate,
+                Project | Filter | Predicate(_) | Not | IsNull | IsNotNull,
+            )
+            | (
+                Phase::Row | Phase::PostAggregate,
+                Case | Coalesce | Add | Subtract | Multiply | Round,
+            )
+            | (Phase::PostAggregate, Ratio)
+            | (Phase::Sort, Sort { .. })
+            | (Phase::Limit, Limit(_)) => {}
+            _ => return false,
+        }
+    }
+    scans == 1 && aggregate
+}
 
 pub struct ItemsBinding {
     pub table: String,
@@ -87,7 +132,7 @@ impl BoundReader {
     }
 
     pub fn execute(&self, request: &CompileRequest) -> Result<QueryResult, Error> {
-        self.run(request, None)
+        self.run(self.prepare(request)?, None)
     }
 
     pub fn execute_controlled(
@@ -95,15 +140,22 @@ impl BoundReader {
         request: &CompileRequest,
         control: Control,
     ) -> Result<QueryResult, Error> {
-        self.run(request, Some(control))
+        self.run(self.prepare(request)?, Some(control))
+    }
+
+    pub fn execute_dynamic_controlled(
+        &self,
+        request: &CompileRequest,
+        control: Control,
+    ) -> Result<QueryResult, Error> {
+        self.run(self.prepare_dynamic(request)?, Some(control))
     }
 
     fn run(
         &self,
-        request: &CompileRequest,
+        (plan, candidate): (CompiledQuery, DorisCandidate),
         control: Option<Control>,
     ) -> Result<QueryResult, Error> {
-        let (plan, candidate) = self.prepare(request)?;
         self.reader.run(&plan, candidate, control, |connection| {
             self.verify(connection)
         })
@@ -112,6 +164,21 @@ impl BoundReader {
     pub(super) fn prepare(
         &self,
         request: &CompileRequest,
+    ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        self.prepare_with(request, Permission::Fixed)
+    }
+
+    pub(super) fn prepare_dynamic(
+        &self,
+        request: &CompileRequest,
+    ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        self.prepare_with(request, Permission::Dynamic)
+    }
+
+    fn prepare_with(
+        &self,
+        request: &CompileRequest,
+        permission: Permission,
     ) -> Result<(CompiledQuery, DorisCandidate), Error> {
         let [table] = request.catalog.tables.as_slice() else {
             return Err(DENIED);
@@ -123,10 +190,11 @@ impl BoundReader {
             return Err(Error::Schema);
         }
         let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
-        if !self.approved.iter().any(|(_, approved)| {
+        let fixed = self.approved.iter().any(|(_, approved)| {
             plan.logical_plan() == approved.logical_plan()
                 && plan.output_schema() == approved.output_schema()
-        }) {
+        });
+        if !fixed && matches!(permission, Permission::Fixed) {
             return Err(Error::Rejected(Reason::UnverifiedCombination));
         }
         let physical = format!("internal.readonly_lab.{}", self.table);
@@ -139,6 +207,9 @@ impl BoundReader {
             .contains(&Reason::MissingSourceFact)
         {
             return Err(Error::Rejected(Reason::MissingSourceFact));
+        }
+        if !fixed && !supports_dynamic(&candidate.report) {
+            return Err(Error::Rejected(Reason::UnverifiedCombination));
         }
         Ok((plan, candidate))
     }

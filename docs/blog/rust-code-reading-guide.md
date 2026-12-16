@@ -230,7 +230,9 @@ TableScan
 
 部署侧由 [`binding::reader`](../../crates/metric-server/src/binding.rs) 读取 `METRIC_DORIS_CONFIG`，从 [`secret::read`](../../crates/metric-server/src/secret.rs) 取得服务端密码，经 `LocalReader::at` 和 `LocalReader::bind` 创建 `BoundReader`。当前[清单](../../crates/metric-doris/src/models/permits.rs)包含 11 个模型、52 个计划，按定义变体分组复用模型校验。空清单、重复 ID、重复逻辑计划或非法定义会导致绑定失败。
 
-计划 ID 只用于清单维护。把库存起始日从 `2024-02-28` 改为 `2024-02-27` 仍能离线编译，却会在执行前返回 `UNVERIFIED_COMBINATION`。可在 [`approved_model_contracts`](../../crates/metric-doris/src/tests.rs) 查看这个反例和[独立冻结的参数及字段预期](../../crates/metric-doris/src/models/expected.txt)。若部署方未提供必要的保真事实，查 `MISSING_SOURCE_FACT`。已知丢失明细粒度或必需列信息时，查 `DATA_LOSS`。
+计划 ID 只用于清单维护。固定许可下，把库存起始日从 `2024-02-28` 改为 `2024-02-27` 仍能离线编译，却会在执行前返回 `UNVERIFIED_COMBINATION`。可在 [`approved_model_contracts`](../../crates/metric-doris/src/tests.rs) 查看这个反例和[独立冻结的参数及字段预期](../../crates/metric-doris/src/models/expected.txt)。若部署方未提供必要的保真事实，查 `MISSING_SOURCE_FACT`。已知丢失明细粒度或必需列信息时，查 `DATA_LOSS`。
+
+[047b](../../specs/047b-dynamic-sql-policy/spec.md) 允许单独为受管临时 SQL 开启动态许可。沿 [`Session::admit`](../../crates/metric-catalog/src/store/managed/query.rs) 的 `Ticket.dynamic_sql` 跟到 [`BoundReader::prepare_with`](../../crates/metric-doris/src/policy.rs)。未命中固定计划时，`supports_dynamic` 检查单表扫描、聚合、操作阶段和保真证据。`emit_doris_for_table` 对直接分组键按绑定位置识别可补全的非空标记。原始协议和逐行值都要检查。
 
 即使复用连接，每次执行也会重新配置会话并核验部署事实。`DorisCandidate::validate_result` 仅对已识别的输出位置恢复协议缺失的非空标记，同时检查实际行值。意外 NULL、类型不符、溢出或预算超限都会让整次查询失败。不要把 `ColumnMismatch` 统一处理成可空列。
 

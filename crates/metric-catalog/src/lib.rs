@@ -125,6 +125,7 @@ struct Grants {
     rollback: bool,
     execute: bool,
     sql: bool,
+    dynamic_sql: bool,
     historical: bool,
     cancel_others: bool,
     revoke: bool,

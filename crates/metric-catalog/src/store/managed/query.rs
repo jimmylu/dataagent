@@ -31,6 +31,7 @@ enum Source {
 pub struct Ticket {
     pub publication: Publication,
     pub name: Option<String>,
+    pub dynamic_sql: bool,
     pub request: CompileRequest,
 }
 
@@ -175,6 +176,7 @@ impl Session {
         transaction.commit().await?;
         Ok(Ticket {
             publication,
+            dynamic_sql: name.is_none() && grants.dynamic_sql,
             name,
             request,
         })

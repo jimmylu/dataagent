@@ -90,7 +90,13 @@ fn temporary_sql_access() -> Result<(), Error> {
     let mut config = configuration();
     config["identities"][0]["access"] = json!({"models":["sales_metrics"]});
     let sql = br#"{"sql":"SELECT MEASURE(revenue) AS total FROM sales_metrics"}"#;
-    for grants in [json!({}), json!({"execute":true}), json!({"sql":true})] {
+    for grants in [
+        json!({}),
+        json!({"execute":true}),
+        json!({"sql":true}),
+        json!({"execute":true,"dynamic_sql":true}),
+        json!({"sql":true,"dynamic_sql":true}),
+    ] {
         config["identities"][0]["managed"] = grants;
         let session = Arc::new(Directory::new(&config.to_string(), "secret")?).session(TOKEN)?;
         assert_eq!(session.capabilities(&deployment)?["sql"], false);

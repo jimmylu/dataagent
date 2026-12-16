@@ -30,7 +30,7 @@ bin/metric-server --mtls --bind 0.0.0.0:8443 --enable-catalog --enable-managed -
 
 轮换时先为对端加入新 CA，保留旧 CA，摘流重启，再更换叶证书和私钥并重建 SDK 客户端。核对探活、编译、业务请求及错误令牌拒绝后移除旧 CA 并重启。程序没有在线撤销或热加载。私钥泄露时先隔离受影响来源，停止信任相关签发链并轮换有风险的 Bearer 令牌。客户端证书与业务主体未一一绑定。回退到回环时先关闭外部入口，移除 `--mtls` 和两端各自的 TLS 变量，恢复回环地址。残留配置会导致启动或连接失败。
 
-只读查询使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。Doris 计划只按内置许可执行。
+只读查询使用 Doris MySQL 协议、库 `readonly_lab`、用户 `metric_reader`。FE 和 BE 的 `Version` 必须都是 `doris-4.1.3-rc02-7126cf65d96` 且存活。运行时复查 `SHOW FRONTENDS`、`SHOW BACKENDS`、表模型与 `DESC`。核实会话 `sql_select_limit=9223372036854775807`、`default_order_by_limit=-1`。程序配置 UTC、查询超时，禁用物化视图改写和近似去重改写。默认只按固定计划执行。
 
 ## 2. 安装与核验
 
@@ -153,6 +153,8 @@ bin/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080
 `grain` 和 `columns` 是部署方核验后的声明。按真实环境调整端口和预算。新发布取最高绑定号，主机、物理表、端口、保真声明和预算变更都必须新增绑定号。保留历史绑定以供回滚。逻辑表结构变更另增来源版本，切换前确认历史查询与恢复需求。上例默认禁止退役和历史执行。
 
 **控制台授权**。先升级受管服务，再按账号配置 `managed.sql` 并重启。省略该字段时默认关闭。它与 `managed.execute` 同时生效，允许对授权模型当前发布执行许可范围内的其他计划，可能超过登记查询集合。仅需运行登记名的用户保留 `execute` 即可。`access.discover` 控制列表，`access.read` 控制公开字段和查询文本。回退至 047 前排空任务并删除 `sql` 字段，旧版本会拒绝未知字段。目录格式仍为 4，准入表以 `@sql` 标记临时请求，不保存临时 SQL。
+
+**动态执行许可**。在 047b 及以上服务中，已有 `execute` 和 `sql` 的账号可额外配置 `managed.dynamic_sql=true`。这会允许用户在授权模型的当前发布中自行组合公开维度、度量和过滤条件，包括查询未在登记样例中出现的日期。授权前请复核模型公开字段、行过滤和账号的 `access.models`，特别留意高基数分组的开销。结果行数上限不限制读取的明细行数。编辑配置后重启 API，无需重新发布模型。关闭时移除 `dynamic_sql` 后重启。退回 047a 前也要移除此字段。
 
 ### 数据库网络与密码
 

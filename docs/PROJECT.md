@@ -13,6 +13,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - [046 远程 API](../specs/046-remote-api-tls/spec.md) 允许显式启用双向 TLS 1.3，在受控网络分开部署客户端和服务端。所有远程路由要求客户端证书，查询和目录继续检查 Bearer 身份和业务权限。默认明文 HTTP 仅限回环。
 - [047 容器交付](../specs/047-oci-compose/spec.md) 提供 Linux amd64 非 root 受管服务镜像构建、单服务 Compose 和独立 CLI 包。外置数据库与密钥。本机隔离网络已验证[重建与运行时镜像回退](../specs/047-oci-compose/evidence.md)，多架构和生产规模验收仍在规划中。
 - [047a 交互式 SQL 控制台](plans/2026-12-16-cli-interaction.md) 支持终端直接输入受管语义 SQL、发现发布、运行登记查询和脚本读取 JSON。临时 SQL 默认关闭，需要 `managed.execute` 和 `managed.sql`，仍受现有 Doris 计划许可限制。见[单机试查](cli-deployment.md#84-查库存)。048—051 暂停。
+- [047b 动态执行许可](../specs/047b-dynamic-sql-policy/spec.md) 在受管临时 SQL 上增加可选的 `managed.dynamic_sql` 授权，允许在当前发布的单表模型中组合维度、度量、过滤、排序和行数限制。默认及登记查询仍使用固定计划。
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。

@@ -306,7 +306,7 @@ jq -e --rawfile token "$LAB/client/token" '{
   identities:[{
     workspace:"shop",actor:"tester",token:($token|rtrimstr("\n")),write:true,sources:["stock"],
     access:{models:["inventory_metrics"],read:true,discover:true},
-    managed:{publish:true,execute:true,sql:true,audit:true}
+    managed:{publish:true,execute:true,sql:true,dynamic_sql:true,audit:true}
   }]
 }' "$LAB/inventory.json" > "$LAB/server/catalog.json"
 ```
@@ -421,7 +421,24 @@ WHERE snapshot_day >= DATE '2024-02-28'
   AND snapshot_day < DATE '2024-03-03';
 ```
 
-结果是 `12` 和 `12.60`。输入 `\edit inventory_metrics.regional` 可以调出原来的查询，把光标移到想改的地方。按 `Ctrl+C` 清空编辑区，输入 `\q` 退回 Bash。这个账号能临时写 SQL，服务仍会检查日期、分组和结果列是否符合执行许可。若提示 `POLICY_BLOCKED`，先用上面的原句核对。
+结果是 `12` 和 `12.60`。输入 `\edit inventory_metrics.regional` 可以调出原来的查询，把光标移到想改的地方。按 `Ctrl+C` 清空编辑区。
+
+第 7.2 节给 `tester` 开了 `dynamic_sql`。试着查有哪些仓库。整条粘贴到控制台后按回车。
+
+```sql
+SELECT region, warehouse FROM inventory_metrics
+GROUP BY region, warehouse ORDER BY region, warehouse;
+```
+
+应看到地区 1 的两个仓库，编号分别是 10 和 20。再试一条，看看 2 月 29 日以来哪次盘点件数最多。
+
+```sql
+SELECT warehouse, snapshot_day, MEASURE(stock) AS units
+FROM inventory_metrics WHERE snapshot_day >= DATE '2024-02-29'
+GROUP BY warehouse, snapshot_day ORDER BY units DESC LIMIT 1;
+```
+
+初始数据会返回仓库 10、3 月 1 日、7 件。`MEASURE(stock)` 把组内明细相加，去掉日期分组会把多次盘点一起加起来。想取各仓库最后一次盘点的合计，请用前面的 `CLOSING_SUM`。输入 `\q` 退回 Bash。
 
 **给脚本保存查询记录**。接下来用登记名再查一次，给第 8.5 节和第 9 节准备请求文件与编号。
 
@@ -473,25 +490,25 @@ lab_query | jq '{publication,rows}'
 
 ## 10. 明天接着用
 
-**如果原来装的是 047**，先在源码目录按第 2 节编译新版客户端和服务端。确认没人正在查询后，按下面的步骤更新。保留数据库、令牌和证书，不要重复建表、插入样例或发布模型。下面的授权仅用于这套单机实验环境。
+**如果原来装的是 047 或 047a**，先在源码目录按第 2 节编译新版客户端和服务端。确认没人正在查询后，按下面的步骤更新。保留数据库、令牌和证书，不要重复建表、插入样例或发布模型。下面的授权仅用于这套单机实验环境。
 
 ```bash
 source "$HOME/metric-lab/env.sh"
-docker build --platform linux/amd64 -t metric-server:console \
+docker build --platform linux/amd64 -t metric-server:047b \
   -f deploy/Dockerfile "${SERVER_DIR:?请先完成第 2 节}" &&
-cp "$LAB/server/catalog.json" "$LAB/catalog.before-console.json" &&
+cp "$LAB/server/catalog.json" "$LAB/catalog.before-047b.json" &&
 lab_api stop metric-api &&
-jq '(.identities[] | select(.actor=="tester") | .managed.sql) = true' \
-  "$LAB/catalog.before-console.json" > "$LAB/catalog.new" &&
+jq '(.identities[] | select(.workspace=="shop" and .actor=="tester") | .managed) += {sql:true,dynamic_sql:true}' \
+  "$LAB/catalog.before-047b.json" > "$LAB/catalog.new" &&
 chmod 444 "$LAB/catalog.new" &&
 mv -f "$LAB/catalog.new" "$LAB/server/catalog.json" &&
-export METRIC_IMAGE=metric-server:console &&
+export METRIC_IMAGE=metric-server:047b &&
 lab_api up -d --force-recreate metric-api &&
 lab_wait_api &&
 cp target/release/metric "$LAB/bin/metric"
 ```
 
-验证 `metric` 能进入控制台后，将 `$LAB/env.sh` 中的 `export METRIC_IMAGE=metric-server:local-lab` 改成 `export METRIC_IMAGE=metric-server:console`，再按第 8.4 节试查。已有数据可能多于三行。需要回退时，停止服务，先用 `catalog.before-console.json` 恢复 `server/catalog.json` 并设为 `444`，再切回旧镜像。旧服务无法读取含 `sql` 的配置。
+验证 `metric` 能进入控制台后，将 `$LAB/env.sh` 中的镜像设置改成 `export METRIC_IMAGE=metric-server:047b`，再按第 8.4 节试查。已有数据可能多于三行。需要回退时，停止服务，先用 `catalog.before-047b.json` 恢复 `server/catalog.json` 并设为 `444`，再切回旧镜像。047a 无法读取含 `dynamic_sql` 的配置。
 
 **只关掉了终端**，容器还在跑。打开新终端，先输入 `bash`，再执行下面几行。此时在哪个目录都可以。
 
@@ -536,6 +553,7 @@ lab_query | jq '.rows'
 | `18443` 端口被占用 | 确认占用者。若要换端口，把 `~/metric-lab/local.yaml` 和 `~/metric-lab/env.sh` 的 `18443` 同时改成空闲端口，再加载 `env.sh` 并执行 `lab_api up -d` |
 | 刚进控制台能查，停十几秒再查就报 `CATALOG_UNAVAILABLE` | 记下查询编号。早期 047a 客户端会误用已关闭的连接。更新本机 CLI，输入 `\q` 后重新运行 `metric`。用 `\status 编号` 查原任务。`NOT_FOUND` 表示当前账号查不到该任务，结果不明时请先核对审计记录 |
 | `CATALOG_UNAVAILABLE` 持续出现 | 在 Bash 执行 `lab_ready && lab_wait_api`。仍失败就看 `lab_api ps -a`、`lab_api logs --tail 30`，再用 `lab_pg -c 'SELECT version FROM metric.format'` 核对格式为 4 |
+| 登记查询正常，按仓库分组却报 `POLICY_BLOCKED` | 确认已按第 10 节升级服务，并按第 7.2 节为测试账号开启 `execute`、`sql` 和 `dynamic_sql`。若第 8.4 节的分组查询能通过，请核对自写查询是否使用了尚未开放的分析运算 |
 | 证书出错或服务刚启动就退出 | 检查电脑时间和 `openssl x509 -in "$LAB/client/client.pem" -noout -dates`。确认地址是 `https://localhost:18443`，第 7 节的七个文件都在。证书过期后按下方步骤换证 |
 | 结果不对 | 用 `lab_doris -e 'SELECT * FROM readonly_lab.stock_detail ORDER BY warehouse,snapshot_day'` 检查是否重复插入。第 8 节有三行，第 9 节有四行 |
 

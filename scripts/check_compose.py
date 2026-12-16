@@ -58,7 +58,9 @@ class Delivery(Terminal, DockerLab):
         identity = dict(workspace='shop', actor='tester', token=token, write=True, sources=['stock'],
                         access=dict(models=[self.model], read=True, discover=True),
                         managed=dict(publish=True, execute=True, audit=True, recover=True, sql=True, revoke=True))
-        identities = [identity]
+        identities = [identity, dict(identity, actor='fixed', token=secrets.token_hex(24), write=False,
+                                     managed=dict(execute=True, sql=True))]
+        identity['managed']['dynamic_sql'] = True
         for actor, discover, read in [('runner', False, False), ('browser', True, False), ('author', True, True)]:
             identities.append(dict(identity, actor=actor, token=secrets.token_hex(24), write=False,
                                    access=dict(models=[self.model], discover=discover, read=read),
@@ -200,19 +202,54 @@ class Delivery(Terminal, DockerLab):
                 self.assertEqual(detail['queries'], [dict(name='regional')])
         return self.api('queries/' + str(uuid.uuid4()), dict(model=self.model, query_name='regional'), 'runner')
 
+    def dynamic_queries(self):
+        pairs = 'select region,warehouse from inventory_metrics group by region,warehouse;'
+        docker(*self.mysql, body="INSERT INTO readonly_lab.stock_detail VALUES (9,99,'2024-03-01',0,500,99.90)")
+        first = self.metric('-c', pairs)
+        self.assertCountEqual(first['rows'], [['1', '10'], ['1', '20']])
+        self.assertEqual([column['name'] for column in first['schema']], ['region', 'warehouse'])
+        self.assertEqual(self.api('queries/' + first['query_id'])['state'], 'success')
+        summary = ('SELECT warehouse AS depot, MEASURE(stock) AS units, MEASURE(balance) AS amount, '
+                   'MEASURE(locations) AS locations FROM inventory_metrics '
+                   "WHERE snapshot_day >= DATE '2024-02-29' GROUP BY warehouse ORDER BY units DESC LIMIT 1")
+        result = self.metric('-c', summary)
+        self.assertEqual(result['rows'], [['10', '7', '7.10', '1']])
+        self.assertEqual([column['type'] for column in result['schema']],
+                         ['int64', 'int64', 'decimal(22,2)', 'int64'])
+        totals = self.metric('-c', 'SELECT MEASURE(mean_balance) AS mean_amt, MEASURE(locations) AS sites '
+                             'FROM inventory_metrics')
+        self.assertEqual(totals['rows'], [['5.266667', '2']])
+        self.assertEqual(totals['schema'][0]['type'], 'decimal(16,6)')
+        empty = self.metric('-c', 'SELECT region FROM inventory_metrics WHERE warehouse < 0 GROUP BY region')
+        self.assertEqual(empty['rows'], [])
+        self.assertEqual(empty['schema'], first['schema'][:1])
+        daily = self.metric('-c', 'SELECT snapshot_day, MEASURE(stock) AS units FROM inventory_metrics '
+                            'GROUP BY snapshot_day HAVING MEASURE(stock) > 3 ORDER BY snapshot_day')
+        self.assertEqual(daily['rows'], [['2024-02-29', '5'], ['2024-03-01', '7']])
+        docker(*self.mysql, body="INSERT INTO readonly_lab.stock_detail VALUES (NULL,30,'2024-04-10',1,NULL,NULL)")
+        nullable = self.metric('-c', 'SELECT region, MEASURE(balance) AS total FROM inventory_metrics '
+                               'WHERE region IS NULL GROUP BY region')
+        self.assertEqual(nullable['rows'], [[None, None]])
+
     def managed_sql_governance(self, sql, identifier):
         self.api('queries/' + identifier, dict(model=self.model, query_name='regional'), code=409)
         self.assertEqual(self.api('queries/' + identifier)['state'], 'success')
-        for body, status, code in [
-            (dict(sql=sql, publication=1), 400, 'INVALID_REQUEST'),
-            (dict(sql=sql + '; DELETE FROM t'), 400, 'INVALID_SQL'),
-            (dict(sql='SELECT approved FROM inventory_metrics'), 422, 'INVALID_QUERY'),
-            (dict(sql=sql.replace('2024-03-03', '2024-04-03')), 422, 'POLICY_BLOCKED'),
+        shifted = dict(sql=sql.replace('2024-03-03', '2024-04-03'))
+        self.assertEqual(self.api('sql/' + str(uuid.uuid4()), shifted)['rows'], [['14', '14.80']])
+        for body, status, code, actor in [
+            (dict(sql=sql, publication=1), 400, 'INVALID_REQUEST', 'tester'),
+            (dict(sql=sql, dynamic_sql=True), 400, 'INVALID_REQUEST', 'fixed'),
+            (dict(sql=sql + '; DELETE FROM t'), 400, 'INVALID_SQL', 'tester'),
+            (dict(sql='SELECT approved FROM inventory_metrics'), 422, 'INVALID_QUERY', 'tester'),
+            (shifted, 422, 'POLICY_BLOCKED', 'fixed'),
+            (dict(sql='SELECT region, warehouse, MEASURE(stock) AS units, RANK() OVER (PARTITION BY region '
+                      'ORDER BY MEASURE(stock) DESC NULLS LAST) AS place FROM inventory_metrics '
+                      'GROUP BY region, warehouse ORDER BY region, place'), 422, 'POLICY_BLOCKED', 'tester'),
         ]:
             task = str(uuid.uuid4())
-            self.assertEqual(self.api('sql/' + task, body, code=status)['error']['code'], code)
+            self.assertEqual(self.api('sql/' + task, body, actor=actor, code=status)['error']['code'], code)
             if status == 422:
-                self.assertEqual(self.api('queries/' + task)['state'], 'failed')
+                self.assertEqual(self.api('queries/' + task, actor=actor)['state'], 'failed')
         audit = self.metric('audit', 'list')
         self.assertNotIn('CLOSING_SUM', json.dumps(audit))
         self.assertTrue(any(event.get('query_id') == identifier and event['action'] == 'complete'
@@ -238,6 +275,12 @@ class Delivery(Terminal, DockerLab):
         self.send('\\d\r')
         self.wait('inventory_metrics')
         self.wait('metric>')
+        self.send('select region,warehouse from inventory_metrics group by region,warehouse;\r')
+        self.wait('2 行')
+        self.wait('metric>')
+        self.send('\\status\r')
+        self.wait('success')
+        self.wait('metric>')
         for line in ['\\run inventory_metrics.regional', sql + ';']:
             self.send(line + '\r')
             self.wait('12.60')
@@ -245,6 +288,7 @@ class Delivery(Terminal, DockerLab):
             self.wait('metric>')
         self.send('\\q\r')
         self.finish(0)
+        self.dynamic_queries()
         first = self.metric('-c', sql)
         self.assertEqual(first['rows'], [['12', '12.60']])
         self.assertNotIn('query_name', first)

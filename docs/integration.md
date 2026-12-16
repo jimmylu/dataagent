@@ -31,7 +31,9 @@ Agent 可通过 stdin 非交互提交请求。退出 0 从 stdout 读取 JSON，
 
 只有新入口支持 `~/.config/metric/client.json`。只要设置了地址、目录令牌、客户端证书、私钥或服务端 CA 中任一环境变量，就完全使用环境变量。否则从此文件读取 `address`、`token_file`，HTTPS 还要填 `client_cert_file`、`client_key_file`、`server_ca_file`。文件路径写绝对路径，令牌文件只写一行。配置和凭据仅限本人读取。
 
-SDK 的 `metric_client::console::Console::new(client, token)` 复用连接。`session()` 请求 `GET /v1/assets/session`。`published(after)` 和 `describe(name)` 分别请求 `GET /v1/assets/published?after=名称` 和 `GET /v1/assets/published/{name}`。`execute(&id, Query::Sql(sql))` 请求 `POST /v1/assets/sql/{id}`，正文形如 `{"sql":"SELECT region FROM inventory_metrics"}`。此例展示报文形状，实际执行须命中许可计划。临时查询的响应省略 `query_name`。两种请求共享 UUID、状态和取消接口。
+SDK 的 `metric_client::console::Console::new(client, token)` 复用连接。`session()` 请求 `GET /v1/assets/session`。`published(after)` 和 `describe(name)` 分别请求 `GET /v1/assets/published?after=名称` 和 `GET /v1/assets/published/{name}`。`execute(&id, Query::Sql(sql))` 请求 `POST /v1/assets/sql/{id}`，正文形如 `{"sql":"SELECT region, warehouse FROM inventory_metrics GROUP BY region, warehouse"}`。此例需要部署者给当前身份开启 `managed.execute`、`managed.sql` 和 `managed.dynamic_sql`。临时查询的响应省略 `query_name`。两种请求共享 UUID、状态和取消接口。
+
+会话的 `sql` 字段只表示可以提交临时查询。默认按固定计划核验。开启[动态执行许可](../specs/047b-dynamic-sql-policy/spec.md)后可以组合当前发布中的维度和度量，服务端仍拒绝超出能力范围的计划。请求体里传 `dynamic_sql` 会返回 400。
 
 ```sh
 export METRIC_CATALOG_ADDR=127.0.0.1:8080

@@ -90,7 +90,7 @@ impl CompiledQuery {
             .iter()
             .map(|source| source.logical_name.as_str())
             .collect::<Vec<_>>();
-        self.emit_with_tables(target, &tables)
+        self.emit_with_tables(target, &tables, false)
     }
 
     pub fn emit_doris_for_table(
@@ -107,13 +107,14 @@ impl CompiledQuery {
                 report: Box::new(self.assess_backend(target)),
             });
         }
-        self.emit_with_tables(target, &[physical])
+        self.emit_with_tables(target, &[physical], true)
     }
 
     fn emit_with_tables(
         &self,
         target: &BackendTarget,
         tables: &[&str],
+        bound_table: bool,
     ) -> Result<DorisCandidate, DorisError> {
         let report = self.assess_backend(target);
         let blocked = [
@@ -131,7 +132,7 @@ impl CompiledQuery {
         let mut non_null_outputs = Vec::new();
         let result = match blocked {
             Some(reason) => Err(reason),
-            None => render(self, tables, &report, &mut non_null_outputs),
+            None => render(self, tables, bound_table, &report, &mut non_null_outputs),
         };
         match result {
             Ok((sql, params)) => Ok(DorisCandidate {
@@ -532,6 +533,7 @@ fn aggregate_input(
 fn render(
     query: &CompiledQuery,
     tables: &[&str],
+    bound_table: bool,
     report: &CapabilityReport,
     non_null_outputs: &mut Vec<usize>,
 ) -> Result<(String, Vec<ScalarValue>), Reason> {
@@ -566,9 +568,16 @@ fn render(
         from,
         columns,
         params,
-        non_null_candidates,
+        mut non_null_candidates,
         rank,
     } = aggregate_input(query, tables, input)?;
+    if bound_table && let LogicalPlan::Aggregate(aggregate) = input {
+        for (index, key) in aggregate.group_expr.iter().enumerate() {
+            if unalias(key).try_as_col().is_some() {
+                non_null_candidates.insert(index);
+            }
+        }
+    }
     let post = Scope {
         schema: project.input.schema(),
         columns: &columns,
