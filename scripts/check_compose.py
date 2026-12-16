@@ -12,6 +12,7 @@ import unittest
 import uuid
 
 from check_database_network import DockerLab, IMAGE, ROOT, docker
+from check_console import Terminal
 from check_tls import certificates
 from managed_load import matches
 
@@ -19,7 +20,7 @@ DEPLOY = ROOT / 'deploy'
 PREVIOUS = 'debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e'
 
 
-class Delivery(DockerLab):
+class Delivery(Terminal, DockerLab):
     def build(self, name, *options):
         image = f'{self.network}:{name}'
         subprocess.run(['docker', 'build', '--platform', 'linux/amd64', '--pull=false',
@@ -50,16 +51,21 @@ class Delivery(DockerLab):
         schema = '\n'.join((ROOT / 'crates/metric-catalog' / f'{name}.sql').read_text()
                            for name in ['schema', 'managed', 'governance', 'upgrade-042'])
         self.postgres(f"CREATE ROLE metric_service LOGIN PASSWORD '{catalog}';\n" + schema + '\n' + grants)
-        self.doris(ddl + f"\nCREATE USER 'metric_reader'@'%' IDENTIFIED BY '{reader}';"
+        self.mysql = self.doris(ddl + f"\nCREATE USER 'metric_reader'@'%' IDENTIFIED BY '{reader}';"
                    "\nGRANT SELECT_PRIV ON readonly_lab.stock_detail TO 'metric_reader'@'%';")
         self.fixture = json.loads((ROOT / 'crates/metric-doris/src/models/inventory_snapshots.json').read_text())
         self.model = self.fixture['metric_view']['name']
         identity = dict(workspace='shop', actor='tester', token=token, write=True, sources=['stock'],
                         access=dict(models=[self.model], read=True, discover=True),
-                        managed=dict(publish=True, execute=True, audit=True, recover=True))
+                        managed=dict(publish=True, execute=True, audit=True, recover=True, sql=True, revoke=True))
+        identities = [identity]
+        for actor, discover, read in [('runner', False, False), ('browser', True, False), ('author', True, True)]:
+            identities.append(dict(identity, actor=actor, token=secrets.token_hex(24), write=False,
+                                   access=dict(models=[self.model], discover=discover, read=read),
+                                   managed=dict(execute=True)))
         config = dict(database=dict(host='catalog-db', port=5432, user='metric_service', dbname='postgres'),
                       sources=[dict(workspace='shop', id='stock', version=1, table=self.fixture['catalog']['tables'][0])],
-                      identities=[identity])
+                      identities=identities)
         managed = json.loads(re.search(r"export METRIC_MANAGED_CONFIG='(.*)'", instructions)[1])
         managed['bindings'][0]['reader']['host'] = 'doris-fe'
         self.expected = json.loads(re.search(r'```json\n(.*?)```', (ROOT / 'docs/integration.md').read_text(), re.S)[1])
@@ -81,6 +87,9 @@ class Delivery(DockerLab):
             docker('cp', str(path), f'{self.client}:/tmp/{path.name}')
             self.flags.extend(['-e', f'{variable}=/tmp/{path.name}'])
         docker('exec', '-i', self.client, 'sh', '-ec', 'umask 077; cat >/tmp/token', body=token)
+        for account in identities:
+            docker('exec', '-i', self.client, 'sh', '-ec', 'umask 077; cat >"/tmp/$1"', 'auth',
+                   account['actor'], body='Authorization: Bearer ' + account['token'])
 
     def metric(self, *args, body=None):
         result = docker('exec', '-i', *self.flags, self.client, 'sh', '-ec',
@@ -159,6 +168,92 @@ class Delivery(DockerLab):
         self.assertTrue(any(event.get('query_id') == identifier and event['action'] == 'complete'
                             and event['outcome'] == 'success' and event['publication'] == 1 for event in events))
         return identifier
+
+    def api(self, path, body=None, actor='tester', code=200):
+        options = ['--data-binary', '@-', '-H', 'Content-Type: application/json'] if body else []
+        response = docker('exec', '-i', self.client, 'curl', '-sS', '--cert', '/tmp/client.pem',
+                          '--key', '/tmp/client.key', '--cacert', '/tmp/servers.pem', '-H', '@/tmp/' + actor,
+                          '-w', '\n%{http_code}', *options, 'https://metric-api:8443/v1/assets/' + path,
+                          body=json.dumps(body) if body else None)
+        data, status = response.rsplit('\n', 1)
+        self.assertEqual(int(status), code, data)
+        return json.loads(data)
+
+    def published_access(self):
+        draft = dict(self.fixture['metric_view'], expected_head=1, sources=[dict(id='stock', version=1)],
+                     queries=[dict(name='draft_only', sql=self.fixture['query'])])
+        self.metric('model', 'save', self.model, '--key', 'draft', '--request', '-', body=draft)
+        self.api('published', actor='runner', code=403)
+        self.assertEqual(self.api('published', actor='browser')['models'], [dict(name=self.model, publication=1)])
+        self.assertEqual(self.api('published?after=' + self.model)['models'], [])
+        for actor in ('runner', 'browser', 'author'):
+            self.assertFalse(self.api('session', actor=actor)['sql'])
+            self.api('sql/' + str(uuid.uuid4()), dict(sql=self.fixture['query']), actor, 403)
+            detail = self.api('published/' + self.model, actor=actor)
+            self.assertEqual(detail['revision'], 1)
+            if actor == 'author':
+                self.assertEqual(detail['queries'][0]['sql'], self.fixture['query'])
+                self.assertIn('stock', detail['measures'])
+                self.assertNotIn('approved', detail['dimensions'])
+            else:
+                self.assertNotIn('dimensions', detail)
+                self.assertEqual(detail['queries'], [dict(name='regional')])
+        return self.api('queries/' + str(uuid.uuid4()), dict(model=self.model, query_name='regional'), 'runner')
+
+    def managed_sql_governance(self, sql, identifier):
+        self.api('queries/' + identifier, dict(model=self.model, query_name='regional'), code=409)
+        self.assertEqual(self.api('queries/' + identifier)['state'], 'success')
+        for body, status, code in [
+            (dict(sql=sql, publication=1), 400, 'INVALID_REQUEST'),
+            (dict(sql=sql + '; DELETE FROM t'), 400, 'INVALID_SQL'),
+            (dict(sql='SELECT approved FROM inventory_metrics'), 422, 'INVALID_QUERY'),
+            (dict(sql=sql.replace('2024-03-03', '2024-04-03')), 422, 'POLICY_BLOCKED'),
+        ]:
+            task = str(uuid.uuid4())
+            self.assertEqual(self.api('sql/' + task, body, code=status)['error']['code'], code)
+            if status == 422:
+                self.assertEqual(self.api('queries/' + task)['state'], 'failed')
+        audit = self.metric('audit', 'list')
+        self.assertNotIn('CLOSING_SUM', json.dumps(audit))
+        self.assertTrue(any(event.get('query_id') == identifier and event['action'] == 'complete'
+                            for event in audit['events']))
+        self.api(f'models/{self.model}/revoke', dict(publication=1, reason='incident'), code=202)
+        self.assertEqual(self.api('published')['models'], [])
+        self.api('sql/' + str(uuid.uuid4()), dict(sql=sql), code=403)
+
+    def test_console_inventory(self):
+        self.image, expected = self.build('console')
+        self.prepare()
+        self.addCleanup(self.compose, 'down')
+        self.compose('up', '-d', '--no-build')
+        self.check_runtime(self.compose('ps', '-aq', 'metric-api'), expected)
+        self.publish()
+        self.assertEqual(self.published_access()['rows'], [['1', '12', '12.60']])
+        history = self.metric('model', 'history', self.model)
+        sql = self.fixture['query'].replace('SELECT region, ', 'SELECT ').split(' GROUP BY')[0]
+        self.open_terminal(['docker', 'exec', '-it', *self.flags, '-e', 'TERM=xterm', self.client,
+                            'sh', '-ec', 'export METRIC_CATALOG_TOKEN=$(cat /tmp/token); exec /tmp/metric'],
+                           os.environ)
+        self.wait('metric>')
+        self.send('\\d\r')
+        self.wait('inventory_metrics')
+        self.wait('metric>')
+        for line in ['\\run inventory_metrics.regional', sql + ';']:
+            self.send(line + '\r')
+            self.wait('12.60')
+            self.wait('1 行')
+            self.wait('metric>')
+        self.send('\\q\r')
+        self.finish(0)
+        first = self.metric('-c', sql)
+        self.assertEqual(first['rows'], [['12', '12.60']])
+        self.assertNotIn('query_name', first)
+        docker(*self.mysql, body="INSERT INTO readonly_lab.stock_detail VALUES (1,10,'2024-03-02',1,9,9.30)")
+        second = self.metric('-c', sql)
+        self.assertNotEqual(first['query_id'], second['query_id'])
+        self.assertEqual(second['rows'], [['14', '14.80']])
+        self.assertEqual(self.metric('model', 'history', self.model), history)
+        self.managed_sql_governance(sql, first['query_id'])
 
     def test_lifecycle(self):
         previous = self.build('previous', '--build-arg', 'RUNTIME=' + PREVIOUS)

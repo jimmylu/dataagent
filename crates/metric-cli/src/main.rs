@@ -1,10 +1,15 @@
-use std::{env, process::ExitCode};
+use std::{
+    env,
+    io::{self, IsTerminal},
+    process::ExitCode,
+};
 
 use clap::{Parser, Subcommand};
 use input::{InputError, Inputs};
 use metric_client::{Client, Failure, QueryId};
 use serde_json::{Value, json};
 
+mod console;
 mod input;
 mod model;
 
@@ -12,18 +17,33 @@ mod model;
 #[command(
     name = "metric",
     version,
-    about = "通过 METRIC_CATALOG_ADDR（回环 IP:端口或双向 TLS 的 https://主机:端口）维护、发布和消费语义模型"
+    about = "查指标和维护语义模型",
+    before_help = "查指标    metric 进入控制台，输入 SQL 并以 ; 结束。\\d 看模型，\\? 帮助，\\q 退出\n单次查询  metric -c 'SELECT region FROM inventory_metrics' 或 metric -f report.sql --format json\n维护模型  metric model --help\n管理任务  metric model status UUID 或 metric model cancel UUID\n连接配置  METRIC_CATALOG_ADDR 与 METRIC_CATALOG_TOKEN 或 ~/.config/metric/client.json",
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
+    #[arg(
+        short = 'c',
+        value_name = "SQL",
+        conflicts_with = "file",
+        help = "执行单条语义 SQL"
+    )]
+    sql: Option<String>,
+    #[arg(short = 'f', value_name = "FILE", help = "读取单条 SQL，- 表示 stdin")]
+    file: Option<std::path::PathBuf>,
+    #[arg(long, value_enum, help = "终端默认表格，重定向默认 JSON")]
+    format: Option<console::Format>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(about = "打开受管 SQL 控制台")]
+    Shell,
     #[command(about = "通过服务编译语义查询，输出 JSON")]
     Compile(Inputs),
-    #[command(about = "请求服务执行只读查询")]
+    #[command(about = "在独立查询模式执行只读查询")]
     Query {
         #[arg(long, help = "数据源名称，目前仅支持 local")]
         source: String,
@@ -72,6 +92,7 @@ fn client() -> Result<Client, Failure> {
 
 async fn run(command: Command, id: Option<&QueryId>) -> Result<Value, Error> {
     Ok(match command {
+        Command::Shell => return Err(InputError::Arguments.into()),
         Command::Compile(inputs) => {
             let body = inputs.load()?;
             client()?.compile(body).await?
@@ -148,7 +169,19 @@ async fn main() -> ExitCode {
         }
         Err(error) => error.exit(),
     };
-    match run(cli.command, id.as_ref()).await {
+    if cli.sql.is_some() || cli.file.is_some() {
+        return console::batch(cli.sql, cli.file, cli.format).await;
+    }
+    let command = match cli.command {
+        None | Some(Command::Shell) => {
+            if cli.format.is_none() && io::stdin().is_terminal() && io::stdout().is_terminal() {
+                return console::shell().await;
+            }
+            return report(InputError::Arguments.into(), None, false);
+        }
+        Some(command) => command,
+    };
+    match run(command, id.as_ref()).await {
         Ok(body) => {
             println!("{body}");
             ExitCode::SUCCESS

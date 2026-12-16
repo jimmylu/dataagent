@@ -12,6 +12,12 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 | 理解模块和变更边界 | [Rust 代码阅读指引](docs/blog/rust-code-reading-guide.md) · [贡献指南](CONTRIBUTING.md) |
 | 核对验收范围 | [产品边界](docs/PROJECT.md) · [验收合同](specs/043-doris-service-acceptance/spec.md) |
 
+## 打开 SQL 控制台
+
+管理员已配置受管服务、连接凭据并发布模型后，在终端运行 `metric`。输入 `\d` 查看可用模型，输入 `\d inventory_metrics` 查看示例，输入 `\run inventory_metrics.regional` 查询地区库存。用 `\status` 查看刚才的任务，`\q` 退出。
+
+有 `managed.execute` 和 `managed.sql` 权限时，可以在提示符后直接输入一条语义 SQL，以分号结束。`FROM` 填已发布的模型名。服务端仍核对 Doris 许可计划。脚本可用 `metric -f report.sql --format json`。首次部署见[从建库到第一张结果表](docs/cli-deployment.md#84-查库存)。
+
 ## 独立服务交付
 
 [M8 交付路线图](docs/plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](specs/044-server-client-split/spec.md) 开始。服务端和客户端可分别构建，默认通过回环 HTTP 通信。

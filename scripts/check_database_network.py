@@ -65,6 +65,7 @@ class DockerLab(unittest.TestCase):
         else:
             self.fail('Doris 未就绪')
         docker(*mysql, body=sql)
+        return mysql
 
 
 class DatabaseNetwork(DockerLab):

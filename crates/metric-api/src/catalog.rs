@@ -46,6 +46,10 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
         .route("/v1/assets/models/{name}/check", post(handle));
     if managed.is_some() {
         router = router
+            .route("/v1/assets/session", get(handle))
+            .route("/v1/assets/published", get(handle))
+            .route("/v1/assets/published/{name}", get(handle))
+            .route("/v1/assets/sql/{id}", post(handle))
             .route("/v1/assets/ddl", post(handle))
             .route(
                 "/v1/assets/models/{name}/publications",
@@ -76,6 +80,8 @@ fn failure(status: StatusCode, code: &str) -> Response {
 fn classification(error: Error) -> (StatusCode, &'static str) {
     match error {
         Error::Invalid => (StatusCode::BAD_REQUEST, "INVALID_REQUEST"),
+        Error::InvalidSql => (StatusCode::BAD_REQUEST, "INVALID_SQL"),
+        Error::InvalidQuery => (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_QUERY"),
         Error::DdlSyntax(_) => (StatusCode::BAD_REQUEST, "INVALID_DDL"),
         Error::RetirementBlocked { .. } => (StatusCode::CONFLICT, "RETIREMENT_BLOCKED"),
         Error::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
@@ -171,6 +177,29 @@ async fn handle(
         let name = path.get("name").map(String::as_str);
         let Query(mut params) =
             Query::<Params>::try_from_uri(request.uri()).map_err(|_| Error::Invalid)?;
+        let route = request.uri().path();
+        if route == "/v1/assets/session"
+            || route == "/v1/assets/published"
+            || route.starts_with("/v1/assets/published/")
+        {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            let after = if route == "/v1/assets/published" {
+                params.remove("after")
+            } else {
+                None
+            };
+            if !params.is_empty() {
+                return Err(Error::Invalid);
+            }
+            let body = if route == "/v1/assets/session" {
+                session.capabilities(&managed.deployment)?
+            } else {
+                session
+                    .published(&managed.deployment, name, after.as_deref())
+                    .await?
+            };
+            return Ok(Json(body).into_response());
+        }
         if request.method() != Method::POST && name.is_none() {
             if path.contains_key("id") || action == "audit" {
                 if !params.is_empty() {
@@ -241,7 +270,14 @@ async fn handle(
                 managed.recover(&session, raw, &bytes).await?;
                 return Ok(Json(json!({"query_id":raw,"state":"reviewed"})).into_response());
             }
-            return managed.submit(session.clone(), raw, bytes).await;
+            return managed
+                .submit(
+                    session.clone(),
+                    raw,
+                    bytes,
+                    parts.uri.path().starts_with("/v1/assets/sql/"),
+                )
+                .await;
         }
         if action == "revoke" {
             let managed = service.managed.as_ref().ok_or(Error::NotFound)?;

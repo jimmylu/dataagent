@@ -202,9 +202,26 @@ impl Managed {
         session: Session,
         raw: &str,
         bytes: Bytes,
+        sql: bool,
     ) -> Result<Response, Error> {
         let id = query_id(raw)?;
-        let query = session.authorize_query(&self.deployment, &bytes)?;
+        let query = if sql {
+            let slot = self
+                .checks
+                .clone()
+                .try_acquire_owned()
+                .map_err(|_| Error::Unavailable)?;
+            let managed = Arc::clone(self);
+            let principal = session.clone();
+            tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                principal.authorize_sql(&managed.deployment, &bytes)
+            })
+            .await
+            .map_err(|_| Error::Unavailable)??
+        } else {
+            session.authorize_query(&self.deployment, &bytes)?
+        };
         if self.lease.blocked() {
             return Err(Error::Unavailable);
         }
@@ -259,7 +276,10 @@ impl Managed {
                 return Err(Error::Cancelled);
             }
             dispatch?;
-            result.map_err(classify)
+            result.map_err(|error| match error {
+                DorisError::InvalidRequest if sql => Error::InvalidQuery,
+                other => classify(other),
+            })
         })
         .await
         .map_err(|_| Error::Unavailable)?
@@ -273,11 +293,14 @@ impl Managed {
             .ok_or(DorisError::Configuration)?;
         let result = reader.execute_controlled(&ticket.request, control)?;
         let rows = result.text_rows()?;
-        let body = json!({
-            "query_id":id.to_string(),"model":publication.model,"query_name":ticket.name,
+        let mut body = json!({
+            "query_id":id.to_string(),"model":publication.model,
             "publication":publication.publication,"revision":publication.revision,
             "binding_version":publication.binding_version,"schema":result.schema,"rows":rows
         });
+        if let Some(name) = ticket.name {
+            body["query_name"] = json!(name);
+        }
         let bytes = serde_json::to_vec(&body).map_err(|_| DorisError::Value)?;
         if bytes.len() > MAX_REQUEST_BYTES {
             return Err(DorisError::ByteLimit);

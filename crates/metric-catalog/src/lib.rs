@@ -24,6 +24,8 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Invalid,
+    InvalidSql,
+    InvalidQuery,
     DdlSyntax(usize),
     RetirementBlocked {
         publication: bool,
@@ -122,6 +124,7 @@ struct Grants {
     publish: bool,
     rollback: bool,
     execute: bool,
+    sql: bool,
     historical: bool,
     cancel_others: bool,
     revoke: bool,

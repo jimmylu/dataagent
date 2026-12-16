@@ -11,7 +11,9 @@ mod source;
 mod sql;
 mod sql_source;
 
+pub use query::query_model;
 pub use source::SchemaOnlySource;
+pub const MAX_SQL_BYTES: usize = sql::MAX_SQL_BYTES;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -247,6 +249,22 @@ pub fn validate_model(input: ModelInput<'_>) -> Result<ValidatedModel<'_>, Compi
 }
 
 impl ValidatedModel<'_> {
+    pub fn dimension_names(&self) -> Vec<&str> {
+        self.definition
+            .dimensions
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect()
+    }
+
+    pub fn measure_names(&self) -> Vec<&str> {
+        self.definition
+            .measures
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect()
+    }
+
     pub fn referenced_tables(&self) -> std::collections::BTreeSet<usize> {
         let mut indices = std::collections::BTreeSet::new();
         self.definition.input.collect_tables(&mut indices);

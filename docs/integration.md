@@ -9,6 +9,7 @@
 | 调试定义与结果列 | `POST /v1/compile` | `bin/metric compile --request 文件` |
 | 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` |
 | 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` |
+| 临时查询已发布模型 | `POST /v1/assets/sql/{id}` | `bin/metric`、`bin/metric -c 'SQL'` 或 `bin/metric -f 文件` |
 
 自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，接受回环 IP 和非零端口或双向 TLS 地址，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
 
@@ -20,7 +21,17 @@ Agent 可通过 stdin 非交互提交请求。退出 0 从 stdout 读取 JSON，
 
 `--request -` 从标准输入读取完整 JSON。客户端总超时 12 秒，响应最多 257 KiB。传输或响应异常时编译和独立查询报 `SERVICE_UNAVAILABLE`，目录命令报 `CATALOG_UNAVAILABLE`。超时后服务端可能仍在处理，受管查询应预先指定 ID 并查终态。
 
-请求体为 UTF-8 `application/json`，最多 256 KiB。拒绝未知字段。业务应用推荐使用受管模式，查询体只有模型、登记查询名和可选发布号。客户端不能指定服务器地址以外的数据库连接、表名绑定、执行许可或凭据。独立查询与受管查询在不同启动模式下提供。
+请求体为 UTF-8 `application/json`，最多 256 KiB。拒绝未知字段。受管登记查询只收模型、登记查询名和可选发布号。临时查询只收 `sql`。客户端不能指定服务器地址以外的数据库连接、表名绑定、执行许可或凭据。独立查询与受管查询在不同启动模式下提供。
+
+### 控制台和单次 SQL
+
+在交互终端运行 `bin/metric` 或 `bin/metric shell`，用 `\?` 查看当前账号的用法。`\d` 和 `\d+` 按名称分页，每页最多 100 个可执行的发布。`\d 模型` 查看登记名。`\run 模型.查询名` 运行登记查询。`\edit 模型.查询名` 把示例放入编辑区，按回车才会执行。会话只保留最近 50 条输入，退出即清空。编辑时 `Ctrl+C` 清空当前输入，执行时申请取消并等原请求返回。超时后用 `\status UUID` 核实，避免重复提交。
+
+脚本用 `bin/metric -f - --format json < report.sql`。只读一条 UTF-8 SQL，最多 16 KiB。输出重定向时默认 JSON，终端默认表格。`-c` 会让 SQL 出现在进程参数中。失败时检查 stderr 的 `error.code` 和可选 `query_id`。
+
+只有新入口支持 `~/.config/metric/client.json`。只要设置了地址、目录令牌、客户端证书、私钥或服务端 CA 中任一环境变量，就完全使用环境变量。否则从此文件读取 `address`、`token_file`，HTTPS 还要填 `client_cert_file`、`client_key_file`、`server_ca_file`。文件路径写绝对路径，令牌文件只写一行。配置和凭据仅限本人读取。
+
+SDK 的 `metric_client::console::Console::new(client, token)` 复用连接。`session()` 请求 `GET /v1/assets/session`。`published(after)` 和 `describe(name)` 分别请求 `GET /v1/assets/published?after=名称` 和 `GET /v1/assets/published/{name}`。`execute(&id, Query::Sql(sql))` 请求 `POST /v1/assets/sql/{id}`，正文形如 `{"sql":"SELECT region FROM inventory_metrics"}`。此例展示报文形状，实际执行须命中许可计划。临时查询的响应省略 `query_name`。两种请求共享 UUID、状态和取消接口。
 
 ```sh
 export METRIC_CATALOG_ADDR=127.0.0.1:8080

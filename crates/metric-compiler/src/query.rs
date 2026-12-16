@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use datafusion::logical_expr::Expr;
 use datafusion::sql::sqlparser::ast::{
     Expr as AstExpr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr, Ident,
-    LimitClause, OrderByKind, Select, SelectItem, SetExpr, Statement, TableFactor, Value,
+    LimitClause, OrderByKind, Query, Select, SelectItem, SetExpr, Statement, TableFactor, Value,
 };
 
 use crate::definition::{BoundDefinition, ExpansionBudget};
@@ -344,10 +344,16 @@ fn reference_parts(expr: &AstExpr) -> Option<(Option<&Ident>, &Ident)> {
     }
 }
 
-/// 绑定一条消费查询。
-pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuery, CompileError> {
-    let statements = sql::parse_statements(text, Stage::QueryParse, QUERY_PATH)?;
-    let [Statement::Query(query)] = statements.as_slice() else {
+struct Consumption<'sql> {
+    query: &'sql Query,
+    select: &'sql Select,
+    model: String,
+    alias: Option<String>,
+    limit: Option<usize>,
+}
+
+fn consumption(statements: &[Statement]) -> Result<Consumption<'_>, CompileError> {
+    let [Statement::Query(query)] = statements else {
         return Err(unsupported("只接受恰好一条SELECT语句"));
     };
     let SetExpr::Select(select) = query.body.as_ref() else {
@@ -356,22 +362,44 @@ pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuer
     check_measures(query, select)?;
     let limit = check_shape(query, select)?;
 
-    let from_name = match select.from.first().map(|from| &from.relation) {
-        Some(TableFactor::Table { name, alias, .. }) => {
-            let relation = single_ident(name).map(fold).unwrap_or_default();
-            if relation != definition.name {
-                return Err(error(
-                    ErrorCode::UnknownRelation,
-                    format!("关系{relation}不是当前定义"),
-                ));
-            }
-            match alias {
-                Some(alias) => fold(&alias.name),
-                None => definition.name.clone(),
-            }
-        }
-        _ => return Err(internal("FROM形状已通过检查但无法绑定")),
+    let Some(TableFactor::Table { name, alias, .. }) =
+        select.from.first().map(|from| &from.relation)
+    else {
+        return Err(internal("FROM形状已通过检查但无法绑定"));
     };
+    let model = single_ident(name)
+        .map(fold)
+        .ok_or_else(|| unsupported("FROM关系"))?;
+    Ok(Consumption {
+        query,
+        select,
+        model,
+        alias: alias.as_ref().map(|item| fold(&item.name)),
+        limit,
+    })
+}
+
+pub fn query_model(text: &str) -> Result<String, CompileError> {
+    let statements = sql::parse_statements(text, Stage::QueryParse, QUERY_PATH)?;
+    Ok(consumption(&statements)?.model)
+}
+
+pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuery, CompileError> {
+    let statements = sql::parse_statements(text, Stage::QueryParse, QUERY_PATH)?;
+    let Consumption {
+        query,
+        select,
+        model,
+        alias,
+        limit,
+    } = consumption(&statements)?;
+    if model != definition.name {
+        return Err(error(
+            ErrorCode::UnknownRelation,
+            format!("关系{model}不是当前定义"),
+        ));
+    }
+    let from_name = alias.unwrap_or(model);
 
     let columns: BTreeMap<String, BoundColumn> = definition
         .dimensions

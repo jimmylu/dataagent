@@ -306,7 +306,7 @@ jq -e --rawfile token "$LAB/client/token" '{
   identities:[{
     workspace:"shop",actor:"tester",token:($token|rtrimstr("\n")),write:true,sources:["stock"],
     access:{models:["inventory_metrics"],read:true,discover:true},
-    managed:{publish:true,execute:true,audit:true}
+    managed:{publish:true,execute:true,sql:true,audit:true}
   }]
 }' "$LAB/inventory.json" > "$LAB/server/catalog.json"
 ```
@@ -400,6 +400,31 @@ metric model history inventory_metrics
 
 ### 8.4 查库存
 
+在终端运行 `metric`，看到 `metric>` 后逐行输入下面的命令。每行按一次回车。
+
+```text
+\d
+\d inventory_metrics
+\run inventory_metrics.regional
+\status
+```
+
+第一条列出可用模型，第二条查看库存模型，第三条按地区查库存。表里应该只有一行，地区 `1`、件数 `12`、金额 `12.60`。最后一条显示查询编号和 `success`。
+
+接下来直接把下面这条 SQL 粘贴到 `metric>` 后，按回车。这次不按地区分组，查的是全部仓库的合计。看到 `->` 说明还能继续输入，直到最后的分号。
+
+```sql
+SELECT CLOSING_SUM(stock, warehouse, snapshot_day) AS units,
+       CLOSING_SUM(balance, warehouse, snapshot_day) AS amount
+FROM inventory_metrics
+WHERE snapshot_day >= DATE '2024-02-28'
+  AND snapshot_day < DATE '2024-03-03';
+```
+
+结果是 `12` 和 `12.60`。输入 `\edit inventory_metrics.regional` 可以调出原来的查询，把光标移到想改的地方。按 `Ctrl+C` 清空编辑区，输入 `\q` 退回 Bash。这个账号能临时写 SQL，服务仍会检查日期、分组和结果列是否符合执行许可。若提示 `POLICY_BLOCKED`，先用上面的原句核对。
+
+**给脚本保存查询记录**。接下来用登记名再查一次，给第 8.5 节和第 9 节准备请求文件与编号。
+
 ```bash
 echo '{"model":"inventory_metrics","query_name":"regional","publication":1}' > "$LAB/query.json"
 python3 -c 'import uuid; print(uuid.uuid4())' > "$LAB/first.id"
@@ -448,6 +473,26 @@ lab_query | jq '{publication,rows}'
 
 ## 10. 明天接着用
 
+**如果原来装的是 047**，先在源码目录按第 2 节编译新版客户端和服务端。确认没人正在查询后，按下面的步骤更新。保留数据库、令牌和证书，不要重复建表、插入样例或发布模型。下面的授权仅用于这套单机实验环境。
+
+```bash
+source "$HOME/metric-lab/env.sh"
+docker build --platform linux/amd64 -t metric-server:console \
+  -f deploy/Dockerfile "${SERVER_DIR:?请先完成第 2 节}" &&
+cp "$LAB/server/catalog.json" "$LAB/catalog.before-console.json" &&
+lab_api stop metric-api &&
+jq '(.identities[] | select(.actor=="tester") | .managed.sql) = true' \
+  "$LAB/catalog.before-console.json" > "$LAB/catalog.new" &&
+chmod 444 "$LAB/catalog.new" &&
+mv -f "$LAB/catalog.new" "$LAB/server/catalog.json" &&
+export METRIC_IMAGE=metric-server:console &&
+lab_api up -d --force-recreate metric-api &&
+lab_wait_api &&
+cp target/release/metric "$LAB/bin/metric"
+```
+
+验证 `metric` 能进入控制台后，将 `$LAB/env.sh` 中的 `export METRIC_IMAGE=metric-server:local-lab` 改成 `export METRIC_IMAGE=metric-server:console`，再按第 8.4 节试查。已有数据可能多于三行。需要回退时，停止服务，先用 `catalog.before-console.json` 恢复 `server/catalog.json` 并设为 `444`，再切回旧镜像。旧服务无法读取含 `sql` 的配置。
+
 **只关掉了终端**，容器还在跑。打开新终端，先输入 `bash`，再执行下面几行。此时在哪个目录都可以。
 
 ```bash
@@ -489,7 +534,8 @@ lab_query | jq '.rows'
 | 容器名称冲突、表已存在 | 先用 `docker ps -a --filter name=metric-lab` 确认进度。已有完整环境就走第 10 节。不要重跑建表或插入 |
 | 数据库一直没就绪 | 运行 `docker logs --tail 30 metric-lab-pg` 和 `docker logs --tail 30 metric-lab-doris`。确认 Docker 内存充足，两个容器都在运行，再执行 `lab_ready` |
 | `18443` 端口被占用 | 确认占用者。若要换端口，把 `~/metric-lab/local.yaml` 和 `~/metric-lab/env.sh` 的 `18443` 同时改成空闲端口，再加载 `env.sh` 并执行 `lab_api up -d` |
-| `CATALOG_UNAVAILABLE` | 先执行 `lab_ready && lab_wait_api`。仍失败就看 `lab_api ps -a`、`lab_api logs --tail 30`，再用 `lab_pg -c 'SELECT version FROM metric.format'` 核对格式为 4 |
+| 刚进控制台能查，停十几秒再查就报 `CATALOG_UNAVAILABLE` | 记下查询编号。早期 047a 客户端会误用已关闭的连接。更新本机 CLI，输入 `\q` 后重新运行 `metric`。用 `\status 编号` 查原任务。`NOT_FOUND` 表示当前账号查不到该任务，结果不明时请先核对审计记录 |
+| `CATALOG_UNAVAILABLE` 持续出现 | 在 Bash 执行 `lab_ready && lab_wait_api`。仍失败就看 `lab_api ps -a`、`lab_api logs --tail 30`，再用 `lab_pg -c 'SELECT version FROM metric.format'` 核对格式为 4 |
 | 证书出错或服务刚启动就退出 | 检查电脑时间和 `openssl x509 -in "$LAB/client/client.pem" -noout -dates`。确认地址是 `https://localhost:18443`，第 7 节的七个文件都在。证书过期后按下方步骤换证 |
 | 结果不对 | 用 `lab_doris -e 'SELECT * FROM readonly_lab.stock_detail ORDER BY warehouse,snapshot_day'` 检查是否重复插入。第 8 节有三行，第 9 节有四行 |
 

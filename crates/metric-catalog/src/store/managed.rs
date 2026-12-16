@@ -6,6 +6,7 @@ use tokio_postgres::{GenericClient, Row};
 
 use crate::{Directory, Error, Session, Snapshot, parse_request as parse, valid_name};
 
+mod discovery;
 mod governance;
 mod publish;
 mod query;

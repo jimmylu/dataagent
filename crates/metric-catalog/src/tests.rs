@@ -80,6 +80,60 @@ fn model_access() -> Result<(), Error> {
 }
 
 #[test]
+fn temporary_sql_access() -> Result<(), Error> {
+    let deployment = Deployment::new(
+        "shop".into(),
+        "source".into(),
+        1,
+        BTreeMap::from([(1, vec![0; 32])]),
+    )?;
+    let mut config = configuration();
+    config["identities"][0]["access"] = json!({"models":["sales_metrics"]});
+    let sql = br#"{"sql":"SELECT MEASURE(revenue) AS total FROM sales_metrics"}"#;
+    for grants in [json!({}), json!({"execute":true}), json!({"sql":true})] {
+        config["identities"][0]["managed"] = grants;
+        let session = Arc::new(Directory::new(&config.to_string(), "secret")?).session(TOKEN)?;
+        assert_eq!(session.capabilities(&deployment)?["sql"], false);
+        assert!(matches!(
+            session.authorize_sql(&deployment, sql),
+            Err(Error::Forbidden)
+        ));
+    }
+    config["identities"][0]["managed"] = json!({"execute":true,"sql":true});
+    let session = Arc::new(Directory::new(&config.to_string(), "secret")?).session(TOKEN)?;
+    assert_eq!(
+        session.capabilities(&deployment)?,
+        json!({"workspace":"shop","read":false,
+        "discover":false,"execute":true,"sql":true})
+    );
+    session.authorize_sql(&deployment, sql)?;
+    assert!(matches!(
+        session.authorize_query(&deployment, sql),
+        Err(Error::Invalid)
+    ));
+    for (body, error) in [
+        (json!({"sql":"SELECT region FROM unknown"}), Error::NotFound),
+        (
+            json!({"sql":"SELECT region FROM lab.table_name"}),
+            Error::InvalidSql,
+        ),
+        (
+            json!({"sql":"SELECT region FROM sales_metrics","model":"sales_metrics"}),
+            Error::Invalid,
+        ),
+        (json!({"sql":"a".repeat(16385)}), Error::TooLarge),
+    ] {
+        assert_eq!(
+            session
+                .authorize_sql(&deployment, body.to_string().as_bytes())
+                .err(),
+            Some(error)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn change_check() -> Result<(), Error> {
     let mut config = configuration();
     let sources = config["sources"].as_array_mut().ok_or(Error::Invalid)?;

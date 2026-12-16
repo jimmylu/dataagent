@@ -64,7 +64,7 @@ pub struct Write {
     pub key: String,
 }
 
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= 63
         && matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))

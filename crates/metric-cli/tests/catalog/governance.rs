@@ -150,12 +150,27 @@ fn workspace_access() -> TestResult {
 }
 
 fn submit(server: &Server, listener: &TcpListener, id: &str) -> TestResult<(TcpStream, TcpStream)> {
+    stall(
+        server,
+        listener,
+        id,
+        "queries",
+        r#"{"model":"inventory_metrics","query_name":"regional"}"#,
+    )
+}
+
+fn stall(
+    server: &Server,
+    listener: &TcpListener,
+    id: &str,
+    path: &str,
+    body: &str,
+) -> TestResult<(TcpStream, TcpStream)> {
     let mut stream = TcpStream::connect(&server.1)?;
     stream.set_read_timeout(Some(Duration::from_secs(6)))?;
-    let body = r#"{"model":"inventory_metrics","query_name":"regional"}"#;
     write!(
         stream,
-        "POST /v1/assets/queries/{id} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {PEER}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST /v1/assets/{path}/{id} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {PEER}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )?;
     let deadline = Instant::now() + Duration::from_secs(4);
@@ -170,6 +185,55 @@ fn submit(server: &Server, listener: &TcpListener, id: &str) -> TestResult<(TcpS
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+#[ignore = "requires temporary PostgreSQL and loopback sockets"]
+fn sql_publication_race() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let mut fixture = Fixture::new(listener.local_addr()?.port())?;
+    fixture.config["identities"][2]["managed"]["sql"] = json!(true);
+    let server = fixture.start()?;
+    success(call(
+        &server.1,
+        TOKEN,
+        &["create", "--request", "-", "--key", "init"],
+        &fixture.draft,
+    )?)?;
+    fixture.run(&format!("INSERT INTO metric.bindings VALUES ('shop','stock',1,7,sha256(convert_to('metric-doris/040/{}','UTF8')))",fixture.reader))?;
+    let publish = |number: i64| {
+        fixture.run(&format!("INSERT INTO metric.publications(workspace,name,publication,revision,source_id,source_version,binding_version,actor,reviewed,removed_queries,request_key,request_hash)
+        VALUES ('shop','inventory_metrics',{number},1,'stock',1,7,'owner',false,'{{}}','release{number}',sha256('test'))"))
+    };
+    publish(1)?;
+    let id = Uuid::new_v4().to_string();
+    let request = json!({"sql":fixture.draft["queries"][0]["sql"]}).to_string();
+    let (mut post, worker) = stall(&server, &listener, &id, "sql", &request)?;
+    publish(2)?;
+    let status = || success(call(&server.1, PEER, &["status", &id], &Value::Null)?);
+    let running = status()?;
+    assert_eq!(running["state"], "running");
+    assert_eq!(running["publication"], 1);
+    assert_eq!(running["binding_version"], 7);
+    rejected(
+        call(
+            &server.1,
+            PEER,
+            &["query", "--request", "-"],
+            &json!({"model":"inventory_metrics","query_name":"regional"}),
+        )?,
+        1,
+        "CATALOG_UNAVAILABLE",
+    )?;
+    success(call(&server.1, PEER, &["cancel", &id], &Value::Null)?)?;
+    drop(worker);
+    let mut response = String::new();
+    post.read_to_string(&mut response)?;
+    assert!(response.starts_with("HTTP/1.1 409") && response.contains("CANCELLED"));
+    assert!(!response.contains("CLOSING_SUM"));
+    assert_eq!(status()?["state"], "cancelled");
+    Ok(())
 }
 
 #[test]

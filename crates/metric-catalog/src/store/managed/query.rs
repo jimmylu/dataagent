@@ -5,15 +5,32 @@ use super::{CompileRequest, Deployment, Error, Publication, Session, parse, vali
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Query {
+struct Registered {
     model: String,
     query_name: String,
     publication: Option<i64>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sql {
+    sql: String,
+}
+
+pub struct Query {
+    model: String,
+    publication: Option<i64>,
+    source: Source,
+}
+
+enum Source {
+    Registered(String),
+    Sql(String),
+}
+
 pub struct Ticket {
     pub publication: Publication,
-    pub name: String,
+    pub name: Option<String>,
     pub request: CompileRequest,
 }
 
@@ -24,7 +41,7 @@ impl Session {
         if !grants.execute {
             return Err(Error::Forbidden);
         }
-        let query: Query = parse(bytes)?;
+        let query: Registered = parse(bytes)?;
         if !valid_name(&query.model)
             || !valid_name(&query.query_name)
             || query.publication.is_some_and(|value| value < 1)
@@ -32,7 +49,33 @@ impl Session {
             return Err(Error::Invalid);
         }
         self.principal.model(&query.model)?;
-        Ok(query)
+        Ok(Query {
+            model: query.model,
+            publication: query.publication,
+            source: Source::Registered(query.query_name),
+        })
+    }
+
+    pub fn authorize_sql(&self, deployment: &Deployment, bytes: &[u8]) -> Result<Query, Error> {
+        self.authorize_managed(deployment)?;
+        let grants = &self.principal.managed;
+        if !grants.execute || !grants.sql {
+            return Err(Error::Forbidden);
+        }
+        let Sql { sql } = parse(bytes)?;
+        if sql.len() > metric_compiler::MAX_SQL_BYTES {
+            return Err(Error::TooLarge);
+        }
+        let model = metric_compiler::query_model(&sql).map_err(|_| Error::InvalidSql)?;
+        if !valid_name(&model) {
+            return Err(Error::InvalidSql);
+        }
+        self.principal.model(&model)?;
+        Ok(Query {
+            model,
+            publication: None,
+            source: Source::Sql(sql),
+        })
     }
 
     pub async fn admit(
@@ -43,9 +86,10 @@ impl Session {
     ) -> Result<Ticket, Error> {
         self.authorize_managed(deployment)?;
         let grants = &self.principal.managed;
-        if !grants.execute {
+        if !grants.execute || (matches!(query.source, Source::Sql(_)) && !grants.sql) {
             return Err(Error::Forbidden);
         }
+        self.principal.model(&query.model)?;
         let mut client = self.directory.connect().await?;
         client
             .query_one(
@@ -102,8 +146,13 @@ impl Session {
             publication.binding_version,
             Some(&publication.fingerprint),
         )?;
-        let registered = snapshot.query(&query.query_name).ok_or(Error::NotFound)?;
-        let request = snapshot.request(&registered.sql);
+        let (name, request) = match query.source {
+            Source::Registered(name) => {
+                let registered = snapshot.query(&name).ok_or(Error::NotFound)?;
+                (Some(name), snapshot.request(&registered.sql))
+            }
+            Source::Sql(sql) => (None, snapshot.request(&sql)),
+        };
         let insert =
             "INSERT INTO metric.admissions(workspace,query_id,actor,name,publication,query_name)
             VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING";
@@ -116,7 +165,7 @@ impl Session {
                     &self.principal.actor,
                     &query.model,
                     &publication.publication,
-                    &query.query_name,
+                    &name.as_deref().unwrap_or("@sql"),
                 ],
             )
             .await?;
@@ -126,7 +175,7 @@ impl Session {
         transaction.commit().await?;
         Ok(Ticket {
             publication,
-            name: query.query_name,
+            name,
             request,
         })
     }

@@ -6,6 +6,7 @@ use reqwest::{RequestBuilder, redirect};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+pub mod console;
 mod model;
 pub use model::{CatalogRequest, Write};
 
@@ -114,6 +115,7 @@ enum Endpoint<'a> {
     Compile,
     Query(&'a QueryId),
     Catalog,
+    Console,
 }
 
 impl Endpoint<'_> {
@@ -158,6 +160,7 @@ impl Endpoint<'_> {
                     && body["rows"].is_array()
             }
             Self::Catalog => (200..=202).contains(&status),
+            Self::Console => status == 200,
         };
         if !valid || body.get("error").is_some() {
             return Err(Failure::Service);
@@ -175,6 +178,9 @@ async fn send(request: RequestBuilder, endpoint: Endpoint<'_>) -> Result<Value, 
             return Err(Failure::Service);
         }
         bytes.extend_from_slice(&chunk);
+    }
+    if matches!(endpoint, Endpoint::Console) && bytes.len() > MAX_REQUEST_BYTES {
+        return Err(Failure::Service);
     }
     endpoint.validate(
         status,
