@@ -175,6 +175,60 @@ bin/metric-server --enable-catalog --enable-managed --allow-private-databases
 
 044 的默认绑定可原样使用。显式 `127.0.0.1` 与省略主机等价。主机名按小写计入指纹，`localhost` 和 `127.0.0.1` 即便解析相同也属于不同绑定。迁移时保留原绑定及其可达的数据库，新增更高绑定号并重新发布，核对登记查询再切流。若出现 `BINDING_MISMATCH`，恢复原绑定配置并重启。回退至 044 前先回滚到兼容发布、恢复回环数据库和密码变量，移除新增字段及启动选项。045 无目录格式升级。
 
+### Docker Compose 部署
+
+模板只启动一个 `metric-api`。先按第 3 节准备外置 PostgreSQL 格式 4 和 Doris，再由平台提供隔离网络、DNS 与文件挂载。两个数据库使用明文连接，限制网络成员并控制出站。只向可信调用方开放 API。模板不发布宿主端口，默认服务地址 `https://metric-api:8443` 仅供该网络内的客户端使用。勿将不可信客户端接入数据库网络。
+
+**构建与交付**
+
+在 Linux amd64 构建机的已审查提交根目录执行。使用固定 Rust 工具链与锁文件，编译环境的 glibc 版本须兼容镜像。Dockerfile 固定 Debian 13 slim 的摘要，构建时以非 root 身份运行 `--version`。从目标目录只复制 `metric-server`。不要向构建上下文写入运行凭据。
+
+```sh
+set -eu
+export METRIC_IMAGE="metric-server:$(git rev-parse HEAD)"
+cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server
+docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" target/x86_64-unknown-linux-gnu/release
+docker image inspect "$METRIC_IMAGE" --format '{{.Id}} {{.Config.User}} {{.Architecture}}'
+docker image save -o metric-server.tar "$METRIC_IMAGE"
+sha256sum metric-server.tar deploy/compose.yaml
+```
+
+交付 `metric-server.tar`、`deploy/compose.yaml` 和配套手册、SQL。通过可信渠道提供完整性清单、标签和镜像 ID。目标主机核对后运行 `docker image load -i metric-server.tar`，再次比对镜像 ID。模板使用本地镜像，禁止自动拉取。客户端在其目标平台执行 `python3.14 scripts/package_service.py --client-only` 构建。单独核验 `.artifacts/metric-cli-<系统>-<架构>.tar.gz` 和包内 `SHA256SUMS`，按身份分发客户端凭据。
+
+**挂载与启动**
+
+以下七个普通文件置于仓库外的专用目录。Compose 逐个只读挂载到 `/run/secrets`。由主机或密钥管理工具设置权限并验证容器 UID/GID `65532:65532` 可读。Linux 无用户映射时可用属主 65532 和模式 `0400`。用户命名空间映射环境需按实际宿主 UID 调整。不要把内容放入 `.env`、命令参数或 Compose 文件。
+
+| 文件 | 准备方式 |
+|---|---|
+| `server.pem`、`server.key`、`clients.pem` | 第 1 节的服务器证书链、私钥和客户端 CA 集合。服务证书 SAN 覆盖 `metric-api` 或调用方实际使用的名称 |
+| `catalog.json` | 第 4 节的 `METRIC_CATALOG_CONFIG` JSON 原文，含身份令牌。`database.host` 指向目录库，例如 `catalog-db` |
+| `managed.json` | `METRIC_MANAGED_CONFIG` JSON 原文，每个 `bindings[].reader.host` 指向已核验 FE，例如 `doris-fe`。迁移遵守前述绑定版本规则 |
+| `catalog.pass`、`doris.pass` | 受限数据库账户的单行密码，按前述密码文件合同准备 |
+
+`METRIC_CATALOG_CONFIG_FILE` 和 `METRIC_MANAGED_CONFIG_FILE` 也可用于原生服务。每项与对应的直接配置互斥。JSON 文件支持多行，限制 1 MiB，内容必须为 UTF-8。启动时读取，变更后重建容器。模板只在环境中放文件路径。
+
+在 `compose.yaml` 所在目录执行，`METRIC_IMAGE` 设为已载入并核验的完整标签。使用固定项目名避免多开。确认同一目录没有其他受管进程。
+
+```sh
+export METRIC_NETWORK=metric-private
+export METRIC_SECRETS_DIR=/etc/metric/secrets
+docker network inspect "$METRIC_NETWORK"
+docker image inspect "${METRIC_IMAGE:?}" --format '{{.Id}}'
+docker compose -p metric config --quiet
+docker compose -p metric up -d --no-build
+docker compose -p metric ps -a
+```
+
+确认进程持续运行，按[远程接入](integration.md#远程接入)验证就绪，再执行第 5 节的业务检查。启动失败时检查只读挂载权限、证书用途、数据库名称解析、目录格式与绑定。模板不自动重启进程。不要通过提权、开放明文监听或放宽文件权限排障。
+
+**重建与镜像回退**
+
+1. 保存原镜像 ID、标签、配置版本与绑定信息。备份外置数据，核对新旧版本均能读取当前目录格式和历史绑定。不同目录格式的恢复按数据库升级方案执行。
+2. 摘流并等待任务完成。执行 `docker compose -p metric stop`，核对 `docker compose -p metric ps -a` 的退出码为 0。模板允许 30 秒排空，根据实际请求预算调整。强制终止后先核查未决任务。
+3. 保持 `METRIC_IMAGE` 原值可重建。升级时换为已验证的新标签，执行 `docker compose -p metric up -d --no-build --force-recreate`。核对运行镜像 ID、发布历史、原任务状态、登记查询结果与审计。
+4. 验证失败时保持摘流，停新服务，恢复原标签和兼容配置，再按上一步重建与验收。服务镜像切换保留外置数据与发布记录。业务模型回滚按集成手册单独执行。
+
 ### systemd 托管
 
 Linux 可选用 `metric.service` 模板。预建无登录权限的 `metric` 系统账户，设置 `/opt/metric/current` 指向解压目录。由部署工具将四项 `METRIC_*` 服务端变量写入仅 root 可读的 `/etc/metric/managed.env`，每项一行，JSON 压缩为单行并按 systemd 环境文件规则引用。不要写入 `export` 或依赖 shell 展开。服务仅需要配置和两个密码，客户端令牌按身份单独发放。

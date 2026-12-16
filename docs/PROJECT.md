@@ -1,6 +1,6 @@
 # 当前产品边界
 
-更新于 2026-12-15。
+更新于 2026-12-16。
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
@@ -10,7 +10,8 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 
 - [M8 容器化交付](plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](../specs/044-server-client-split/spec.md) 开始。`metric-cli` 提供 `metric`，供人和 Agent 维护、发布、发现和消费语义模型。所有业务操作在进程内调用 `metric-client` Rust SDK，经回环 HTTP 或双向认证的 HTTPS 访问独立的 `metric-server`。服务端负责零扫描编译、配置、身份权限和执行。
 - [045 数据库网络连接](../specs/045-database-network/spec.md) 允许服务端显式启用隔离私网中的 PostgreSQL 和 Doris，密码可从挂载文件读取。数据库连接未加密。
-- [046 远程 API](../specs/046-remote-api-tls/spec.md) 允许显式启用双向 TLS 1.3，在受控网络分开部署客户端和服务端。所有远程路由要求客户端证书，查询和目录继续检查 Bearer 身份和业务权限。默认明文 HTTP 仅限回环。容器镜像和多架构交付仍在规划中。
+- [046 远程 API](../specs/046-remote-api-tls/spec.md) 允许显式启用双向 TLS 1.3，在受控网络分开部署客户端和服务端。所有远程路由要求客户端证书，查询和目录继续检查 Bearer 身份和业务权限。默认明文 HTTP 仅限回环。
+- [047 容器交付](../specs/047-oci-compose/spec.md) 提供 Linux amd64 非 root 受管服务镜像构建、单服务 Compose 和独立 CLI 包。外置数据库与密钥。本机隔离网络已验证[重建与运行时镜像回退](../specs/047-oci-compose/evidence.md)，多架构和生产规模验收仍在规划中。
 - Rust纯后端，只提供API与CLI；不建设Web前端。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。

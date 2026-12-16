@@ -20,16 +20,58 @@ def docker(*args, body=None):
                           check=True, timeout=90).stdout.strip()
 
 
-class DatabaseNetwork(unittest.TestCase):
-    remote = False
-
+class DockerLab(unittest.TestCase):
     def setUp(self):
         endpoint = os.environ.get('DOCKER_HOST') or docker('context', 'inspect', '--format',
                                                            '{{.Endpoints.docker.Host}}')
         self.assertTrue(endpoint.startswith('unix://'), '需要本机 Docker')
-        network = docker('network', 'create', '--internal', 'metric-' + secrets.token_hex(8))
+        self.network = 'metric-' + secrets.token_hex(8)
+        network = docker('network', 'create', '--internal', self.network)
         self.addCleanup(docker, 'network', 'rm', network)
-        self.network = network
+
+    def container(self, *args):
+        identifier = docker('run', '--pull=never', '-d', '--network', self.network, *args)
+        self.addCleanup(docker, 'rm', '-fv', identifier)
+        return identifier
+
+    def postgres(self, sql):
+        database = self.container('--network-alias', 'catalog-db', '--entrypoint', 'sh',
+                                  'postgres:16-alpine', '-ec',
+                                  'export POSTGRES_PASSWORD=$(cat /proc/sys/kernel/random/uuid); '
+                                  'exec docker-entrypoint.sh postgres')
+        for _ in range(60):
+            try:
+                docker('exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(1)
+        else:
+            self.fail('PostgreSQL 未就绪')
+        docker('exec', '-i', database, 'psql', '-X', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', body=sql)
+
+    def doris(self, sql):
+        database = self.container('--network-alias', 'doris-fe', IMAGE)
+        mysql = ['exec', '-i', database, 'mysql', '--no-defaults', '-h127.0.0.1', '-P9030', '-uroot', '-B']
+        for _ in range(90):
+            try:
+                lines = docker(*mysql, body='SHOW BACKENDS').splitlines()
+                if len(lines) == 2:
+                    backend = dict(zip(lines[0].split('\t'), lines[1].split('\t')))
+                    if backend['Alive'] == 'true' and float(backend['TotalCapacity'].split()[0]) > 0:
+                        break
+            except subprocess.CalledProcessError:
+                pass
+            time.sleep(2)
+        else:
+            self.fail('Doris 未就绪')
+        docker(*mysql, body=sql)
+
+
+class DatabaseNetwork(DockerLab):
+    remote = False
+
+    def setUp(self):
+        super().setUp()
         sleeper = ['--entrypoint', '/bin/sleep', IMAGE, '900']
         self.service = self.container('--network-alias', 'metric-api', *sleeper)
         self.client = self.container(*sleeper) if self.remote else self.service
@@ -48,11 +90,6 @@ class DatabaseNetwork(unittest.TestCase):
         self.key = secrets.token_hex(24)
         self.token = secrets.token_hex(24)
         self.fixture = json.loads((ROOT / 'crates/metric-doris/src/items.json').read_text())
-
-    def container(self, *args):
-        identifier = docker('run', '--pull=never', '-d', '--network', self.network, *args)
-        self.addCleanup(docker, 'rm', '-fv', identifier)
-        return identifier
 
     def start(self, mode, config):
         for name, value in [('config', json.dumps(config)), ('key', self.key), ('token', self.token)]:
@@ -81,21 +118,8 @@ class DatabaseNetwork(unittest.TestCase):
         return json.loads(result)
 
     def test_private_catalog(self):
-        database = self.container('--network-alias', 'catalog-db', '--entrypoint', 'sh',
-                                  'postgres:16-alpine', '-ec',
-                                  'export POSTGRES_PASSWORD=$(cat /proc/sys/kernel/random/uuid); '
-                                  'exec docker-entrypoint.sh postgres')
-        for _ in range(60):
-            try:
-                docker('exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')
-                break
-            except subprocess.CalledProcessError:
-                time.sleep(1)
-        else:
-            self.fail('PostgreSQL 未就绪')
         schema = (ROOT / 'crates/metric-catalog/schema.sql').read_text()
-        docker('exec', '-i', database, 'psql', '-X', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1',
-               body=schema + f"""
+        self.postgres(schema + f"""
                    CREATE ROLE service LOGIN PASSWORD '{self.key}';
                    GRANT USAGE ON SCHEMA metric TO service;
                    GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO service;
@@ -115,21 +139,7 @@ class DatabaseNetwork(unittest.TestCase):
         self.assertEqual(self.metric('model', 'list'), {'models': [{'name': 'sales_metrics', 'head_revision': 1}]})
 
     def test_private_doris(self):
-        database = self.container('--network-alias', 'doris-fe', IMAGE)
-        mysql = ['exec', '-i', database, 'mysql', '--no-defaults', '-h127.0.0.1', '-P9030', '-uroot', '-B']
-        for _ in range(90):
-            try:
-                lines = docker(*mysql, body='SHOW BACKENDS').splitlines()
-                if len(lines) == 2:
-                    backend = dict(zip(lines[0].split('\t'), lines[1].split('\t')))
-                    if backend['Alive'] == 'true' and float(backend['TotalCapacity'].split()[0]) > 0:
-                        break
-            except subprocess.CalledProcessError:
-                pass
-            time.sleep(2)
-        else:
-            self.fail('Doris 未就绪')
-        docker(*mysql, body=f"""
+        self.doris(f"""
             CREATE DATABASE readonly_lab;
             USE readonly_lab;
             CREATE TABLE sales_detail (

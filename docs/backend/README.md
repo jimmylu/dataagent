@@ -6,7 +6,8 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 
 | 任务 | 入口 |
 |---|---|
-| 部署、配置、备份、升级与故障恢复 | [运维手册](docs/operations.md) · [systemd 模板](deploy/metric.service) |
+| 第一次从源码部署，用 CLI 查库存 | [单机操作手册](docs/cli-deployment.md)（编译、打包、建库、发布和复测） |
+| 部署、配置、备份、升级与故障恢复 | [运维手册](docs/operations.md) · [Compose 模板](deploy/compose.yaml) · [systemd 模板](deploy/metric.service) |
 | 接入 HTTP、登记查询、按版本执行与回滚 | [开发集成手册](docs/integration.md) |
 | 理解模块和变更边界 | [Rust 代码阅读指引](docs/blog/rust-code-reading-guide.md) · [贡献指南](CONTRIBUTING.md) |
 | 核对验收范围 | [产品边界](docs/PROJECT.md) · [验收合同](specs/043-doris-service-acceptance/spec.md) |
@@ -22,7 +23,9 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 | `metric-server` | `cargo build --release --locked -p metric-server` | 服务端持有目录和 Doris 配置，直接启动 HTTP |
 | `metric` | `cargo build --release --locked -p metric-cli` | 语义开发人员、分析人员和 Agent 用于定义、维护、发布、发现与消费模型 |
 
-`metric-cli` 在进程内调用 Rust SDK `metric-client`，SDK 经 HTTP 访问 `metric-server`。只分发上述两个程序。由 043 升级时，将启动命令 `metric serve` 换成 `metric-server`。`metric compile` 和 `metric query` 需要服务地址，客户端不再离线编译或直连数据库。
+`metric-cli` 在进程内调用 Rust SDK `metric-client`，SDK 经 HTTP 或 HTTPS 访问 `metric-server`。在客户端目标平台运行 `python3.14 scripts/package_service.py --client-only`，向自然人和 Agent 分发独立 CLI 包。由 043 升级时，将启动命令 `metric serve` 换成 `metric-server`。`metric compile` 和 `metric query` 需要服务地址，客户端不再离线编译或直连数据库。
+
+[047 容器交付](specs/047-oci-compose/spec.md) 提供 Linux amd64 非 root [服务镜像构建文件](deploy/Dockerfile)和单服务 Compose。按[容器部署说明](docs/operations.md#docker-compose-部署)准备外置 PostgreSQL、Doris、受控网络和七个挂载文件。默认只在该网络内提供 `https://metric-api:8443`。见[重建与镜像回退验收](specs/047-oci-compose/evidence.md)。
 
 **生产验收仍有阻塞。** Linux 容器内已验证 systemd 托管、异常重启、样例备份恢复和百万行查询。严格依赖审查仍有 3 项停维。目标主机、业务峰值、跨日长稳及生产规模恢复尚待验证。复验步骤见[隔离恢复演练](CONTRIBUTING.md#隔离恢复演练)与[运维手册](docs/operations.md)。
 

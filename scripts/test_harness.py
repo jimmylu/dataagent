@@ -76,6 +76,26 @@ class HarnessTests(unittest.TestCase):
             self.assertFalse(managed_load.measure(8080, 'unused', expected, 1, 1, 1))
             query.assert_called_once()
 
+    def test_client_package(self):
+        import hashlib
+        import tarfile
+        import package_service
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / 'client.tar.gz'
+            binary = root / 'metric'
+            binary.write_bytes(b'client')
+            package_service.package({'metric': binary}, archive, {'version': 'test'}, client_only=True)
+            with tarfile.open(archive) as bundle:
+                files = {'bin/metric', 'BUILD.json', 'integration.md', 'examples/request.json',
+                         'examples/inventory_snapshots.json', 'examples/items.json'}
+                self.assertEqual(set(bundle.getnames()), files | {'SHA256SUMS'})
+                self.assertTrue(bundle.getmember('bin/metric').mode & 0o111)
+                checksums = {f'{hashlib.sha256(bundle.extractfile(name).read()).hexdigest()}  {name}'
+                             for name in files}
+                self.assertEqual(set(bundle.extractfile('SHA256SUMS').read().decode().splitlines()), checksums)
+
     def test_service_package(self):
         import hashlib
         import json

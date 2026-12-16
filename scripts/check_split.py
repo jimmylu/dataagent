@@ -170,6 +170,35 @@ class SplitTests(unittest.TestCase):
             secret.unlink()
             refused(command + private, env)
 
+    def test_config_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'private-catalog.json'
+            env = dict(ENV, METRIC_CATALOG_CONFIG_FILE=path, METRIC_CATALOG_PASSWORD='temporary')
+
+            def rejected(message, **options):
+                result = subprocess.run([BIN / 'metric-server', '--enable-catalog', '--bind', '127.0.0.1:0'],
+                                        env=env | options, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, b'')
+                self.assertIn(message.encode(), result.stderr)
+                self.assertNotIn(str(path).encode(), result.stderr)
+                self.assertNotIn(TOKEN.encode(), result.stderr)
+
+            rejected('目录配置无效')
+            for content in [b'', b'\xff', b'\0', TOKEN.encode()]:
+                path.write_bytes(content)
+                rejected('目录配置无效')
+            with socket.socket() as reserved:
+                reserved.bind(('127.0.0.1', 0))
+                database = dict(port=reserved.getsockname()[1], user='reader', dbname='metric')
+                identity = dict(workspace='shop', actor='reader', token=TOKEN, write=False, sources=[])
+                data = json.dumps(dict(database=database, sources=[], identities=[identity]), indent=2)
+                path.write_text(data.ljust(1024 * 1024))
+                rejected('目录不可用')
+                rejected('目录配置无效', METRIC_CATALOG_CONFIG=data)
+                path.write_text(data.ljust(1024 * 1024 + 1))
+                rejected('目录配置无效')
+
     def test_http_client(self):
         compile_args = ['compile', '--request', '-']
         fixture = (ROOT / 'crates/metric-cli/tests/fixtures/request.json').read_bytes()

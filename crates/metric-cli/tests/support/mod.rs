@@ -48,6 +48,8 @@ pub fn server_command() -> Command {
         .env_remove("METRIC_SERVER_CERT_FILE")
         .env_remove("METRIC_SERVER_KEY_FILE")
         .env_remove("METRIC_CLIENT_CA_FILE")
+        .env_remove("METRIC_CATALOG_CONFIG_FILE")
+        .env_remove("METRIC_MANAGED_CONFIG_FILE")
         .env_remove("METRIC_CATALOG_PASSWORD_FILE")
         .env_remove("METRIC_DORIS_PASSWORD_FILE");
     command

@@ -1,24 +1,38 @@
-use std::{env, fs, io::Read};
+use std::{env, fs, io::Read, path::Path};
 
 const INVALID: &str = "数据库凭据配置无效";
-const MAX_BYTES: u64 = 4096;
+
+fn file(path: &Path, limit: u64) -> Result<String, &'static str> {
+    if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() <= limit) {
+        return Err(INVALID);
+    }
+    let mut value = String::new();
+    fs::File::open(path)
+        .map_err(|_| INVALID)?
+        .take(limit + 1)
+        .read_to_string(&mut value)
+        .map_err(|_| INVALID)?;
+    if value.is_empty() || value.len() > limit as usize || value.contains('\0') {
+        return Err(INVALID);
+    }
+    Ok(value)
+}
+
+pub fn config(name: &str) -> Result<String, &'static str> {
+    const INVALID_CONFIG: &str = "目录配置无效";
+    match (env::var_os(name), env::var_os(format!("{name}_FILE"))) {
+        (Some(value), None) => value.into_string().map_err(|_| INVALID_CONFIG),
+        (None, Some(path)) => file(path.as_ref(), 1024 * 1024).map_err(|_| INVALID_CONFIG),
+        (None, None) => Err("缺少目录配置"),
+        _ => Err(INVALID_CONFIG),
+    }
+}
 
 pub fn read(name: &str) -> Result<String, &'static str> {
     let secret = match (env::var_os(name), env::var_os(format!("{name}_FILE"))) {
         (Some(value), None) => value.into_string().map_err(|_| INVALID)?,
         (None, Some(path)) => {
-            if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
-                return Err(INVALID);
-            }
-            let mut value = String::new();
-            fs::File::open(path)
-                .map_err(|_| INVALID)?
-                .take(MAX_BYTES + 1)
-                .read_to_string(&mut value)
-                .map_err(|_| INVALID)?;
-            if value.len() > MAX_BYTES as usize {
-                return Err(INVALID);
-            }
+            let mut value = file(path.as_ref(), 4096)?;
             if value.ends_with('\n') {
                 value.pop();
                 if value.ends_with('\r') {

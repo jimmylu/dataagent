@@ -41,7 +41,7 @@ async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::E
         Resolver::default()
     };
     if options.enable_catalog {
-        let config = std::env::var("METRIC_CATALOG_CONFIG").map_err(|_| "缺少目录配置")?;
+        let config = secret::config("METRIC_CATALOG_CONFIG")?;
         let credential = secret::read("METRIC_CATALOG_PASSWORD")?;
         let directory = metric_catalog::Directory::configured(&config, &credential, &mut resolver)
             .await

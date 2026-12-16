@@ -96,7 +96,7 @@ pub(super) async fn managed(
     directory: metric_catalog::Directory,
     resolver: &mut Resolver,
 ) -> Result<axum::Router, Error> {
-    let raw = std::env::var("METRIC_MANAGED_CONFIG").map_err(|_| Error::Configuration)?;
+    let raw = crate::secret::config("METRIC_MANAGED_CONFIG").map_err(|_| Error::Configuration)?;
     let config: Managed = serde_json::from_str(&raw).map_err(|_| Error::Configuration)?;
     let credential =
         crate::secret::read("METRIC_DORIS_PASSWORD").map_err(|_| Error::Configuration)?;

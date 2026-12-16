@@ -1,6 +1,6 @@
 # Metric View 开发集成手册
 
-以下示例从交付包解压目录运行。部署与三行库存测试数据见 [运维手册](operations.md)。命令示例使用 Bash、curl、jq 和 Python 3 生成请求 ID。客户端按模式持有证书和 Bearer 令牌，无需数据库密码。
+以下示例从交付包解压目录运行。独立 CLI 包包含 `bin/metric`、示例、集成手册和校验信息，部署方按服务包的[运维手册](operations.md)准备库存数据。命令示例使用 Bash、curl、jq 和 Python 3 生成请求 ID。客户端按模式持有证书和 Bearer 令牌，无需数据库密码。
 
 ## 1. 选择入口
 
@@ -35,6 +35,8 @@ curl -fsS -H 'Content-Type: application/json' --data-binary @examples/request.js
 编译请求由 `input_dialect`、`semantic_profile`、`metric_view`、`catalog` 和 `query` 组成。使用包内样例的方言和 profile，`metric_view.definition` 为 YAML 原文，`catalog.tables` 提供有序列。业务代码应读取 `output_schema`，不要解析 `logical_plan.text`。编译不会查询 Doris，编译成功后仍须通过独立的执行许可检查。
 
 ### 远程接入
+
+Compose 默认只在既有隔离网络提供 `https://metric-api:8443`。以下示例假定调用方能在该网络中解析并访问服务。独立工作站需使用部署方提供的可路由地址和匹配的证书，宿主机的 `localhost` 默认没有映射。客户端运行无需 Docker。
 
 从部署方领取专属于调用方的客户端证书链、私钥和服务端 CA 公钥证书。只读挂载 PEM 文件，限制私钥读取权限。使用证书 SAN 覆盖的主机名和显式非零端口，地址末尾不加 `/`。SDK 只信任指定的 CA，拒绝代理、重定向和明文降级。
 

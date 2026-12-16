@@ -1,6 +1,6 @@
 # Rust 代码阅读指引 · 从指标定义到版本化 Doris 服务
 
-本文以 [045 数据库网络连接](../../specs/045-database-network/spec.md) 的 `12b0c35` 为基线，包含 [046 远程 API](../../specs/046-remote-api-tls/spec.md)。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
+本文以 [046 远程 API](../../specs/046-remote-api-tls/spec.md) 的 `ca11b6f` 为基线，包含 [047 容器交付](../../specs/047-oci-compose/spec.md)。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
 
 这个 Rust 后端把 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构清单（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划。这里的“消费查询”指业务调用者对已定义指标发出的 `SELECT`。定义中的来源 SQL 负责从物理表组织明细，两者使用不同的名称作用域和语法子集。
 
@@ -241,6 +241,8 @@ TableScan
 请求未进入 handler 时，先看 SDK 的 `Client::new`、`Client::https` 与服务端 [`tls::configure` 和 `tls::serve`](../../crates/metric-server/src/tls.rs)。明文路径限制在回环。远程路径先在连接层完成双向 TLS，再将同一个 Axum Router 交给 Hyper。证书授权覆盖新增路由。请求进入查询或目录后，仍须按 Bearer 身份校验权限。两层的失败用例见[握手专项](../../scripts/check_tls.py)。
 
 排查数据库连接时，先核对 `routes` 选择的 `Resolver`。默认只允许回环字面量，`--allow-private-databases` 只扩展出站范围。`Directory::configured` 和 `binding::bind` 共用这个解析器。驱动收到唯一核准的 IPv4，重连和取消沿用它，避免控制连接因 DNS 变化而连到其他 FE。
+
+容器启动从 [Compose](../../deploy/compose.yaml) 的七个文件路径读起。[`secret::config`](../../crates/metric-server/src/secret.rs) 读取目录与受管 JSON，`secret::read` 处理单行密码，`metric-tls` 解析证书与私钥。所有配置在监听前装配。用[容器专项](../../scripts/check_compose.py)跟踪一次发布在重建后如何恢复，重点看 `check_runtime`、`publish`、`query` 和 `test_lifecycle`。
 
 排查 `BINDING_MISMATCH` 时，看 `binding::managed` 序列化的 `Source`。指纹保留规范化的主机名，省略默认地址以兼容旧发布。密码和解析出的动态 IP 不参与指纹。这样轮换密码不影响历史发布，但同名服务重启后可能指向不同数据库，部署方要核对实际数据源。对照 `reader_identity` 的旧字节测试与 `managed_inventory` 的重启测试。
 
