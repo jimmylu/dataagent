@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::{Value, json};
 
+mod domain;
+
 const TOKEN: &str = "01234567890123456789012345678901";
 
 #[tokio::test]

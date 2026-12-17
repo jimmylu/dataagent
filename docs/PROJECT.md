@@ -6,7 +6,7 @@
 
 [M6 完成后的仓库架构复盘](plans/2026-12-15-m6-architecture-review/README.md) 记录进入 M7 前的架构风险、验收缺口和建议改进顺序。
 
-[M9 统一元数据目录整体设计与决策记录](plans/2026-12-16-m9-unified-catalog/README.md) 处于评审阶段。拟统一物理表和指标模型的注册与发现，按需只读接入外部目录。052—063 均未实施，不改变现有命令、授权、数据库格式和执行范围。
+[M9 统一元数据目录](plans/2026-12-16-m9-unified-catalog/README.md) 从 [052 目录领域模型](../specs/052-catalog-domain/spec.md) 开始。`metric-catalog` 统一表与指标模型的名称、身份、版本和字段定位。既有受管查询仍使用单段模型名，内部固定到 `local.default`。持久注册、统一发现、限定名 SQL 和外部目录接入留给后续切片。
 
 M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。[M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md) 的 038—042 已实施。[043 Doris 独立服务交付验收](../specs/043-doris-service-acceptance/evidence.md) 通过本机功能验证，尚未生产放行。[运维手册](operations.md) 和[开发集成手册](integration.md) 说明本机与受控网络的部署和接入边界。编译器保持零扫描。
 

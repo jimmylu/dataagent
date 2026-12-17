@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 mod change;
 mod ddl;
+pub mod domain;
 mod snapshot;
 mod store;
 
