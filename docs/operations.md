@@ -312,6 +312,44 @@ Gravitino 经 `jdbc-doris` 报告的列类型并不可靠：实测 `ARRAY`、`MA
 
 **回退。** 取消运行中的同步，删除 `METRIC_PROVIDERS_CONFIG` 及相关凭据变量，从身份配置中删除 `managed.external` 与 `managed.sync`（旧版本拒绝未知字段），再换回旧版本。已同步的数据留在附加表里，旧版本不读取，可按上一节清理。
 
+### 可选接入 Unity Catalog（061）
+
+[061](../specs/061-unity-catalog-integration/spec.md) 用同一套配置和入口接入 Unity Catalog 的一个元存储：只发 `GET`，同步表、视图和 Metric View 的描述供查看。外部 Metric View 只保存定义原文，不会变成本地模型，也不出现在 `metric catalog list` 和 `SHOW METRIC VIEWS` 里。只在开源 Unity Catalog `0.8.0` 上实测过；托管版（Databricks）未实测，且公网端点被地址策略拒绝。
+
+前提与上一节相同。在 `METRIC_PROVIDERS_CONFIG` 的 `providers` 里追加实例，可以与 Gravitino 实例并存：
+
+```json
+{"workspace":"shop",
+ "endpoint":"https://unity.internal:8443",
+ "metastore":"f227aa1a-8ac8-4558-b359-5d9cfc8708f3",
+ "generation":0,
+ "instance":{"id":"uc","kind":"unity","scope":[["lab","sales"]],
+   "identity_mode":"stable_id","credential_ref":"uc-reader",
+   "tls_roots":["corp-ca"],"allowed_hosts":["unity.internal"]}}
+```
+
+与 Gravitino 实例的差别：
+
+- 用 `metastore` 代替 `metalake`，填元存储 ID。以同步账号的令牌请求 `GET <端点>/api/2.1/unity-catalog/metastore_summary` 可查到 `metastore_id`。同步时核对，不一致即阻断实例，避免端点被指到另一个元存储后混入对象。
+- `identity_mode` 必须是 `stable_id`：对象按 `table_id` 识别，改名后仍是同一个对象，删表重建是新对象。
+- 凭据必须是 `Bearer …`。服务不换取或刷新令牌，令牌过期后同步以 `auth` 失败并阻断实例，需更换令牌后重新同步。请按令牌有效期安排轮换。
+- `scope` 的每一项是 `[Catalog]` 或 `[Catalog, Schema]`，名称不能含句点或斜杠。
+
+**同步账号的授权。** 最小授权是范围内 Catalog 的 `USE CATALOG`、Schema 的 `USE SCHEMA` 和 Schema 上的 `READ METADATA`，可读到完整描述（含视图与 Metric View 的定义），不需要 `SELECT`。只给个别表 `SELECT` 时只同步这些表。只有 Catalog 的 `BROWSE` 时能看到全部对象和字段，但定义与依赖未知，对象带 `partial`。账号在范围内的 Catalog 上没有任何授权时，同步以 `permission_denied` 失败并阻断实例。
+
+**排查。** 在上一节的表之外：
+
+| 现象 | 含义与处理 |
+|---|---|
+| `untrusted`，类别 `unsupported` | 端点上的元存储 ID 与配置的 `metastore` 不一致 |
+| `untrusted`，类别 `not_found` | 范围里的 Catalog 不存在 |
+| 物化视图、流表不出现 | 只同步 `MANAGED`、`EXTERNAL`、`VIEW`、`METRIC_VIEW`，其余表类型跳过且不计数 |
+| 个别对象不出现 | 账号对它无权；或描述无法表达（列信息不完整、定义超过 128 KiB），只隔离该对象 |
+| 账号从完整授权降为 `BROWSE` 后对象消失 | 可见内容收缩的对象先进入复核，再同步一次后以 `partial` 出现 |
+| Schema 始终同步失败，类别 `malformed` | 一页 50 张表的应答超过 4 MiB，调小实例的 `page_size` |
+
+服务端没有版本接口，无法自动拒绝未实测的版本。升级 Unity Catalog 后请先在测试环境重跑[真实服务核对](../specs/061-unity-catalog-integration/evidence.md)。回退步骤与上一节相同；回到 060 的版本前必须先从配置里删除 `unity` 实例，否则旧版本拒绝启动。
+
 ## 4. 配置与托管
 
 通过受保护的进程环境注入，禁用命令追踪和环境转储。密码、Bearer 令牌、原始请求与查询结果不得进入日志。`METRIC_CATALOG_CONFIG` 内含令牌，也须按密钥管理。每个身份使用不同的 32—128 位随机 ASCII 字母数字串，可用 `openssl rand -hex 32` 生成。配置变更及轮换需要停服重启。

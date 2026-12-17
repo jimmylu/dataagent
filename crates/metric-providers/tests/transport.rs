@@ -1,4 +1,4 @@
-//! H6002：外部目录传输规则。回环脚本服务核对实际发出的请求与各类响应的归类。
+//! H6002、H6102：外部目录传输规则。回环脚本服务核对实际发出的请求与各类响应的归类。
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use metric_catalog::provider::ProviderError;
 use metric_db_host::Resolver;
-use metric_providers::transport::{Credential, Endpoint, MAX_BODY_BYTES, Site, Transport};
+use metric_providers::transport::{Credential, Endpoint, MAX_BODY_BYTES, Site, Transport, Wire};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde_json::json;
 
@@ -608,5 +608,175 @@ async fn transport_rules() -> TestResult {
         Err(Transient)
     );
     assert!(plain.requests().is_empty());
+    Ok(())
+}
+
+/// H6102：按协议区分的 `Accept` 与成功应答外形，以及查询参数的编码。
+#[tokio::test(flavor = "multi_thread")]
+async fn transport_wire() -> TestResult {
+    use ProviderError::Malformed;
+    let server = Server::start(|request| {
+        let path = request.target.split('?').next().unwrap_or_default();
+        match path.rsplit('/').next().unwrap_or_default() {
+            "plain" => Reply::json(200, &json!({"metastore_id":"m"})),
+            "coded" => Reply::json(200, &json!({"code":0,"version":{}})),
+            "failed" => Reply::json(200, &json!({"code":1002})),
+            "array" => Reply::json(200, &json!([{"code":0}])),
+            "text" => Reply::json(200, &json!("ok")),
+            "moved" => Reply::new(302, "").header("Location", "/plain"),
+            _ => Reply::json(200, &json!({"code":0,"tables":[]})),
+        }
+    })?;
+    let gravitino = local(&server, "")?;
+    let unity = local(&server, "")?.wire(Wire::Unity);
+
+    // 成功应答的外形：Gravitino 要求 `code` 为 0，Unity Catalog 只要求 JSON 对象。
+    for (resource, coded, plain) in [
+        ("plain", false, true),
+        ("coded", true, true),
+        ("failed", false, true),
+        ("array", false, false),
+        ("text", false, false),
+    ] {
+        let found = gravitino.get(&[resource], Site::Other, CALL).await;
+        assert_eq!(found.is_ok(), coded, "gravitino {resource}");
+        assert!(coded || found == Err(Malformed), "gravitino {resource}");
+        let found = unity.get(&[resource], Site::Other, CALL).await;
+        assert_eq!(found.is_ok(), plain, "unity {resource}");
+        assert!(plain || found == Err(Malformed), "unity {resource}");
+    }
+    assert_eq!(
+        unity.get(&["plain"], Site::Other, CALL).await,
+        Ok(json!({"metastore_id":"m"}))
+    );
+    server.clear();
+    assert!(gravitino.get(&["coded"], Site::Other, CALL).await.is_ok());
+    assert!(unity.get(&["coded"], Site::Other, CALL).await.is_ok());
+    let accepts: Vec<String> = server
+        .requests()
+        .iter()
+        .map(|request| request.header("accept").unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(
+        accepts,
+        ["application/vnd.gravitino.v1+json", "application/json"]
+    );
+    server.clear();
+
+    // 查询参数按给出的顺序发出，键与值按表单规则编码；没有参数时不带问号。
+    let odd = "a b&c=d/\u{e9}+%";
+    let pairs = [
+        ("catalog_name", "lab"),
+        ("page_token", odd),
+        ("empty", ""),
+        ("max_results", "50"),
+    ];
+    for transport in [&unity, &gravitino] {
+        assert!(
+            transport
+                .query(&["tables"], &pairs, Site::Other, CALL)
+                .await
+                .is_ok()
+        );
+        assert!(
+            transport
+                .query(&["tables"], &[], Site::Other, CALL)
+                .await
+                .is_ok()
+        );
+    }
+    let encoded =
+        "/tables?catalog_name=lab&page_token=a+b%26c%3Dd%2F%C3%A9%2B%25&empty=&max_results=50";
+    let requests = server.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.target.as_str())
+            .collect::<Vec<_>>(),
+        [encoded, "/tables", encoded, "/tables"]
+    );
+    assert!(
+        requests.iter().all(|request| {
+            request.method == "GET" && request.header("authorization").is_some()
+        })
+    );
+    server.clear();
+    let based = local(&server, "/uc")?.wire(Wire::Unity);
+    assert!(
+        based
+            .query(
+                &[
+                    "api",
+                    "2.1",
+                    "unity-catalog",
+                    "tables",
+                    "lab.sales.my table"
+                ],
+                &[("include_browse", "true")],
+                Site::Detail,
+                CALL
+            )
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        server.requests()[0].target,
+        "/uc/api/2.1/unity-catalog/tables/lab.sales.my%20table?include_browse=true"
+    );
+    server.clear();
+
+    // 含控制字符的键或值不发请求。
+    for pairs in [
+        [("page_token", "a\nb")],
+        [("page_token", "\u{0}")],
+        [("page\ttoken", "x")],
+        [("", "x")],
+    ] {
+        assert_eq!(
+            unity.query(&["tables"], &pairs, Site::Other, CALL).await,
+            Err(Malformed),
+            "{pairs:?}"
+        );
+    }
+    assert!(server.requests().is_empty());
+
+    // 带查询参数的请求同样不跟随重定向，错误归类与位置规则不变。
+    assert_eq!(
+        unity
+            .query(&["moved"], &[("include_browse", "true")], Site::Other, CALL)
+            .await,
+        Err(Malformed)
+    );
+    assert_eq!(
+        server
+            .requests()
+            .iter()
+            .map(|request| request.target.as_str())
+            .collect::<Vec<_>>(),
+        ["/moved?include_browse=true"]
+    );
+    let failing = Server::start(|request| {
+        let status = request
+            .target
+            .split(['/', '?'])
+            .nth(1)
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(500);
+        failure(status)
+    })?;
+    let unity = local(&failing, "")?.wire(Wire::Unity);
+    for (status, site, expected) in [
+        ("401", Site::Other, ProviderError::Auth),
+        ("403", Site::Other, ProviderError::PermissionDenied),
+        ("404", Site::Detail, ProviderError::NotFound),
+        ("501", Site::Other, ProviderError::Unsupported),
+        ("501", Site::Detail, Malformed),
+        ("400", Site::Detail, Malformed),
+        ("503", Site::Other, ProviderError::Transient),
+    ] {
+        let failed = unity.query(&[status], &[("k", "v")], site, CALL).await;
+        assert_eq!(failed, Err(expected), "{status}");
+        assert!(!format!("{failed:?}").contains(MARKER));
+    }
     Ok(())
 }

@@ -16,7 +16,28 @@ pub const MAX_BODY_BYTES: usize = 4 << 20;
 const MAX_CREDENTIAL_BYTES: usize = 4096;
 const MAX_ENDPOINT_BYTES: usize = 2048;
 const MAX_RETRY_AFTER: u16 = 3600;
-const MEDIA_TYPE: &str = "application/vnd.gravitino.v1+json";
+
+/// 远端协议：决定 `Accept` 与成功应答的外形。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wire {
+    /// 成功是 `code` 为 0 的 JSON 对象。
+    Gravitino,
+    /// 成功是任意 JSON 对象。
+    Unity,
+}
+
+impl Wire {
+    fn accept(self) -> &'static str {
+        match self {
+            Self::Gravitino => "application/vnd.gravitino.v1+json",
+            Self::Unity => "application/json",
+        }
+    }
+
+    fn succeeded(self, body: &Value) -> bool {
+        body.is_object() && (self == Self::Unity || body["code"] == 0)
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Invalid;
@@ -149,6 +170,11 @@ impl Credential {
         value.set_sensitive(true);
         Ok(Self(value))
     }
+
+    /// 是否为 `Bearer` 方案。
+    pub fn bearer(&self) -> bool {
+        self.0.as_bytes().starts_with(b"Bearer ")
+    }
 }
 
 /// 请求所处的位置：对象详情上的 501 与 400 只隔离该对象。
@@ -162,6 +188,7 @@ pub struct Transport {
     http: reqwest::Client,
     origin: Url,
     credential: HeaderValue,
+    wire: Wire,
 }
 
 impl Transport {
@@ -185,13 +212,33 @@ impl Transport {
             http,
             origin: Url::parse(&endpoint.canonical()).map_err(|_| Invalid)?,
             credential: credential.0,
+            wire: Wire::Gravitino,
         })
     }
 
-    /// 一次只读请求。成功必须是 200、JSON 对象且 `code` 为 0。
+    /// 改用另一种远端协议。
+    #[must_use]
+    pub fn wire(mut self, wire: Wire) -> Self {
+        self.wire = wire;
+        self
+    }
+
+    /// 不带查询参数的 [`Transport::query`]。
     pub async fn get(
         &self,
         segments: &[&str],
+        site: Site,
+        timeout: Duration,
+    ) -> Result<Value, ProviderError> {
+        self.query(segments, &[], site, timeout).await
+    }
+
+    /// 一次只读请求。成功必须是 200 且正文符合协议的成功外形。`pairs` 按给出的顺序
+    /// 作为查询参数发出；键为空、键或值含控制字符时不发请求。
+    pub async fn query(
+        &self,
+        segments: &[&str],
+        pairs: &[(&str, &str)],
         site: Site,
         timeout: Duration,
     ) -> Result<Value, ProviderError> {
@@ -201,7 +248,13 @@ impl Transport {
                 || *segment == ".."
                 || segment.chars().any(char::is_control)
         };
-        if segments.is_empty() || segments.iter().any(unsafe_segment) {
+        let unsafe_pair = |(key, value): &(&str, &str)| {
+            key.is_empty() || key.chars().chain(value.chars()).any(char::is_control)
+        };
+        if segments.is_empty()
+            || segments.iter().any(unsafe_segment)
+            || pairs.iter().any(unsafe_pair)
+        {
             return Err(ProviderError::Malformed);
         }
         let mut url = self.origin.clone();
@@ -209,10 +262,13 @@ impl Transport {
             .map_err(|()| ProviderError::Malformed)?
             .pop_if_empty()
             .extend(segments);
+        if !pairs.is_empty() {
+            url.query_pairs_mut().extend_pairs(pairs);
+        }
         let sent = self
             .http
             .get(url)
-            .header(ACCEPT, MEDIA_TYPE)
+            .header(ACCEPT, self.wire.accept())
             .header(AUTHORIZATION, self.credential.clone())
             .timeout(timeout)
             .send()
@@ -265,7 +321,7 @@ impl Transport {
             bytes.extend_from_slice(&chunk);
         }
         let body: Value = serde_json::from_slice(&bytes).map_err(|_| ProviderError::Malformed)?;
-        if body.is_object() && body["code"] == 0 {
+        if self.wire.succeeded(&body) {
             Ok(body)
         } else {
             Err(ProviderError::Malformed)

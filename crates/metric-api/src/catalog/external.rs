@@ -1,4 +1,4 @@
-//! 外部目录实例的同步与只读入口（060）。只在受管模式挂载。
+//! 外部目录实例的同步与只读入口（060；061 补充对象的可选键）。只在受管模式挂载。
 
 use axum::{
     Json,
@@ -46,7 +46,8 @@ fn events(events: &[SyncEvent]) -> Value {
     json!({"events":events})
 }
 
-/// 只投影对象形状；载荷里的远端标识、版本与可见性标记不外传。
+/// 只投影对象形状。远端标识、版本、定义与依赖只在有值时出现，部分可见的对象带
+/// `partial`；没有这些内容的实例输出不变。
 fn objects(page: ExternalPage) -> Result<Value, Error> {
     let mut items = Vec::with_capacity(page.objects.len());
     for object in page.objects {
@@ -56,11 +57,26 @@ fn objects(page: ExternalPage) -> Result<Value, Error> {
         };
         let mut payload: Value = serde_json::from_str(&payload).map_err(|_| Error::Unavailable)?;
         let mut take = |key: &str| payload.get_mut(key).map_or(Value::Null, Value::take);
-        items.push(json!({
+        let mut item = json!({
             "ref":object.ref_no,"namespace":take("namespace"),"kind":take("kind"),
             "name":object.name,"observed_at":object.observed_at,
             "fields":take("fields"),"unknown":take("unknown"),
-        }));
+        });
+        for key in ["id", "version", "definition", "dependencies"] {
+            let value = take(key);
+            let valued = match &value {
+                Value::String(text) => !text.is_empty(),
+                Value::Array(paths) => !paths.is_empty(),
+                _ => false,
+            };
+            if valued {
+                item[key] = value;
+            }
+        }
+        if take("visibility") == "partial" {
+            item["partial"] = json!(true);
+        }
+        items.push(item);
     }
     Ok(json!({"state":page.state,"snapshot":page.snapshot,"objects":items,"next":page.next}))
 }

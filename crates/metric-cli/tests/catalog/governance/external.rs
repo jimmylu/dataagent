@@ -8,6 +8,11 @@ mod http;
 #[allow(dead_code)]
 #[path = "../../../../test-support/gravitino.rs"]
 mod lake;
+#[allow(dead_code)]
+#[path = "../../../../test-support/unity.rs"]
+mod store;
+#[path = "external/unity.rs"]
+mod unity;
 
 use lake::{Gravitino, Lake};
 use mysql::prelude::Queryable;

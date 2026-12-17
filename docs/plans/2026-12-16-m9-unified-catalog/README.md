@@ -149,7 +149,7 @@ locations    MEASURE
 | [058 `schema-evolution`](../../../specs/058-schema-evolution/evidence.md) | 057 | 变更影响、历史回放、并发刷新与回滚。删列能追溯受影响发布，旧模型不静默切换 |
 | [059 `catalog-provider`](../../../specs/059-catalog-provider/evidence.md) | 058 | 提取适配接口，用测试服务模拟重复页、部分失败、权限变化和断点恢复 |
 | [060 `gravitino-integration`](../../../specs/060-gravitino-integration/evidence.md) | 059，按需 | 只读接入，核对 Metalake 映射、类型和 Doris 实例兼容性 |
-| 061 `unity-catalog-integration` | 059，按需 | 只读接入，验证表类型、分页、授权和无法导入的模型 |
+| [061 `unity-catalog-integration`](../../../specs/061-unity-catalog-integration/evidence.md) | 059，按需 | 只读接入，验证表类型、分页、授权和无法导入的模型 |
 | 062 `semantic-interoperability` | 有真实交换样本，按需 | 对比外部指标、Ossie 与本地 YAML 的语义差异，产出支持矩阵和拒绝样本 |
 | 063 `catalog-acceptance` | 058 及选用的适配器 | 独立部署升级恢复、目录规模、故障隔离、审计和端到端验收。未选的外部集成不阻塞内置路径 |
 
