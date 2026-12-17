@@ -46,15 +46,15 @@ pub async fn batch(sql: Option<String>, file: Option<PathBuf>, format: Option<Fo
     {
         return format.error("INVALID_SQL", "请输入一条完整的语义 SQL。", None, 2);
     }
-    let client = match config::connect() {
+    let mut client = match config::connect() {
         Ok((_, client)) => client,
         Err(hint) => return format.error("INVALID_CONFIG", &hint, None, 1),
     };
-    statement(&client, &sql, format, true, &mut None).await
+    statement(&mut client, &sql, format, true, &mut None).await
 }
 
 async fn statement(
-    client: &Console,
+    client: &mut Console,
     sql: &str,
     format: Format,
     allow_sql: bool,
@@ -66,7 +66,7 @@ async fn statement(
     if !allow_sql {
         return format.error("FORBIDDEN", "当前账号没有临时 SQL 权限。", None, 2);
     }
-    execute(client, Query::Sql(sql), format, last).await
+    execute(client, Query::ScopedSql(sql), format, last).await
 }
 
 async fn execute(

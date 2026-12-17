@@ -130,12 +130,14 @@ fn versioned_fields() -> Result<(), Error> {
     Ok(())
 }
 
-fn session(workspace: &str) -> Result<(Session, Deployment), Error> {
+fn session(workspace: &str, registry: bool) -> Result<(Session, Deployment), Error> {
     let mut config = configuration();
     config["sources"][0]["workspace"] = json!(workspace);
     config["identities"][0]["workspace"] = json!(workspace);
     config["identities"][0]["managed"] = json!({"execute":true,"sql":true});
-    let directory = Arc::new(Directory::new(&config.to_string(), "secret")?);
+    let mut directory = Directory::new(&config.to_string(), "secret")?;
+    directory.registry = registry;
+    let directory = Arc::new(directory);
     let deployment = Deployment::new(
         workspace.into(),
         "source".into(),
@@ -145,9 +147,39 @@ fn session(workspace: &str) -> Result<(Session, Deployment), Error> {
     Ok((directory.session(TOKEN)?, deployment))
 }
 
+#[test]
+fn scoped_query_names() -> Result<(), Error> {
+    let (shop, deployment) = session("shop", true)?;
+    let expected = Namespace::new("shop")?.resolve(&["prod", "sales", "orders"])?;
+    for body in [
+        r#"{"sql":"SELECT region FROM prod.sales.orders","namespace":{}}"#,
+        r#"{"sql":"SELECT region FROM sales.orders","namespace":{"catalog":"prod"}}"#,
+        r#"{"sql":"SELECT region FROM orders","namespace":{"catalog":"prod","schema":"sales"}}"#,
+    ] {
+        let query = shop.authorize_scoped_sql(&deployment, body.as_bytes())?;
+        assert_eq!(query.model(), &expected);
+        assert!(matches!(
+            shop.authorize_sql(&deployment, body.as_bytes()),
+            Err(Error::Invalid)
+        ));
+    }
+    for body in [
+        r#"{"sql":"SELECT region FROM prod.sales.orders"}"#,
+        r#"{"sql":"SELECT region FROM sales.orders","namespace":{}}"#,
+        r#"{"sql":"SELECT region FROM orders","namespace":{"catalog":"prod"}}"#,
+        r#"{"sql":"SELECT region FROM prod.sales.orders","namespace":{"workspace":"other"}}"#,
+    ] {
+        assert!(matches!(
+            shop.authorize_scoped_sql(&deployment, body.as_bytes()),
+            Err(Error::Invalid)
+        ));
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn legacy_query_names() -> Result<(), Error> {
-    let (shop, deployment) = session("shop")?;
+    let (shop, deployment) = session("shop", false)?;
     let registered = shop.authorize_query(
         &deployment,
         br#"{"model":"sales_metrics","query_name":"total"}"#,
@@ -159,6 +191,18 @@ async fn legacy_query_names() -> Result<(), Error> {
     let expected = Namespace::new("shop")?.resolve(&["local", "default", "sales_metrics"])?;
     assert_eq!(sql.model(), &expected);
     assert_eq!(registered.model(), &expected);
+    let scoped = shop.authorize_scoped_sql(
+        &deployment,
+        br#"{"sql":"SELECT region FROM sales_metrics","namespace":{"catalog":"local","schema":"default"}}"#,
+    )?;
+    assert_eq!(scoped.model(), &expected);
+    assert!(matches!(
+        shop.authorize_scoped_sql(
+            &deployment,
+            br#"{"sql":"SELECT region FROM local.default.sales_metrics","namespace":{}}"#,
+        ),
+        Err(Error::NotFound)
+    ));
     assert!(matches!(
         shop.authorize_query(
             &deployment,
@@ -173,7 +217,7 @@ async fn legacy_query_names() -> Result<(), Error> {
         ),
         Err(Error::InvalidSql)
     ));
-    let (other, target) = session("other")?;
+    let (other, target) = session("other", false)?;
     assert!(matches!(
         other.admit(&target, "unused", sql).await,
         Err(Error::NotFound)

@@ -1,8 +1,8 @@
 use serde::Deserialize;
-use tokio_postgres::IsolationLevel;
+use tokio_postgres::{IsolationLevel, Transaction};
 
 use super::{CompileRequest, Deployment, Error, Publication, Session, parse, valid_name};
-use crate::domain::ObjectName;
+use crate::domain::{Namespace, ObjectName};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,6 +16,21 @@ struct Registered {
 #[serde(deny_unknown_fields)]
 struct Sql {
     sql: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScopedSql {
+    sql: String,
+    #[serde(deserialize_with = "metric_compiler::contract::object")]
+    namespace: Defaults,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Defaults {
+    catalog: Option<String>,
+    schema: Option<String>,
 }
 
 pub struct Query {
@@ -33,6 +48,7 @@ impl Query {
 enum Source {
     Registered(String),
     Sql(String),
+    Scoped(String),
 }
 
 pub struct Ticket {
@@ -43,6 +59,47 @@ pub struct Ticket {
 }
 
 impl Session {
+    pub fn authorize_scoped_sql(
+        &self,
+        deployment: &Deployment,
+        bytes: &[u8],
+    ) -> Result<Query, Error> {
+        self.authorize_managed(deployment)?;
+        let grants = &self.principal.managed;
+        if !grants.execute || !grants.sql {
+            return Err(Error::Forbidden);
+        }
+        let ScopedSql { sql, namespace } = parse(bytes)?;
+        if sql.len() > metric_compiler::MAX_SQL_BYTES {
+            return Err(Error::TooLarge);
+        }
+        let mut context = Namespace::new(&self.principal.workspace)?;
+        if let Some(catalog) = &namespace.catalog {
+            context.select_catalog(catalog)?;
+        }
+        if let Some(schema) = &namespace.schema {
+            context.select_schema(schema)?;
+        }
+        let (parts, normalized) =
+            metric_compiler::catalog_query(&sql).map_err(|_| Error::InvalidSql)?;
+        let parts = parts.iter().map(String::as_str).collect::<Vec<_>>();
+        let model = context.resolve(&parts)?;
+        let source = if self.directory.registry {
+            Source::Scoped(normalized)
+        } else {
+            if parts.len() != 1 || model.catalog() != "local" || model.schema() != "default" {
+                return Err(Error::NotFound);
+            }
+            self.principal.model(model.local_name())?;
+            Source::Sql(sql)
+        };
+        Ok(Query {
+            model,
+            publication: None,
+            source,
+        })
+    }
+
     pub fn authorize_query(&self, deployment: &Deployment, bytes: &[u8]) -> Result<Query, Error> {
         self.authorize_managed(deployment)?;
         let grants = &self.principal.managed;
@@ -83,6 +140,35 @@ impl Session {
         })
     }
 
+    async fn storage_name(
+        &self,
+        transaction: &Transaction<'_>,
+        name: &ObjectName,
+    ) -> Result<String, Error> {
+        if !self.directory.registry {
+            return Err(Error::NotFound);
+        }
+        let sql = format!(
+            "SELECT obj.legacy_key FROM {} obj JOIN metric.schemas ns USING(workspace,schema_id)
+             WHERE obj.workspace=$1 AND ns.catalog_name=$2 AND ns.schema_name=$3
+               AND obj.local_name=$4 AND obj.kind='METRIC_VIEW'",
+            self.directory.named_objects()
+        );
+        let row = transaction
+            .query_opt(
+                &sql,
+                &[
+                    &name.workspace(),
+                    &name.catalog(),
+                    &name.schema(),
+                    &name.local_name(),
+                ],
+            )
+            .await?
+            .ok_or(Error::NotFound)?;
+        Ok(row.try_get(0)?)
+    }
+
     pub async fn admit(
         &self,
         deployment: &Deployment,
@@ -91,14 +177,12 @@ impl Session {
     ) -> Result<Ticket, Error> {
         self.authorize_managed(deployment)?;
         let grants = &self.principal.managed;
-        if !grants.execute || (matches!(query.source, Source::Sql(_)) && !grants.sql) {
+        if !grants.execute || (!matches!(query.source, Source::Registered(_)) && !grants.sql) {
             return Err(Error::Forbidden);
         }
         if query.model.workspace() != self.principal.workspace {
             return Err(Error::NotFound);
         }
-        let model = query.model.local_name();
-        self.principal.model(model)?;
         let mut client = self.directory.connect().await?;
         client
             .query_one(
@@ -111,6 +195,13 @@ impl Session {
             .isolation_level(IsolationLevel::RepeatableRead)
             .start()
             .await?;
+        let storage_name = if matches!(query.source, Source::Scoped(_)) {
+            Some(self.storage_name(&transaction, &query.model).await?)
+        } else {
+            None
+        };
+        let model = storage_name.as_deref().unwrap_or(query.model.local_name());
+        self.principal.model(model)?;
         if self.retired(&transaction, &[model]).await? {
             return Err(Error::NotFound);
         }
@@ -157,6 +248,11 @@ impl Session {
                 (Some(name), snapshot.request(&registered.sql))
             }
             Source::Sql(sql) => (None, snapshot.request(&sql)),
+            Source::Scoped(sql) => {
+                let mut request = snapshot.request(&sql);
+                request.metric_view.name = query.model.local_name().to_owned();
+                (None, request)
+            }
         };
         let insert =
             "INSERT INTO metric.admissions(workspace,query_id,actor,name,publication,query_name)

@@ -13,8 +13,10 @@ use crate::valid_id;
 
 pub enum CatalogRead<'input> {
     Catalogs,
-    Schemas,
+    Schemas(&'input str),
     Objects {
+        catalog: &'input str,
+        schema: &'input str,
         kind: Option<&'input str>,
         name: Option<&'input str>,
         limit: i64,
@@ -29,8 +31,7 @@ pub enum CatalogRead<'input> {
 struct Cursor {
     token: String,
     created: Instant,
-    kind: Option<String>,
-    name: Option<String>,
+    filters: [Option<String>; 4],
     position: (String, String),
 }
 
@@ -38,32 +39,21 @@ struct Cursor {
 pub(crate) struct Cursors(Mutex<VecDeque<Cursor>>);
 
 impl Cursors {
-    fn resolve(
-        &self,
-        token: &str,
-        kind: Option<&str>,
-        name: Option<&str>,
-    ) -> Result<(String, String), Error> {
+    fn resolve(&self, token: &str, filter: &Selection<'_>) -> Result<(String, String), Error> {
         self.0
             .lock()
             .map_err(|_| Error::Unavailable)?
             .iter()
             .find(|item| {
                 item.token == token
-                    && item.kind.as_deref() == kind
-                    && item.name.as_deref() == name
+                    && item.filters.each_ref().map(Option::as_deref) == filter.keys()
                     && item.created.elapsed() < Duration::from_secs(300)
             })
             .map(|item| item.position.clone())
             .ok_or(Error::Invalid)
     }
 
-    fn issue(
-        &self,
-        kind: Option<&str>,
-        name: Option<&str>,
-        position: (String, String),
-    ) -> Result<String, Error> {
+    fn issue(&self, filter: &Selection<'_>, position: (String, String)) -> Result<String, Error> {
         let token = Uuid::new_v4().to_string();
         let mut entries = self.0.lock().map_err(|_| Error::Unavailable)?;
         if entries.len() >= 128 {
@@ -72,8 +62,7 @@ impl Cursors {
         entries.push_back(Cursor {
             token: token.clone(),
             created: Instant::now(),
-            kind: kind.map(str::to_owned),
-            name: name.map(str::to_owned),
+            filters: filter.keys().map(|key| key.map(str::to_owned)),
             position,
         });
         Ok(token)
@@ -82,12 +71,20 @@ impl Cursors {
 
 #[derive(Default)]
 struct Selection<'input> {
+    catalog: Option<&'input str>,
+    schema: Option<&'input str>,
     kind: Option<&'input str>,
     name: Option<&'input str>,
     id: Option<&'input str>,
     version: Option<i64>,
     limit: i64,
     cursor: Option<&'input str>,
+}
+
+impl Selection<'_> {
+    fn keys(&self) -> [Option<&str>; 4] {
+        [self.catalog, self.schema, self.kind, self.name]
+    }
 }
 
 impl<'input> CatalogRead<'input> {
@@ -97,8 +94,14 @@ impl<'input> CatalogRead<'input> {
             ..Default::default()
         };
         match *self {
-            CatalogRead::Catalogs | CatalogRead::Schemas => {}
+            CatalogRead::Catalogs => filter.limit = 4096,
+            CatalogRead::Schemas(catalog) => {
+                filter.catalog = Some(catalog);
+                filter.limit = 4096;
+            }
             CatalogRead::Objects {
+                catalog,
+                schema,
                 kind,
                 name,
                 limit,
@@ -110,6 +113,8 @@ impl<'input> CatalogRead<'input> {
                 {
                     return Err(Error::Invalid);
                 }
+                filter.catalog = Some(catalog);
+                filter.schema = Some(schema);
                 filter.kind = kind;
                 filter.name = name;
                 filter.limit = limit;
@@ -120,16 +125,30 @@ impl<'input> CatalogRead<'input> {
                     return Err(Error::Invalid);
                 }
                 filter.version = version;
+                filter.catalog = Some("local");
+                filter.schema = Some("default");
                 if valid_id(target) {
                     filter.id = Some(target);
                 } else {
-                    let name = target.strip_prefix("local.default.").unwrap_or(target);
-                    if !valid_name(name) {
-                        return Err(Error::Invalid);
+                    let parts: Vec<_> = target.split('.').collect();
+                    match parts.as_slice() {
+                        [name] => filter.name = Some(name),
+                        [catalog, schema, name] => {
+                            filter.catalog = Some(catalog);
+                            filter.schema = Some(schema);
+                            filter.name = Some(name);
+                        }
+                        _ => return Err(Error::Invalid),
                     }
-                    filter.name = Some(name);
                 }
             }
+        }
+        if [filter.catalog, filter.schema, filter.name]
+            .into_iter()
+            .flatten()
+            .any(|value| !valid_name(value))
+        {
+            return Err(Error::Invalid);
         }
         Ok(filter)
     }
@@ -137,9 +156,11 @@ impl<'input> CatalogRead<'input> {
 
 fn summary(row: &Row) -> Result<Value, Error> {
     let local: &str = row.try_get("local_name")?;
+    let catalog: &str = row.try_get("catalog_name")?;
+    let schema: &str = row.try_get("schema_name")?;
     Ok(json!({
         "object_id":row.try_get::<_,&str>("id")?,
-        "name":format!("local.default.{local}"),
+        "name":format!("{catalog}.{schema}.{local}"),
         "kind":row.try_get::<_,&str>("kind")?,
         "version":row.try_get::<_,i64>("version")?,
         "status":row.try_get::<_,&str>("status")?
@@ -215,7 +236,7 @@ impl Session {
         }
         let cursors = &self.principal.cursors;
         let (after, after_id) = match filter.cursor {
-            Some(token) => cursors.resolve(token, filter.kind, filter.name)?,
+            Some(token) => cursors.resolve(token, &filter)?,
             None => (String::new(), Uuid::nil().to_string()),
         };
         let (versions, hashes): (Vec<i64>, Vec<&Vec<u8>>) = deployment.fingerprints.iter().unzip();
@@ -226,9 +247,23 @@ impl Session {
             .isolation_level(IsolationLevel::RepeatableRead)
             .start()
             .await?;
+        let projection = match request {
+            CatalogRead::Catalogs => {
+                "SELECT DISTINCT catalog_name COLLATE \"C\" FROM visible ORDER BY 1"
+            }
+            CatalogRead::Schemas(_) => {
+                "SELECT DISTINCT schema_name COLLATE \"C\" FROM visible ORDER BY 1"
+            }
+            _ => "SELECT * FROM visible ORDER BY local_name,id",
+        };
+        let sql = format!(
+            include_str!("objects.sql"),
+            names = self.directory.named_objects(),
+            projection = projection
+        );
         let rows = transaction
             .query(
-                include_str!("objects.sql"),
+                &sql,
                 &[
                     &deployment.workspace,
                     &ids,
@@ -244,15 +279,29 @@ impl Session {
                     &hashes,
                     &filter.version,
                     &(filter.limit + 1),
+                    &filter.catalog,
+                    &filter.schema,
                 ],
             )
             .await?;
         match request {
-            CatalogRead::Catalogs => {
-                return Ok(json!({"catalogs":if rows.is_empty(){vec![]}else{vec!["local"]}}));
-            }
-            CatalogRead::Schemas => {
-                return Ok(json!({"schemas":if rows.is_empty(){vec![]}else{vec!["default"]}}));
+            CatalogRead::Catalogs | CatalogRead::Schemas(_) => {
+                let key = if matches!(request, CatalogRead::Catalogs) {
+                    "catalogs"
+                } else {
+                    "schemas"
+                };
+                let names = rows
+                    .iter()
+                    .map(|row| row.try_get::<_, &str>(0))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let body = json!({(key):names});
+                if rows.len() > filter.limit as usize
+                    || body.to_string().len() > crate::MAX_REQUEST_BYTES
+                {
+                    return Err(Error::TooLarge);
+                }
+                return Ok(body);
             }
             CatalogRead::Describe { .. } => {
                 let row = rows.first().ok_or(Error::NotFound)?;
@@ -268,11 +317,7 @@ impl Session {
             .collect::<Result<Vec<_>, _>>()?;
         let next_cursor = if rows.len() > limit {
             let last = &rows[limit - 1];
-            Some(cursors.issue(
-                filter.kind,
-                filter.name,
-                (last.try_get("local_name")?, last.try_get("id")?),
-            )?)
+            Some(cursors.issue(&filter, (last.try_get("local_name")?, last.try_get("id")?))?)
         } else {
             None
         };

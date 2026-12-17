@@ -24,7 +24,9 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 SELECT region, warehouse FROM inventory_metrics GROUP BY region, warehouse;
 ```
 
-受管目录升级到格式 5 并[按对象授权](docs/operations.md#配置统一目录发现)后，输入 `SHOW OBJECTS;` 同时查看物理表和指标模型。用 `DESCRIBE local.default.inventory_snapshots;` 查看字段。脚本可用 `metric -c 'SHOW TABLES' --format json`。详情见[统一目录发现](docs/integration.md#统一目录发现)。业务 SQL 的 `FROM` 仍只接受单段模型名。
+受管目录升级到格式 5 并[按对象授权](docs/operations.md#配置统一目录发现)后，输入 `SHOW OBJECTS;` 同时查看物理表和指标模型。用 `DESCRIBE local.default.inventory_snapshots;` 查看字段。脚本可用 `metric -c 'SHOW TABLES' --format json`。详情见[统一目录发现](docs/integration.md#统一目录发现)。
+
+新版 CLI 支持在 `FROM` 中使用已发布模型的短名、`schema.model` 或 `catalog.schema.model`。会话从 `local.default` 开始。管理员[配置业务命名空间](docs/operations.md#配置业务命名空间)后，可用 `USE CATALOG` 和 `USE SCHEMA` [切换查询范围](docs/integration.md#切换目录和-schema)。升级时先更新服务端，再更新 CLI。旧版 v1 SQL 接口继续使用短名。物理表可用于模型定义，不能直接查询。
 
 ## 独立服务交付
 

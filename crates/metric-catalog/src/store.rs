@@ -7,6 +7,7 @@ use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 mod graph;
 mod lifecycle;
 pub(crate) mod managed;
+mod references;
 mod registration;
 mod registry;
 pub use graph::VersionLineage;
@@ -88,10 +89,25 @@ fn checksum(revision: i64, text: &str) -> Vec<u8> {
         .to_vec()
 }
 
-async fn pin_sources(transaction: &Transaction<'_>, snapshot: &Snapshot) -> Result<(), Error> {
+async fn pin_sources(
+    session: &Session,
+    transaction: &Transaction<'_>,
+    snapshot: &Snapshot,
+) -> Result<(), Error> {
+    for (source, table) in snapshot.sources.iter().zip(&snapshot.catalog.tables) {
+        if crate::valid_id(&source.id) {
+            let stored = session.registered_table(transaction, source).await?;
+            if stored.name != table.name || stored.columns != table.columns {
+                return Err(Error::Conflict);
+            }
+        }
+    }
     let mut contracts: Vec<_> = snapshot.contracts().collect();
     contracts.sort_by_key(|(id, _, _)| *id);
     for (id, version, table) in contracts {
+        if crate::valid_id(id) {
+            continue;
+        }
         let contract = serde_json::to_string(table).map_err(|_| Error::Unavailable)?;
         let inserted = transaction
             .execute(
@@ -278,6 +294,7 @@ impl Session {
                 })?;
             self.verify_links(&client, &previous.snapshot).await?;
         }
+        let registered = self.registered_tables(&client, &draft).await?;
         let directory = Arc::clone(&self.directory);
         let principal = Arc::clone(&self.principal);
         let permit = Arc::clone(&directory.planners)
@@ -285,7 +302,8 @@ impl Session {
             .map_err(|_| Error::Unavailable)?;
         let (snapshot, fields) = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let snapshot = directory.snapshot(&principal, draft)?;
+            let mut snapshot = directory.prepare_with(&principal, draft, registered)?;
+            snapshot.validate()?;
             let fields = directory
                 .registry
                 .then(|| registry::fields(&snapshot))
@@ -320,7 +338,7 @@ impl Session {
         ).await?;
         if let Some(row) = row {
             graph::check_heads(&transaction, &snapshot).await?;
-            pin_sources(&transaction, &snapshot).await?;
+            pin_sources(self, &transaction, &snapshot).await?;
             if let Some(fields) = fields {
                 registry::index(&transaction, &snapshot, revision, &fields).await?;
             }

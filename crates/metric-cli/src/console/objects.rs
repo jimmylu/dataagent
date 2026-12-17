@@ -4,30 +4,43 @@ use metric_client::console::{Console, DirectoryResult, Discovery, Object};
 
 use super::{Format, output::escaped};
 
-fn parse<'input>(words: &[&'input str]) -> Option<Discovery<'input>> {
+enum Command<'input> {
+    Current(Discovery<'input>),
+    In(Discovery<'input>, &'input str, Option<&'input str>),
+    Catalog(&'input str),
+    Schema(&'input str),
+}
+
+fn parse<'input>(words: &[&'input str]) -> Option<Command<'input>> {
     let (kind, rest) = match words {
-        ["show", "catalogs"] => return Some(Discovery::Catalogs),
-        ["show", "schemas"] | ["show", "schemas", "in", "local"] => {
-            return Some(Discovery::Schemas);
+        ["use", "catalog", name] => return Some(Command::Catalog(name)),
+        ["use", "schema", name] => return Some(Command::Schema(name)),
+        ["show", "catalogs"] => return Some(Command::Current(Discovery::Catalogs)),
+        ["show", "schemas"] => return Some(Command::Current(Discovery::Schemas)),
+        ["show", "schemas", "in", catalog] => {
+            return Some(Command::In(Discovery::Schemas, catalog, None));
         }
         ["describe", target] => {
-            return Some(Discovery::Describe {
+            return Some(Command::Current(Discovery::Describe {
                 target,
                 version: None,
-            });
+            }));
         }
         ["describe", target, "version", number] => {
-            return Some(Discovery::Describe {
+            return Some(Command::Current(Discovery::Describe {
                 target,
                 version: Some(number.parse().ok()?),
-            });
+            }));
         }
         ["show", "objects", rest @ ..] => (None, rest),
         ["show", "tables", rest @ ..] => (Some("TABLE"), rest),
         ["show", "metric", "views", rest @ ..] => (Some("METRIC_VIEW"), rest),
         _ => return None,
     };
-    let rest = rest.strip_prefix(&["in", "local.default"]).unwrap_or(rest);
+    let (scope, rest) = match rest {
+        ["in", scope, tail @ ..] => (Some(scope.split_once('.')?), tail),
+        _ => (None, rest),
+    };
     let (limit, rest) = match rest {
         ["limit", number, tail @ ..] => (number.parse().ok()?, tail),
         _ => (100, rest),
@@ -37,19 +50,26 @@ fn parse<'input>(words: &[&'input str]) -> Option<Discovery<'input>> {
         ["after", token] => Some(*token),
         _ => return None,
     };
-    Some(Discovery::Objects {
+    let request = Discovery::Objects {
         kind,
         name: None,
         limit,
         cursor,
+    };
+    Some(match scope {
+        Some((catalog, schema)) => Command::In(request, catalog, Some(schema)),
+        None => Command::Current(request),
     })
 }
 
-pub(super) async fn dispatch(client: &Console, sql: &str, format: Format) -> Option<ExitCode> {
+pub(super) async fn dispatch(client: &mut Console, sql: &str, format: Format) -> Option<ExitCode> {
     let cleaned = super::statement::without_comments(sql);
     let command = cleaned.trim_matches(|ch: char| ch.is_whitespace() || ch == ';');
     let first = command.split_whitespace().next()?;
-    if !first.eq_ignore_ascii_case("show") && !first.eq_ignore_ascii_case("describe") {
+    if !["show", "describe", "use"]
+        .iter()
+        .any(|keyword| first.eq_ignore_ascii_case(keyword))
+    {
         return None;
     }
     let text = command.to_ascii_lowercase();
@@ -57,12 +77,32 @@ pub(super) async fn dispatch(client: &Console, sql: &str, format: Format) -> Opt
     let Some(request) = parse(&words) else {
         return Some(format.error(
             "INVALID_REQUEST",
-            "请使用 SHOW OBJECTS 或 DESCRIBE 名称。",
+            "请检查 SHOW、DESCRIBE 或 USE 语法。",
             None,
             2,
         ));
     };
-    Some(match client.discover(request).await {
+    let result = match request {
+        Command::Current(query) => client.discover(query).await,
+        Command::In(query, catalog, schema) => client.discover_in(query, catalog, schema).await,
+        Command::Catalog(name) => {
+            return Some(selected(
+                client.use_catalog(name).await,
+                format,
+                "catalog",
+                name,
+            ));
+        }
+        Command::Schema(name) => {
+            return Some(selected(
+                client.use_schema(name).await,
+                format,
+                "schema",
+                name,
+            ));
+        }
+    };
+    Some(match result {
         Ok(result) => {
             match format {
                 Format::Json => println!("{}", serde_json::json!(result)),
@@ -72,6 +112,22 @@ pub(super) async fn dispatch(client: &Console, sql: &str, format: Format) -> Opt
         }
         Err(error) => format.failure(error, None),
     })
+}
+
+fn selected(
+    result: Result<(), metric_client::Failure>,
+    format: Format,
+    key: &str,
+    name: &str,
+) -> ExitCode {
+    if let Err(error) = result {
+        return format.failure(error, None);
+    }
+    match format {
+        Format::Json => println!("{}", serde_json::json!({(key):name})),
+        Format::Table => println!("{key} = {name}"),
+    }
+    ExitCode::SUCCESS
 }
 
 fn show(result: DirectoryResult) {

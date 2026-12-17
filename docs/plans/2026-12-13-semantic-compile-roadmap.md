@@ -197,7 +197,7 @@ CLI 和 HTTP 已支持本机发布、回滚、受限查询、运行治理与[受
 
 ## M9 统一元数据目录
 
-[整体设计与五项 ADR](2026-12-16-m9-unified-catalog/README.md) 已落实 [052 目录领域模型](../../specs/052-catalog-domain/spec.md)、[053 持久注册及格式 4 迁移](../../specs/053-catalog-registry/evidence.md)、[054 Doris 只读元数据采集](../../specs/054-doris-metadata-discovery/evidence.md) 和 [055 物理表与指标模型统一发现](../../specs/055-unified-discovery/evidence.md)。下一步为 056 会话命名空间与名称解析，后续执行许可与外部适配器仍按独立规格评审。
+[整体设计与五项 ADR](2026-12-16-m9-unified-catalog/README.md) 已落实 [052 目录领域模型](../../specs/052-catalog-domain/spec.md)、[053 持久注册及格式 4 迁移](../../specs/053-catalog-registry/evidence.md)、[054 Doris 只读元数据采集](../../specs/054-doris-metadata-discovery/evidence.md)、[055 物理表与指标模型统一发现](../../specs/055-unified-discovery/evidence.md) 和 [056 会话命名空间与名称解析](../../specs/056-catalog-name-resolution/evidence.md)。模型可引用固定表版本并离线编译。下一步为 057 `dynamic-source-binding`，实施前单独评审 Doris 执行许可、数据前提与拒绝案例。外部适配器仍按独立规格评审。
 
 | 切片 | 验收目标 |
 |---|---|

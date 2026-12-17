@@ -208,9 +208,32 @@ ORDER BY local_name;
 {"objects":[{"id":"daffbeef-1234-4567-89ab-012345678901","discover":true,"describe":true}]}
 ```
 
-每个 ID 只写一次，使用带连字符的小写形式。`discover` 允许列举，`describe` 允许凭名称或 ID 查看字段。至少选一项。默认只展示表的最新登记或模型当前有效发布。仅为需要查看草稿和历史的维护者追加 `"history":true`。目录授权不要求 `sources` 中包含执行来源，也不授予业务查询权限。
+每个 ID 只写一次，使用带连字符的小写形式。`discover` 允许列举，`describe` 允许凭名称或 ID 查看字段，`reference` 允许模型作者引用表的指定版本。三项至少选一项。默认只展示表的最新登记或模型当前有效发布。仅为需要查看草稿和历史的维护者在 `discover` 或 `describe` 上追加 `"history":true`。目录授权不要求 `sources` 中包含执行来源，也不授予业务查询权限。
 
 停服重启后，用目标身份运行 `metric -c 'SHOW OBJECTS'`，再用 `DESCRIBE` 核对字段。仅授予描述时列表会返回 `FORBIDDEN`。撤权时移除对应项并重启，旧游标随进程失效。回退到不支持该字段的版本前移除 `objects`。
+
+### 配置业务命名空间
+
+受管格式 5 自带 `local.default`。如需按部门分别展示同名模型，先备份目录库并停服。用库所有者在仓库根目录启动 `psql`，连接目标目录库，执行下列操作。将服务角色、工作区和模型名改为实际值。`namespaces.sql` 可重复安装。
+
+```sql
+\set ON_ERROR_STOP on
+\i crates/metric-catalog/namespaces.sql
+GRANT SELECT ON metric.named_objects TO metric_service;
+BEGIN;
+INSERT INTO metric.catalogs VALUES ('shop','prod') ON CONFLICT DO NOTHING;
+INSERT INTO metric.schemas(workspace,catalog_name,schema_name)
+VALUES ('shop','prod','east') ON CONFLICT DO NOTHING;
+INSERT INTO metric.object_aliases(workspace,catalog_name,schema_name,local_name,object_id)
+VALUES ('shop','prod','east','metrics',
+  (SELECT object_id FROM metric.objects
+   WHERE workspace='shop' AND kind='METRIC_VIEW' AND legacy_key='inventory_metrics'));
+COMMIT;
+```
+
+确认 `INSERT 0 1` 后重启服务。用有发现权的身份执行 `SHOW OBJECTS IN prod.east;`，核对对象 ID。别名和原名指向同一个对象，共享版本、发布与权限。再次添加同一名称会触发唯一约束。若要在 `prod.west` 使用独立的 `metrics`，先创建另一个有独立存储名和发布记录的模型，再将其 UUID 挂到 `west`。表也可按 UUID 添加别名。别名不能覆盖 `local.default`。服务角色只需读取视图，别名维护由库管理员执行。撤去别名时先核对使用该名称的脚本，删除对应 `object_aliases` 行即可，保留原对象和版本。
+
+模型作者需要引用已登记表时，在该表 UUID 的 `access.objects` 项中添加 `"reference":true`，重启后生效。该权限允许作者在获准维护的模型中使用指定表的编译字段。它独立于列举、描述和执行权限。撤权后该身份也不能读取引用此表的快照。
 
 ## 4. 配置与托管
 

@@ -22,6 +22,13 @@ use crate::query::{
     registry::{Admission, CAPACITY, Registry},
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum Submission {
+    Registered,
+    Sql,
+    Scoped,
+}
+
 pub(super) struct Managed {
     discovery: Option<Discovery>,
     pub(super) deployment: Deployment,
@@ -279,9 +286,10 @@ impl Managed {
         session: Session,
         raw: &str,
         bytes: Bytes,
-        sql: bool,
+        submission: Submission,
     ) -> Result<Response, Error> {
         let id = query_id(raw)?;
+        let sql = !matches!(submission, Submission::Registered);
         let query = if sql {
             let slot = self
                 .checks
@@ -292,7 +300,11 @@ impl Managed {
             let principal = session.clone();
             tokio::task::spawn_blocking(move || {
                 let _slot = slot;
-                principal.authorize_sql(&managed.deployment, &bytes)
+                if matches!(submission, Submission::Scoped) {
+                    principal.authorize_scoped_sql(&managed.deployment, &bytes)
+                } else {
+                    principal.authorize_sql(&managed.deployment, &bytes)
+                }
             })
             .await
             .map_err(|_| Error::Unavailable)??

@@ -128,6 +128,8 @@ struct Access {
 struct ObjectGrant {
     id: String,
     #[serde(default)]
+    reference: bool,
+    #[serde(default)]
     discover: bool,
     #[serde(default)]
     describe: bool,
@@ -144,7 +146,9 @@ impl Access {
         let mut ids = BTreeSet::new();
         self.models.iter().all(|name| valid_name(name))
             && self.objects.iter().all(|grant| {
-                (grant.discover || grant.describe) && valid_id(&grant.id) && ids.insert(&grant.id)
+                (grant.discover || grant.describe || (grant.reference && !grant.history))
+                    && valid_id(&grant.id)
+                    && ids.insert(&grant.id)
             })
     }
 }
@@ -198,6 +202,7 @@ impl Principal {
 }
 
 pub struct Directory {
+    namespaces: bool,
     lifecycle: bool,
     registry: bool,
     database: tokio_postgres::Config,
@@ -291,6 +296,7 @@ impl Directory {
             }
         }
         Ok(Self {
+            namespaces: false,
             lifecycle: false,
             registry: false,
             database: connection,

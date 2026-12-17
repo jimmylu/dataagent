@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use metric_compiler::contract::{
     Catalog, Column, MetricViewInput, SEMANTIC_PROFILE, Table, object, objects,
@@ -6,7 +6,7 @@ use metric_compiler::contract::{
 use metric_compiler::{ModelInput, ValidatedModel, validate_model};
 use serde::{Deserialize, Serialize};
 
-use super::{Directory, Error, MAX_REQUEST_BYTES, Principal, valid_name};
+use super::{Directory, Error, MAX_REQUEST_BYTES, Principal, valid_id, valid_name};
 
 const FORMAT: u32 = 1;
 const COMPILER: &str = concat!("metric-compiler/", env!("CARGO_PKG_VERSION"), "/038");
@@ -28,6 +28,8 @@ pub(super) struct Draft {
 pub(super) struct Reference {
     pub id: String,
     pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -91,7 +93,12 @@ impl Draft {
             || !(1..=16).contains(&self.sources.len())
             || self.queries.len() > 16
             || self.sources.iter().any(|source| {
-                !valid_name(&source.id)
+                let registered = valid_id(&source.id);
+                (!registered && (!valid_name(&source.id) || source.relation.is_some()))
+                    || (registered && source.upstream.is_some())
+                    || source.relation.as_ref().is_some_and(|name| {
+                        name.split('.').count() != 3 || !name.split('.').all(valid_name)
+                    })
                     || source.version < 1
                     || source.upstream.as_ref().is_some_and(|target| {
                         !valid_name(&target.model)
@@ -107,11 +114,16 @@ impl Draft {
 }
 
 impl Principal {
-    fn authorize(&self, sources: &[Reference]) -> Result<(), Error> {
-        if sources
-            .iter()
-            .all(|source| self.sources.contains(&source.id))
-        {
+    pub(super) fn authorize(&self, sources: &[Reference]) -> Result<(), Error> {
+        if sources.iter().all(|source| {
+            self.sources.contains(&source.id)
+                || self.access.as_ref().is_some_and(|access| {
+                    access
+                        .objects
+                        .iter()
+                        .any(|grant| grant.reference && grant.id == source.id)
+                })
+        }) {
             Ok(())
         } else {
             Err(Error::Forbidden)
@@ -120,19 +132,34 @@ impl Principal {
 }
 
 impl Directory {
+    #[cfg(test)]
     pub(super) fn snapshot(&self, principal: &Principal, draft: Draft) -> Result<Snapshot, Error> {
         let mut snapshot = self.prepare(principal, draft)?;
         snapshot.validate()?;
         Ok(snapshot)
     }
 
+    #[cfg(test)]
     pub(super) fn prepare(&self, principal: &Principal, draft: Draft) -> Result<Snapshot, Error> {
+        self.prepare_with(principal, draft, BTreeMap::new())
+    }
+
+    pub(super) fn prepare_with(
+        &self,
+        principal: &Principal,
+        draft: Draft,
+        mut registered: BTreeMap<String, Table>,
+    ) -> Result<Snapshot, Error> {
         principal.authorize(&draft.sources)?;
         let mut tables = Vec::new();
         let mut ids = BTreeSet::new();
         for source in &draft.sources {
             if !ids.insert(&source.id) {
                 return Err(Error::Invalid);
+            }
+            if let Some(table) = registered.remove(&source.id) {
+                tables.push(table);
+                continue;
             }
             let key = (
                 principal.workspace.clone(),

@@ -11,7 +11,7 @@ mod source;
 mod sql;
 mod sql_source;
 
-pub use query::query_model;
+pub use query::{catalog_query, query_model};
 pub use source::SchemaOnlySource;
 pub const MAX_SQL_BYTES: usize = sql::MAX_SQL_BYTES;
 

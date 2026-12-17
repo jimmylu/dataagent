@@ -92,6 +92,7 @@ impl Shell {
         println!(
             "目录按对象授权   SHOW OBJECTS;   SHOW TABLES;   SHOW METRIC VIEWS;   DESCRIBE 名称;"
         );
+        println!("切换目录   USE CATALOG 名称;   USE SCHEMA 名称;");
         println!("\\? 帮助   \\q 退出");
     }
 
@@ -269,7 +270,7 @@ pub async fn run(client: Console, session: Session) -> rustyline::Result<()> {
                 editor.add_history_entry(sql.as_str())?;
                 if let Some(shell) = editor.helper_mut() {
                     super::statement(
-                        &shell.client,
+                        &mut shell.client,
                         &sql,
                         Format::Table,
                         shell.session.sql,

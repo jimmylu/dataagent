@@ -68,6 +68,7 @@ pub struct ResultSet {
 
 pub enum Query<'input> {
     Sql(&'input str),
+    ScopedSql(&'input str),
     Registered {
         model: &'input str,
         name: &'input str,
@@ -77,11 +78,18 @@ pub enum Query<'input> {
 pub struct Console {
     client: Client,
     token: String,
+    catalog: String,
+    schema: Option<String>,
 }
 
 impl Console {
     pub fn new(client: Client, token: String) -> Self {
-        Self { client, token }
+        Self {
+            client,
+            token,
+            catalog: "local".into(),
+            schema: Some("default".into()),
+        }
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, Failure> {
@@ -151,17 +159,25 @@ impl Console {
 
     pub async fn execute(&self, id: &QueryId, query: Query<'_>) -> Result<ResultSet, Failure> {
         let (path, payload) = match query {
-            Query::Sql(sql) if sql.len() <= SQL_LIMIT => ("sql", json!({"sql":sql})),
-            Query::Registered { model, name } if valid_name(model) && valid_name(name) => {
-                ("queries", json!({"model":model,"query_name":name}))
+            Query::Sql(sql) if sql.len() <= SQL_LIMIT => ("v1/assets/sql", json!({"sql":sql})),
+            Query::ScopedSql(sql) if sql.len() <= SQL_LIMIT => {
+                let mut namespace = json!({"catalog":self.catalog});
+                if let Some(schema) = &self.schema {
+                    namespace["schema"] = json!(schema);
+                }
+                ("v2/assets/sql", json!({"sql":sql,"namespace":namespace}))
             }
+            Query::Registered { model, name } if valid_name(model) && valid_name(name) => (
+                "v1/assets/queries",
+                json!({"model":model,"query_name":name}),
+            ),
             _ => return Err(Failure::Input),
         };
-        let url = format!("{}/v1/assets/{path}/{id}", self.client.origin);
+        let url = format!("{}/{path}/{id}", self.client.origin);
         let request = self.client.post(url, payload.to_string().into_bytes())?;
         let body = send(request.bearer_auth(&self.token), Endpoint::Console).await?;
         let matching = match query {
-            Query::Sql(_) => body.get("query_name").is_none(),
+            Query::Sql(_) | Query::ScopedSql(_) => body.get("query_name").is_none(),
             Query::Registered { model, name } => {
                 body["model"] == model && body["query_name"] == name
             }

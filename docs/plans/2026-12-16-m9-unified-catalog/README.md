@@ -6,7 +6,7 @@
 
 企业接入第二张业务表时，数据工程师应能通过 CLI 注册它，指标作者能在同一目录找到表和已有指标、查看字段、创建模型。发布者核验 Doris 绑定后，消费者就能查询新模型。对受支持的表和计算，这条路径无需修改 Rust 枚举、重新编译或为每张表重发服务镜像。
 
-建议分两次交付核心能力。052—055 先让用户看见并理解资产。056—058 再让受支持的新表从注册走到实际查询。外部目录按需要接入，独立安装只依赖已有 PostgreSQL 和 Doris。已落实 [052 领域规则](../../../specs/052-catalog-domain/spec.md)、[053 格式 5 注册](../../../specs/053-catalog-registry/spec.md)、[054 Doris 元数据采集](../../../specs/054-doris-metadata-discovery/spec.md) 和 [055 统一发现](../../../specs/055-unified-discovery/spec.md)。其余接口和验收目标仍为草案。
+已落实 [052 领域规则](../../../specs/052-catalog-domain/spec.md)、[053 格式 5 注册](../../../specs/053-catalog-registry/spec.md)、[054 Doris 元数据采集](../../../specs/054-doris-metadata-discovery/spec.md)、[055 统一发现](../../../specs/055-unified-discovery/spec.md) 和 [056 会话命名空间与名称解析](../../../specs/056-catalog-name-resolution/spec.md)。模型作者可按表 UUID 和版本固定编译合同。新表的执行绑定、模式演化和外部目录适配仍为草案。独立安装只依赖已有 PostgreSQL 和 Doris。
 
 ## 1. 请评审的选择
 
@@ -104,7 +104,7 @@ erDiagram
 
 ## 5. 用户入口与兼容性
 
-**以下多命名空间示例仅用于评审。** 055 仅支持 `local.default` 的列表和详情，实际语法见[集成手册](../../integration.md#统一目录发现)。056 引入会话命名空间与模型解析。054 使用 `metric catalog register`，避免把连接信息写进 SQL。
+格式 5 的原有对象位于 `local.default`。[管理员安装别名视图](../../operations.md#配置业务命名空间)后，可把其他命名空间中的业务名映射到已注册的对象 UUID。别名沿用原对象的权限与发布。两个部门若要分别发布同名模型，需为它们分配不同的存储名和 UUID。以下为配置后的示意，实际语法见[集成手册](../../integration.md#切换目录和-schema)。
 
 ```text
 metric> SHOW OBJECTS IN production.inventory;
@@ -120,16 +120,17 @@ mean_balance MEASURE
 locations    MEASURE
 ```
 
-| 候选入口 | HTTP 草案 | 关键合同 |
+| 入口 | HTTP 或 SDK | 关键合同 |
 |---|---|---|
 | `metric catalog register` | `POST /v1/catalog/tables` | 逻辑名、受信连接别名、分段物理名、预期版本和 `Idempotency-Key`。成功返回 ID、版本和校验结果 |
 | `SHOW CATALOGS`、`SHOW SCHEMAS` | `GET /v1/catalog/catalogs`、`GET /v1/catalog/schemas` | 仅列有权浏览的范围 |
 | `SHOW OBJECTS`、`SHOW TABLES`、`SHOW METRIC VIEWS` | `GET /v1/catalog/objects` | 同一分页接口按 Catalog、Schema、类型筛选。返回类型、名称、可见版本、状态和下一页游标 |
-| `DESCRIBE` | `GET /v1/catalog/objects/{id}` | 先按名称解析得到 ID，再按字段权限返回详情。可选固定版本，省略时遵循读者可见版本 |
-| `SHOW DEPENDENTS` | `GET /v1/catalog/objects/{id}/dependents` | 返回经授权的直接依赖及影响范围，不泄露隐藏对象 |
+| `DESCRIBE` | `GET /v1/catalog/objects/{target}` | 支持 UUID、短名和全名。可选固定版本，省略时遵循读者可见版本 |
+| `SHOW DEPENDENTS`（草案） | `GET /v1/catalog/objects/{id}/dependents` | 返回经授权的直接依赖及影响范围，不泄露隐藏对象 |
 | `USE CATALOG`、`USE SCHEMA` | SDK 保存已验证的会话默认值 | 后续请求显式提交上下文，服务端逐次校验。脚本可以直接使用全名 |
+| 临时 SQL | `POST /v2/assets/sql/{id}` | `namespace` 和 `sql` 一起提交，按完整名称解析已发布模型 |
 
-按名精确解析建议复用 `GET /v1/catalog/objects` 的完整名称过滤，不通过遍历所有页实现。新入口先定义 API、SDK、CLI 错误和 JSON 合同。现有 `/v1/assets`、`\d`、`\run`、`metric -c` 及离线接口继续接受原始请求。新增会话上下文走独立版本化请求，旧端点保持对未知字段的拒绝。
+精确描述和查询准入直接解析对象，无需枚举权。`/v1/assets/sql`、`\d` 和 `\run` 继续使用原模型短名。新版 CLI 的交互与批处理均通过 v2 提交临时 SQL。旧端点保持对未知字段的拒绝。
 
 错误分类沿用现有 HTTP 约定。无效标识符、错误游标返回 400，无权使用某类操作返回 403，不可见对象与不存在对象统一 404，名称或预期版本冲突返回 409，不支持的合同和执行许可返回 422。外部故障、容量不足或超时分别映射到 502、503、504。客户端只收到可操作的错误类别和追踪标识。
 
@@ -143,7 +144,7 @@ locations    MEASURE
 | [053 `catalog-registry`](../../../specs/053-catalog-registry/evidence.md) | 052 | 内置注册事务和格式 4 迁移。重复执行、迁移中断、权限映射、快照摘要及已撤销发布回归 |
 | 054 `doris-metadata-discovery` | 053 | 只读采集注册。未绑定也能描述，未知类型、越界路径、同名重建和并发注册有明确结果 |
 | 055 `unified-discovery` | 054 | API、SDK、交互和批处理返回同一授权集合。跨页不泄露，旧 `\d` 不扩权 |
-| 056 `catalog-name-resolution` | 055 | 全名和默认名解析。两个 Schema 同名模型互不干扰，固定来源保存后可离线重编译 |
+| 056 `catalog-name-resolution` | 055 | 会话默认值和管理员配置的业务别名。两个 Schema 同名模型互不干扰，按 `reference` 权限固定表 UUID 和版本后可离线重编译 |
 | 057 `dynamic-source-binding` | 056、独立许可评审 | 不改代码接入第二张表，两个来源共享绑定号也不串表。缺证、过期、未授权、跨表计划均不执行业务查询 |
 | 058 `schema-evolution` | 057 | 变更影响、历史回放、并发刷新与回滚。删列能追溯受影响发布，旧模型不静默切换 |
 | 059 `catalog-provider` | 058 | 提取适配接口，用测试服务模拟重复页、部分失败、权限变化和断点恢复 |

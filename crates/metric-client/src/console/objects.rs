@@ -61,14 +61,19 @@ fn identifier(value: &str) -> bool {
     Uuid::parse_str(value).is_ok_and(|id| !id.is_nil() && id.to_string() == value)
 }
 
+fn qualified(value: &str) -> bool {
+    value.split('.').count() == 3 && value.split('.').all(valid_name)
+}
+
+fn valid_list(values: &[String]) -> bool {
+    values.iter().all(|value| valid_name(value)) && values.windows(2).all(|pair| pair[0] < pair[1])
+}
+
 impl Object {
     fn valid(&self) -> bool {
         identifier(&self.object_id)
             && self.version > 0
-            && self
-                .name
-                .strip_prefix("local.default.")
-                .is_some_and(valid_name)
+            && qualified(&self.name)
             && matches!(
                 (self.kind.as_str(), self.status.as_str()),
                 ("TABLE", "registered" | "historical")
@@ -78,10 +83,10 @@ impl Object {
 }
 
 impl Discovery<'_> {
-    fn path(&self) -> Result<String, Failure> {
+    fn path(&self, catalog: &str, schema: Option<&str>) -> Result<String, Failure> {
         match *self {
             Self::Catalogs => Ok("catalogs".into()),
-            Self::Schemas => Ok("schemas?catalog=local".into()),
+            Self::Schemas => Ok(format!("schemas?catalog={catalog}")),
             Self::Objects {
                 kind,
                 name,
@@ -95,7 +100,8 @@ impl Discovery<'_> {
                 {
                     return Err(Failure::Input);
                 }
-                let mut path = format!("objects?catalog=local&schema=default&limit={limit}");
+                let schema = schema.ok_or(Failure::Input)?;
+                let mut path = format!("objects?catalog={catalog}&schema={schema}&limit={limit}");
                 for (key, value) in [("kind", kind), ("name", name), ("cursor", cursor)] {
                     if let Some(value) = value {
                         path.push_str(&format!("&{key}={value}"));
@@ -104,8 +110,7 @@ impl Discovery<'_> {
                 Ok(path)
             }
             Self::Describe { target, version } => {
-                if !identifier(target)
-                    && !valid_name(target.strip_prefix("local.default.").unwrap_or(target))
+                if !identifier(target) && !valid_name(target) && !qualified(target)
                     || version.is_some_and(|number| number <= 0)
                 {
                     return Err(Failure::Input);
@@ -118,14 +123,10 @@ impl Discovery<'_> {
         }
     }
 
-    fn accepts(&self, result: &DirectoryResult) -> bool {
+    fn accepts(&self, result: &DirectoryResult, catalog: &str, schema: Option<&str>) -> bool {
         match (self, result) {
-            (Self::Catalogs, DirectoryResult::Catalogs { catalogs }) => {
-                catalogs.is_empty() || catalogs == &["local"]
-            }
-            (Self::Schemas, DirectoryResult::Schemas { schemas }) => {
-                schemas.is_empty() || schemas == &["default"]
-            }
+            (Self::Catalogs, DirectoryResult::Catalogs { catalogs }) => valid_list(catalogs),
+            (Self::Schemas, DirectoryResult::Schemas { schemas }) => valid_list(schemas),
             (
                 Self::Objects {
                     kind, name, limit, ..
@@ -135,6 +136,7 @@ impl Discovery<'_> {
                     next_cursor,
                 },
             ) => {
+                let prefix = format!("{catalog}.{}.", schema.unwrap_or_default());
                 objects.len() <= usize::from(*limit)
                     && next_cursor
                         .as_deref()
@@ -142,11 +144,11 @@ impl Discovery<'_> {
                     && objects.windows(2).all(|pair| pair[0].name < pair[1].name)
                     && objects.iter().all(|item| {
                         item.valid()
+                            && item.name.starts_with(&prefix)
                             && item.fields.is_none()
                             && kind.is_none_or(|value| item.kind == value)
-                            && name.is_none_or(|value| {
-                                item.name.strip_prefix("local.default.") == Some(value)
-                            })
+                            && name
+                                .is_none_or(|value| item.name.strip_prefix(&prefix) == Some(value))
                     })
             }
             (Self::Describe { target, version }, DirectoryResult::Detail(item)) => {
@@ -174,17 +176,89 @@ impl Discovery<'_> {
 }
 
 impl Console {
+    pub async fn use_catalog(&mut self, catalog: &str) -> Result<(), Failure> {
+        if !valid_name(catalog) {
+            return Err(Failure::Input);
+        }
+        let DirectoryResult::Catalogs { catalogs } = self.discover(Discovery::Catalogs).await?
+        else {
+            return Err(Failure::Service);
+        };
+        if !catalogs.iter().any(|name| name == catalog) {
+            return Err(not_found());
+        }
+        self.catalog = catalog.to_owned();
+        self.schema = None;
+        Ok(())
+    }
+
+    pub async fn use_schema(&mut self, schema: &str) -> Result<(), Failure> {
+        if !valid_name(schema) {
+            return Err(Failure::Input);
+        }
+        let DirectoryResult::Schemas { schemas } = self.discover(Discovery::Schemas).await? else {
+            return Err(Failure::Service);
+        };
+        if !schemas.iter().any(|name| name == schema) {
+            return Err(not_found());
+        }
+        self.schema = Some(schema.to_owned());
+        Ok(())
+    }
+
     pub async fn discover(&self, query: Discovery<'_>) -> Result<DirectoryResult, Failure> {
-        let url = format!("{}/v1/catalog/{}", self.client.origin, query.path()?);
+        self.discover_in(query, &self.catalog, self.schema.as_deref())
+            .await
+    }
+
+    pub async fn discover_in(
+        &self,
+        query: Discovery<'_>,
+        catalog: &str,
+        schema: Option<&str>,
+    ) -> Result<DirectoryResult, Failure> {
+        if !valid_name(catalog) || schema.is_some_and(|value| !valid_name(value)) {
+            return Err(Failure::Input);
+        }
+        let full;
+        let query = match query {
+            Discovery::Describe { target, version }
+                if !identifier(target) && !qualified(target) =>
+            {
+                full = match target.split('.').collect::<Vec<_>>().as_slice() {
+                    [name] if catalog == "local" && schema == Some("default") => name.to_string(),
+                    [name] => format!("{catalog}.{}.{name}", schema.ok_or(Failure::Input)?),
+                    [namespace, name] => format!("{catalog}.{namespace}.{name}"),
+                    _ => return Err(Failure::Input),
+                };
+                Discovery::Describe {
+                    target: &full,
+                    version,
+                }
+            }
+            other => other,
+        };
+        let url = format!(
+            "{}/v1/catalog/{}",
+            self.client.origin,
+            query.path(catalog, schema)?
+        );
         let request = self.client.http.get(url).bearer_auth(&self.token);
         let body = send(request, Endpoint::Console).await?;
         if matches!(query, Discovery::Objects { .. }) && body.get("next_cursor").is_none() {
             return Err(Failure::Service);
         }
         let result = serde_json::from_value(body).map_err(|_| Failure::Service)?;
-        if !query.accepts(&result) {
+        if !query.accepts(&result, catalog, schema) {
             return Err(Failure::Service);
         }
         Ok(result)
+    }
+}
+
+fn not_found() -> Failure {
+    Failure::Rejected {
+        status: 404,
+        detail: serde_json::json!({"code":"NOT_FOUND"}),
     }
 }

@@ -9,7 +9,7 @@
 | 调试定义与结果列 | `POST /v1/compile` | `bin/metric compile --request 文件` |
 | 单一受信调用方执行许可计划 | `POST /v1/query/local/{id}` | `bin/metric query --source local --request 文件` |
 | 使用登记过的指标口径 | `POST /v1/assets/queries/{id}` | `bin/metric model query --request 文件 --id UUID` |
-| 临时查询已发布模型 | `POST /v1/assets/sql/{id}` | `bin/metric`、`bin/metric -c 'SQL'` 或 `bin/metric -f 文件` |
+| 临时查询已发布模型 | `POST /v2/assets/sql/{id}`，短名也可用 v1 | `bin/metric`、`bin/metric -c 'SQL'` 或 `bin/metric -f 文件` |
 
 自然人和 Agent 使用 `bin/metric`。业务命令使用 `METRIC_CATALOG_ADDR`，接受回环 IP 和非零端口或双向 TLS 地址，禁止代理和重定向。编译不发送令牌。独立查询自动分配 UUID v4 并使用 `METRIC_QUERY_TOKEN`。目录、审计和 DDL 使用 `METRIC_CATALOG_TOKEN`。按身份授权，不要给客户端配置数据库密码。
 
@@ -61,11 +61,33 @@ DESCRIBE inventory_metrics;
 DESCRIBE local.default.inventory_snapshots VERSION 1;
 ```
 
-列表包含 `objects` 和 `next_cursor`。游标非空时，在原语句分号前加 `AFTER`、空格和游标值。保持同一身份与筛选条件。每个身份保留最近 128 个游标，五分钟过期。服务重启或游标失效后从第一页重新读取。分页期间目录可能发生变化。
+`SHOW CATALOGS` 和 `SHOW SCHEMAS` 每次最多返回 4096 个名称，响应上限 256 KiB，超限时请求失败。对象列表包含 `objects` 和 `next_cursor`。游标非空时，在原语句分号前加 `AFTER`、空格和游标值。保持同一身份、Catalog、Schema 与筛选条件。每个身份保留最近 128 个游标，五分钟过期。服务重启或游标失效后从第一页重新读取。分页期间目录可能发生变化。
 
 `DESCRIBE` 也可直接使用 `object_id`。表按最新登记显示，模型按有效发布显示。持有历史权限时默认显示最新保存版本，可指定版本号。详情仅含摘要和 `fields`，没有定义、登记 SQL 和物理路径。旧版本或未授权对象返回 `NOT_FOUND`，无枚举授权时 `SHOW` 返回 `FORBIDDEN`。
 
 SDK 调用 `metric_client::console::Console::discover`，传入 `Discovery` 枚举，返回 `DirectoryResult`。HTTP 使用 Bearer 令牌，GET 路径和参数见 [055 接口合同](../specs/055-unified-discovery/spec.md#接口)。
+
+### 切换目录和 Schema
+
+每个控制台从 `local.default` 开始。按[运维手册](operations.md#配置业务命名空间)添加 `prod.east.metrics` 后，可在同一个终端逐条执行以下语句。
+
+```sql
+SHOW CATALOGS;
+USE CATALOG prod;
+SHOW SCHEMAS;
+USE SCHEMA east;
+SHOW METRIC VIEWS;
+DESCRIBE metrics;
+SELECT region FROM metrics GROUP BY region;
+```
+
+切换 Catalog 后须重新选 Schema，切换失败保留原上下文。`USE` 需要可枚举的对象。只获执行权的身份可以直接用全名。`-c` 和 `-f` 每次启动新会话，脚本可用 `bin/metric -c 'SELECT region FROM prod.east.metrics GROUP BY region'`。表不能直接查询。查询仍受 Doris 计划许可限制。`\d`、`\run` 与模型维护命令继续用存储名。
+
+先升级服务端再升级 CLI。SDK 在 `Console` 实例内用 `use_catalog`、`use_schema` 保存已验证的默认值。`Query::ScopedSql` 和新版控制台提交 `POST /v2/assets/sql/{id}`，示例正文为 `{"namespace":{"catalog":"prod","schema":"east"},"sql":"SELECT region FROM metrics GROUP BY region"}`。服务端逐次解析，未保存 HTTP 会话状态。`east.metrics` 只依赖 Catalog，完整三段名可传空的 `namespace` 对象。旧 `Query::Sql` 和 v1 接口仅接受短名。响应 `model` 是存储名，查询状态与取消继续走原有接口。
+
+### 固定已登记表的版本
+
+创建、保存或检查模型时，`sources` 可以用表 UUID 和正整数版本。示例为 `{"id":"daffbeef-1234-4567-89ab-012345678901","version":1,"relation":"prod.east.fact"}`。将 ID 换成实际授权的表。`relation` 可省略，此时 YAML 的 `source` 使用原登记短名。填入三段名时，YAML 使用相同的全名，例如 `source: SELECT d.qty FROM prod.east.fact AS d`。保存时校验名称和 UUID 是否一致，并固定有序列合同。后续刷新表或删除别名不影响已保存版本的离线编译。未支持的列类型会阻止保存。新增引用不自动创建执行绑定。
 
 ### 远程接入
 

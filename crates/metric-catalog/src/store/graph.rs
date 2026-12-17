@@ -173,6 +173,7 @@ impl Session {
         }
         let previous = self.read(&transaction, name, head).await?.snapshot;
         self.verify_links(&transaction, &previous).await?;
+        let registered = self.registered_tables(&transaction, &draft).await?;
         let directory = Arc::clone(&self.directory);
         let principal = Arc::clone(&self.principal);
         let permit = Arc::clone(&directory.planners)
@@ -180,7 +181,7 @@ impl Session {
             .map_err(|_| Error::Unavailable)?;
         let (candidate, mut report) = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let mut candidate = directory.prepare(&principal, draft)?;
+            let mut candidate = directory.prepare_with(&principal, draft, registered)?;
             let report = previous.compare(&mut candidate)?;
             Ok::<_, Error>((candidate, report))
         })
@@ -188,6 +189,9 @@ impl Session {
         .map_err(|_| Error::Unavailable)??;
         report.baseline = head;
         for (id, version, table) in candidate.contracts() {
+            if crate::valid_id(id) {
+                continue;
+            }
             if let Some(row) = transaction.query_opt(
                 "SELECT table_contract FROM metric.source_versions WHERE workspace=$1 AND source_id=$2 AND version=$3",
                 &[&self.principal.workspace, &id, &version],

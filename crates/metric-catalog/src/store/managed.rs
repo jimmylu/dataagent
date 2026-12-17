@@ -70,6 +70,14 @@ impl Deployment {
 }
 
 impl Directory {
+    pub(super) fn named_objects(&self) -> &'static str {
+        if self.namespaces {
+            "metric.named_objects"
+        } else {
+            "metric.objects"
+        }
+    }
+
     pub async fn check_managed(&mut self, deployment: &Deployment) -> Result<Lease, Error> {
         if self
             .identities
@@ -97,6 +105,17 @@ impl Directory {
         self.registry = self.check_version(&[4, 5]).await? == 5;
         if self.registry {
             self.check_registry().await?;
+            let client = self.connect().await?;
+            self.namespaces = client
+                .query_one(
+                    "SELECT to_regclass('metric.named_objects') IS NOT NULL",
+                    &[],
+                )
+                .await?
+                .try_get(0)?;
+            if self.namespaces {
+                client.batch_execute("SELECT workspace,schema_id,object_id,local_name,kind,legacy_key FROM metric.named_objects LIMIT 0").await?;
+            }
         }
         self.lifecycle = true;
         Ok(lease)

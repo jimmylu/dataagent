@@ -116,10 +116,16 @@ class Console(Terminal, unittest.TestCase):
             return 200, dict(workspace='shop', execute=True, discover=can_read, read=can_read, sql=can_read)
         if path.endswith('/published'):
             return 200, dict(models=[dict(name='inventory_metrics', publication=1)])
+        if path == '/v1/catalog/catalogs':
+            return 200, dict(catalogs=['local', 'prod'])
+        if path == '/v1/catalog/schemas?catalog=prod':
+            return 200, dict(schemas=['east', 'west'])
         if path.startswith('/v1/catalog/objects'):
             item = dict(object_id='daffbeef-1234-4567-89ab-012345678901', name='local.default.stock',
                         kind='TABLE', version=1, status='registered')
-            if '/stock' in path:
+            if 'prod.east.stock' in path or 'catalog=prod&schema=east' in path:
+                item['name'] = 'prod.east.stock'
+            if '/stock' in path or 'prod.east.stock' in path:
                 return 200, dict(item, fields=[dict(role='COLUMN', ordinal=0, name='qty\x1b',
                                                      type='int64', nullable=False)])
             return 200, dict(objects=[item], next_cursor=None)
@@ -166,6 +172,32 @@ class Console(Terminal, unittest.TestCase):
 
     def shell(self, *args):
         self.open_terminal([BIN, *args], self.env)
+
+    def test_namespace(self):
+        self.shell()
+        self.wait('metric>')
+        for command in ['USE CATALOG prod', 'USE SCHEMA east', 'USE SCHEMA missing',
+                        'SHOW TABLES', 'DESCRIBE stock', SQL, 'USE CATALOG prod', SQL]:
+            self.send(command + ';\r')
+            output = self.wait('metric>')
+            if command.endswith('missing'):
+                self.assertIn(b'NOT_FOUND', output)
+            if command in ('SHOW TABLES', 'DESCRIBE stock'):
+                self.assertIn(b'prod.east.stock', output)
+        posts = [call for call in self.calls if call[0] == 'POST']
+        self.assertEqual(len(posts), 2)
+        self.assertTrue(posts[0][1].startswith('/v2/assets/sql/'))
+        self.assertEqual(posts[0][2], dict(sql=SQL+';', namespace=dict(catalog='prod', schema='east')))
+        self.assertEqual(posts[1][2]['namespace'], dict(catalog='prod'))
+        self.batch('-c', 'SELECT region FROM prod.west.metrics')
+        self.assertEqual(self.calls[-1][2]['namespace'], dict(catalog='local', schema='default'))
+        self.send('\\q\r')
+        self.finish(0)
+        self.shell()
+        self.wait('metric>')
+        self.send(SQL + ';\r')
+        self.wait('12.60')
+        self.assertEqual(self.calls[-1][2]['namespace'], dict(catalog='local', schema='default'))
 
     def test_object_discovery(self):
         self.mode = 'runner'

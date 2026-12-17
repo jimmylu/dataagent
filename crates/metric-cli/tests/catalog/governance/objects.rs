@@ -1,4 +1,6 @@
 use super::*;
+#[path = "objects/namespaces.rs"]
+mod namespaces;
 
 fn read(server: &Server, token: &str, path: &str, status: u16) -> TestResult<Value> {
     let mut stream = TcpStream::connect(&server.1)?;

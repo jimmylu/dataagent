@@ -13,8 +13,10 @@ pub enum Upgrade {
 }
 
 pub(super) fn fields(snapshot: &Snapshot) -> Result<String, Error> {
-    for table in &snapshot.catalog.tables {
-        ObjectName::legacy(&snapshot.workspace, &table.name)?;
+    for (source, table) in snapshot.sources.iter().zip(&snapshot.catalog.tables) {
+        if source.relation.is_none() {
+            ObjectName::legacy(&snapshot.workspace, &table.name)?;
+        }
     }
     let model = snapshot.model()?;
     let graph = model.lineage().map_err(|_| Error::Model)?;
@@ -64,6 +66,10 @@ pub(super) async fn index(
              FROM inputs JOIN metric.source_versions s ON s.workspace=$1 AND s.source_id=ref->>'id'
                  AND s.version=(ref->>'version')::bigint AND s.table_contract::jsonb=contract
              JOIN metric.object_versions v ON v.workspace=$1 AND v.source_id=s.source_id AND v.version=s.version
+             UNION ALL
+             SELECT pos,'source',v.object_id,v.version FROM inputs
+             JOIN metric.object_versions v ON v.workspace=$1 AND v.kind='TABLE'
+                 AND v.object_id::text=ref->>'id' AND v.version=(ref->>'version')::bigint
              UNION ALL
              SELECT pos,'declared',v.object_id,v.version
              FROM inputs JOIN metric.revisions r ON r.workspace=$1 AND r.name=parent->>'model'

@@ -55,6 +55,7 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
             .route("/v1/assets/published", get(handle))
             .route("/v1/assets/published/{name}", get(handle))
             .route("/v1/assets/sql/{id}", post(handle))
+            .route("/v2/assets/sql/{id}", post(handle))
             .route("/v1/assets/ddl", post(handle))
             .route(
                 "/v1/assets/models/{name}/publications",
@@ -156,15 +157,15 @@ fn catalog_read<'input>(
     let only = |keys: &[&str]| params.keys().all(|key| keys.contains(&key.as_str()));
     match route {
         "/v1/catalog/catalogs" if params.is_empty() => Ok(CatalogRead::Catalogs),
-        "/v1/catalog/schemas" if only(&["catalog"]) && value("catalog") == Some("local") => {
-            Ok(CatalogRead::Schemas)
-        }
+        "/v1/catalog/schemas" if only(&["catalog"]) => Ok(CatalogRead::Schemas(
+            value("catalog").ok_or(Error::Invalid)?,
+        )),
         "/v1/catalog/objects"
-            if only(&["catalog", "schema", "kind", "name", "limit", "cursor"])
-                && value("catalog").unwrap_or("local") == "local"
-                && value("schema").unwrap_or("default") == "default" =>
+            if only(&["catalog", "schema", "kind", "name", "limit", "cursor"]) =>
         {
             Ok(CatalogRead::Objects {
+                catalog: value("catalog").unwrap_or("local"),
+                schema: value("schema").unwrap_or("default"),
                 kind: value("kind"),
                 name: value("name"),
                 limit: number("limit")?.unwrap_or(100),
@@ -337,7 +338,13 @@ async fn handle(
                     session.clone(),
                     raw,
                     bytes,
-                    parts.uri.path().starts_with("/v1/assets/sql/"),
+                    if parts.uri.path().starts_with("/v2/assets/sql/") {
+                        managed::Submission::Scoped
+                    } else if parts.uri.path().starts_with("/v1/assets/sql/") {
+                        managed::Submission::Sql
+                    } else {
+                        managed::Submission::Registered
+                    },
                 )
                 .await;
         }

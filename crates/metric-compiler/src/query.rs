@@ -384,6 +384,58 @@ pub fn query_model(text: &str) -> Result<String, CompileError> {
     Ok(consumption(&statements)?.model)
 }
 
+pub fn catalog_query(text: &str) -> Result<(Vec<String>, String), CompileError> {
+    let mut statements = sql::parse_statements(text, Stage::QueryParse, QUERY_PATH)?;
+    let [Statement::Query(query)] = statements.as_mut_slice() else {
+        return Err(unsupported("只接受一条 SELECT"));
+    };
+    let SetExpr::Select(select) = query.body.as_mut() else {
+        return Err(unsupported("需要 SELECT 查询模型"));
+    };
+    let Some(TableFactor::Table { name, .. }) =
+        select.from.first_mut().map(|from| &mut from.relation)
+    else {
+        return Err(unsupported("FROM 需要模型名"));
+    };
+    let parts = sql::table_parts(name)
+        .filter(|parts| (1..=3).contains(&parts.len()))
+        .ok_or_else(|| unsupported("模型名称需要一至三段"))?;
+    for part in &parts {
+        crate::definition::check_name(part, QUERY_PATH).map_err(|_| unsupported("非法模型名称"))?;
+    }
+    name.0.drain(..parts.len() - 1);
+    let bound = consumption(&statements)?;
+    if parts.len() == 1 {
+        return Ok((parts, text.to_owned()));
+    }
+    let normalized = bound.query.to_string();
+    if sql::parse_statements(&normalized, Stage::QueryParse, QUERY_PATH)? != statements {
+        return Err(unsupported("无法无损解析限定名查询"));
+    }
+    Ok((parts, normalized))
+}
+
+#[test]
+fn catalog_targets() -> Result<(), CompileError> {
+    let text = "SELECT m.region FROM Prod.east.metrics AS m WHERE m.region = 'Prod.east.metrics' GROUP BY m.region";
+    let (parts, sql) = catalog_query(text)?;
+    assert_eq!(parts, ["prod", "east", "metrics"]);
+    assert!(sql.contains("'Prod.east.metrics'"));
+    assert!(sql.contains("m.region"));
+    assert_eq!(query_model(&sql)?, "metrics");
+    assert!(query_model(text).is_err());
+    for invalid in [
+        "SELECT region FROM a.b.c.d",
+        "SELECT region FROM a.b JOIN c ON true",
+        "SELECT region FROM a.b; SELECT region FROM c",
+        "SELECT region FROM \"Prod\".east.metrics",
+        "SELECT region FROM 'prod'.east.metrics",
+    ] {
+        assert!(catalog_query(invalid).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
 pub(crate) fn bind(definition: &BoundDefinition, text: &str) -> Result<BoundQuery, CompileError> {
     let statements = sql::parse_statements(text, Stage::QueryParse, QUERY_PATH)?;
     let Consumption {
