@@ -7,6 +7,8 @@ use crate::input::{InputError, read};
 
 #[derive(Subcommand)]
 pub enum Commands {
+    #[command(about = "维护物理表目录", subcommand)]
+    Catalog(Catalog),
     #[command(about = "维护、发布和查询语义模型", subcommand)]
     Model(Model),
     #[command(about = "读取有权访问的目录审计记录", subcommand)]
@@ -18,6 +20,12 @@ pub enum Commands {
         #[arg(long)]
         key: Option<String>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum Catalog {
+    #[command(about = "注册或刷新受信 Doris 表的元数据")]
+    Register(WriteArgs),
 }
 
 #[derive(Subcommand)]
@@ -106,6 +114,7 @@ impl Commands {
     pub fn load(self) -> Result<CatalogRequest, InputError> {
         use CatalogRequest as Request;
         let model = match self {
+            Self::Catalog(Catalog::Register(input)) => return Ok(Request::Register(input.load()?)),
             Self::Audit(Audit::List) => return Ok(Request::AuditList),
             Self::Ddl { request, key } => {
                 return Ok(Request::Ddl {

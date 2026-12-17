@@ -3,6 +3,7 @@ use serde_json::Value;
 use crate::{Client, Endpoint, Failure, send};
 
 pub enum CatalogRequest {
+    Register(Write),
     AuditList,
     Ddl {
         request: Vec<u8>,
@@ -92,6 +93,7 @@ impl Client {
                 .map(|builder| builder.header("Idempotency-Key", input.key))
         };
         let builder = match command {
+            Command::Register(input) => write(format!("{origin}/v1/catalog/tables"), input)?,
             Command::AuditList => client.get(format!("{origin}/v1/assets/audit")),
             Command::Ddl { request, key } => {
                 let builder = self.post(format!("{origin}/v1/assets/ddl"), request)?;

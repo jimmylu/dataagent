@@ -55,11 +55,22 @@ async fn bind(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Managed {
+    discovery: Option<Discovery>,
     quota: Option<usize>,
     workspace: String,
     source: String,
     source_version: i64,
     bindings: Vec<Binding>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Discovery {
+    connection: String,
+    #[serde(default)]
+    host: Host,
+    port: u16,
+    paths: Vec<[String; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -108,13 +119,36 @@ pub(super) async fn managed(
             return Err(Error::Configuration);
         }
     }
-    metric_api::managed_routes(
+    let discovery = if let Some(source) = config.discovery {
+        let address = resolver
+            .resolve(&source.host)
+            .await
+            .map_err(|_| Error::Configuration)?;
+        Some(metric_api::Discovery {
+            connection: source.connection,
+            paths: source.paths,
+            reader: LocalReader::at(
+                address,
+                source.port,
+                &credential,
+                Limits {
+                    rows: 512,
+                    bytes: 65536,
+                    timeout_secs: 3,
+                },
+            )?,
+        })
+    } else {
+        None
+    };
+    metric_api::managed_with_discovery(
         directory,
         config.workspace,
         config.source,
         config.source_version,
         readers,
         config.quota,
+        discovery,
     )
     .await
     .map_err(|_| Error::Configuration)

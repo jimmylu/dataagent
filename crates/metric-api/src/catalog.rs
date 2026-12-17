@@ -15,7 +15,7 @@ use tokio::{sync::Semaphore, time::timeout};
 
 mod managed;
 use managed::Managed;
-pub use managed::managed_routes;
+pub use managed::{Discovery, managed_routes, managed_with_discovery};
 
 struct Service {
     directory: Arc<Directory>,
@@ -46,6 +46,7 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
         .route("/v1/assets/models/{name}/check", post(handle));
     if managed.is_some() {
         router = router
+            .route("/v1/catalog/tables", post(handle))
             .route("/v1/assets/session", get(handle))
             .route("/v1/assets/published", get(handle))
             .route("/v1/assets/published/{name}", get(handle))
@@ -161,6 +162,7 @@ async fn handle(
     let action = match (request.method(), path_end) {
         (&Method::DELETE, _) => "cancel",
         (&Method::POST, "models") => "create",
+        (&Method::POST, "tables") => "register",
         (&Method::POST, "ddl") => "ddl",
         (&Method::POST, "revisions") => "save",
         (&Method::POST, "publications") => "publish",
@@ -296,6 +298,10 @@ async fn handle(
             );
         }
         let key = unique(&parts.headers, "idempotency-key").ok_or(Error::Invalid)?;
+        if parts.uri.path() == "/v1/catalog/tables" {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            return Ok(Json(managed.register(&session, key, &bytes).await?).into_response());
+        }
         let rollback = parts.uri.path().ends_with("/rollback");
         if rollback || parts.uri.path().ends_with("/publications") {
             let managed = service.managed.as_ref().ok_or(Error::NotFound)?;

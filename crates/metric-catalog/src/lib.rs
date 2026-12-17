@@ -16,6 +16,7 @@ mod store;
 pub use change::Report;
 pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
+pub use store::Registration;
 pub use store::managed::{Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket};
 pub use store::{ModelHead, Revision, Upgrade, VersionLineage};
 
@@ -122,6 +123,7 @@ struct Access {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Grants {
+    register: bool,
     publish: bool,
     rollback: bool,
     execute: bool,

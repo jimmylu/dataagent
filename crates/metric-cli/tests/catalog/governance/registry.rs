@@ -2,7 +2,7 @@ use super::*;
 
 const CREATE: &[&str] = &["create", "--request", "-", "--key", "first"];
 
-fn upgrade(fixture: &Fixture, mode: &str, expected: &str) -> TestResult {
+pub(super) fn upgrade(fixture: &Fixture, mode: &str, expected: &str) -> TestResult {
     let mut config = fixture.config.clone();
     config["database"]["user"] = json!("postgres");
     let result = Command::new(env!("CARGO"))
@@ -43,7 +43,7 @@ fn setup() -> TestResult<Fixture> {
     Ok(fixture)
 }
 
-fn verify(fixture: &Fixture, predicate: &str) -> TestResult {
+pub(super) fn verify(fixture: &Fixture, predicate: &str) -> TestResult {
     fixture.run(&format!(
         "DO $$ BEGIN IF ({predicate}) IS NOT TRUE THEN RAISE EXCEPTION 'registry mismatch'; END IF; END $$"
     ))

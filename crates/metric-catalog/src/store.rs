@@ -7,8 +7,10 @@ use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 mod graph;
 mod lifecycle;
 pub(crate) mod managed;
+mod registration;
 mod registry;
 pub use graph::VersionLineage;
+pub use registration::Registration;
 pub use registry::Upgrade;
 
 use super::{Directory, Draft, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};

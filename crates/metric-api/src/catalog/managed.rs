@@ -23,6 +23,7 @@ use crate::query::{
 };
 
 pub(super) struct Managed {
+    discovery: Option<Discovery>,
     pub(super) deployment: Deployment,
     readers: BTreeMap<i64, BoundReader>,
     registry: Mutex<Registry>,
@@ -32,13 +33,40 @@ pub(super) struct Managed {
     pub(super) audit_failures: AtomicU64,
 }
 
+pub struct Discovery {
+    pub connection: String,
+    pub paths: Vec<[String; 3]>,
+    pub reader: metric_doris::LocalReader,
+}
+
 pub async fn managed_routes(
+    directory: Directory,
+    workspace: String,
+    source: String,
+    source_version: i64,
+    bindings: BTreeMap<i64, (BoundReader, Vec<u8>)>,
+    quota: Option<usize>,
+) -> Result<Router, Error> {
+    managed_with_discovery(
+        directory,
+        workspace,
+        source,
+        source_version,
+        bindings,
+        quota,
+        None,
+    )
+    .await
+}
+
+pub async fn managed_with_discovery(
     mut directory: Directory,
     workspace: String,
     source: String,
     source_version: i64,
     bindings: BTreeMap<i64, (BoundReader, Vec<u8>)>,
     quota: Option<usize>,
+    discovery: Option<Discovery>,
 ) -> Result<Router, Error> {
     let quota = quota.unwrap_or(CAPACITY);
     if !(1..=CAPACITY).contains(&quota) {
@@ -62,7 +90,19 @@ pub async fn managed_routes(
     )
     .await
     .map_err(|_| Error::Unavailable)??;
+    if let Some(config) = &discovery {
+        if !metric_catalog::valid_name(&config.connection)
+            || config.paths.is_empty()
+            || config.paths.iter().any(|path| {
+                path[0] != "internal" || !path.iter().all(|part| metric_catalog::valid_name(part))
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        directory.check_discovery().await?;
+    }
     let managed = Managed {
+        discovery,
         deployment,
         readers,
         registry: Mutex::default(),
@@ -95,6 +135,43 @@ pub(super) fn query_id(raw: &str) -> Result<Uuid, Error> {
 }
 
 impl Managed {
+    pub(super) async fn register(
+        self: &Arc<Self>,
+        session: &Session,
+        key: &str,
+        bytes: &[u8],
+    ) -> Result<serde_json::Value, Error> {
+        session.authorize_registration(&self.deployment)?;
+        let discovery = self.discovery.as_ref().ok_or(Error::Forbidden)?;
+        let input = metric_catalog::Registration::parse(bytes)?;
+        if input.connection() != discovery.connection || !discovery.paths.contains(input.path()) {
+            return Err(Error::Forbidden);
+        }
+        let path = input.path().clone();
+        let managed = Arc::clone(self);
+        session
+            .register_table(&self.deployment, key, input, async move || {
+                let slot = managed
+                    .checks
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| Error::Unavailable)?;
+                tokio::task::spawn_blocking(move || {
+                    let _slot = slot;
+                    let reader = &managed.discovery.as_ref().ok_or(Error::Forbidden)?.reader;
+                    let metadata = reader.metadata(&path).map_err(|err| match err {
+                        DorisError::Schema => Error::Binding,
+                        DorisError::RowLimit | DorisError::ByteLimit => Error::TooLarge,
+                        other => classify(other),
+                    })?;
+                    serde_json::to_value(metadata).map_err(|_| Error::Unavailable)
+                })
+                .await
+                .map_err(|_| Error::Unavailable)?
+            })
+            .await
+    }
+
     fn jobs(&self) -> Result<std::sync::MutexGuard<'_, Registry>, Error> {
         self.registry.lock().map_err(|_| Error::Unavailable)
     }

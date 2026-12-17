@@ -12,7 +12,9 @@ use mysql::prelude::Queryable;
 use mysql::{Conn, OptsBuilder};
 
 mod control;
+mod metadata;
 pub use control::{CancelHandle, Control, control};
+pub use metadata::Metadata;
 mod models;
 pub use models::Model;
 mod numeric;

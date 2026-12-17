@@ -163,6 +163,34 @@ GRANT SELECT, INSERT ON metric.catalogs, metric.schemas, metric.objects,
 
 6. 确认版本为 `5` 且 `matched` 为真。使用原服务账号和新程序启动，先核对第一步的记录，确认已撤销发布仍不可执行，再放开写入。升级前发生错误会回滚。若提交结果不明，先检查 `metric.format`。提交后需要退回旧版本时，在恢复写入前还原配套备份。若已有新增写入，先停写保全增量并对账，直接恢复旧备份会丢失这些记录。
 
+### 可选开启 Doris 表注册
+
+先完成格式 5 升级。用库所有者在仓库根目录启动连接目录库的 `psql`，执行以下命令。安装脚本可重跑，服务启动时只检查表结构。将 `metric_service` 换成实际服务账号。
+
+```sql
+\set ON_ERROR_STOP on
+\i crates/metric-catalog/discovery.sql
+GRANT SELECT, INSERT ON metric.table_observations TO metric_service;
+```
+
+在 `METRIC_MANAGED_CONFIG` 顶层添加以下 `discovery` 配置，保留原来的执行绑定。按部署填写地址和端口。连接沿用私网地址策略、`metric_reader` 和 `METRIC_DORIS_PASSWORD`。仅为需要采集的表授予 `SELECT_PRIV`。连接别名应固定指向同一个 Doris 集群，迁移到独立集群时使用新别名，防止复用数字 ID。
+
+```json
+{"discovery":{"connection":"warehouse","host":"doris","port":9030,
+ "paths":[["internal","readonly_lab","sale_detail"]]}}
+```
+
+在 `METRIC_CATALOG_CONFIG` 中给受管工作区的维护者增加 `managed.register=true`。该权限覆盖清单中的所有路径，默认关闭。重启后使用该身份执行下列命令。
+
+```sh
+metric catalog register --key sales-first --request - <<'JSON'
+{"name":["local","default","sales"],"connection":"warehouse",
+ "path":["internal","readonly_lab","sale_detail"],"expected_version":0}
+JSON
+```
+
+返回 `unbound` 表示目录已记录结构，尚无执行许可。`unsupported` 列保留原生类型，不能用于编译。每张表最多采集 512 列，列名、类型及附加信息共限 64 KiB。超时后用相同键和正文重试。需要重新采集时使用新键并把 `expected_version` 换为上一次的 `version`。若出现 `CONFLICT`，先核对幂等键、版本和表是否被重建。同名重建须另用逻辑名登记并重新审核。停用时移除采集配置和授权，保留历史记录。
+
 ## 4. 配置与托管
 
 通过受保护的进程环境注入，禁用命令追踪和环境转储。密码、Bearer 令牌、原始请求与查询结果不得进入日志。`METRIC_CATALOG_CONFIG` 内含令牌，也须按密钥管理。每个身份使用不同的 32—128 位随机 ASCII 字母数字串，可用 `openssl rand -hex 32` 生成。配置变更及轮换需要停服重启。

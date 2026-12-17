@@ -161,7 +161,7 @@ async fn main() -> ExitCode {
     let name = env::args_os().nth(1);
     let name = name.as_deref().and_then(|arg| arg.to_str());
     let id = (name == Some("query")).then(QueryId::generate);
-    let catalog = matches!(name, Some("model" | "audit" | "ddl"));
+    let catalog = matches!(name, Some("model" | "audit" | "ddl" | "catalog"));
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if error.use_stderr() => {
