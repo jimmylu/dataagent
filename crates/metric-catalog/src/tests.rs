@@ -2,6 +2,7 @@ use super::*;
 use serde_json::{Value, json};
 
 mod domain;
+mod evolution;
 
 #[test]
 fn object_grants() -> Result<(), Error> {

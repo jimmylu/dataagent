@@ -322,6 +322,8 @@ bin/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080
 
 - 合同、来源版本、限额、`evidence`、`expires_at` 任一变化都新增 `version`。就地修改会改变部署指纹，使已发布固定的指纹失配，既有发布返回 `BINDING_MISMATCH`。
 - 表结构变化：先停止上游提交并排空，再用 `metric catalog register` 刷新（`expected_version` 为上一次 `version`），得到新的来源版本；模型改用新版本，`registered` 新增对应 `source_version` 与绑定号，然后发布。
+- 刷新后先看影响再改模型：`metric catalog dependents <表> --version <旧版本> --compare <新版本>` 列出两版列差异、固定旧版本的模型版本及其发布，并给出 `review` 或 `breaking` 判定和受影响的维度、度量、过滤与登记查询（[058](../specs/058-schema-evolution/spec.md)）。需要对该表的 `describe` 与 `history` 授权。只列出调用者可读定义的模型，其余不提示，核对完整影响时使用覆盖全部模型的身份。依赖版本超过 32 个返回 `RESOURCE_LIMIT`，用 `--model` 逐个查看。
+- `review` 不代表旧发布还能执行。实表与旧来源版本的合同不一致后，固定旧版本的发布（包括没用到变化列的模型）在查询、历史回放和回滚到该发布时都返回 `POLICY_BLOCKED`，不会静默切到新版本。按上一条补齐新来源版本、新绑定号和新发布后恢复。并发刷新只有一个成功，其余返回 `CONFLICT`，重读版本即可。
 - 发布时 `expected_binding_version` 必须是该来源已声明的最高绑定号。保留历史绑定供回滚。
 - 预检失败不会写入发布与绑定记录。
 - 同名重建的表：旧发布因库或表 ID 漂移不可执行，按第 3 节另用逻辑名登记并重新审核。

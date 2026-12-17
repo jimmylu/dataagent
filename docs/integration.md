@@ -89,6 +89,12 @@ SELECT region FROM metrics GROUP BY region;
 
 创建、保存或检查模型时，`sources` 可以用表 UUID 和正整数版本。示例为 `{"id":"daffbeef-1234-4567-89ab-012345678901","version":1,"relation":"prod.east.fact"}`。将 ID 换成实际授权的表。`relation` 可省略，此时 YAML 的 `source` 使用原登记短名。填入三段名时，YAML 使用相同的全名，例如 `source: SELECT d.qty FROM prod.east.fact AS d`。保存时校验名称和 UUID 是否一致，并固定有序列合同。后续刷新表或删除别名不影响已保存版本的离线编译。未支持的列类型会阻止保存。新增引用不自动创建执行绑定。
 
+### 查看表变更的影响
+
+表刷新出新版本后，用 `bin/metric catalog dependents sales --version 1 --compare 2` 查看两版差异和受影响的模型，可加 `--model 名称` 只看一个模型。目标可用表 UUID、短名或三段全名。省略 `--version` 时取最新登记版本，省略 `--compare` 时只列依赖和各模型到达的列。HTTP 为 `GET /v1/catalog/objects/{target}/dependents`，参数 `version`、`compare`、`model` 各至多一次。SDK 为 `CatalogRequest::Dependents`。
+
+响应的 `changes` 逐列给出 `added`、`removed`、`changed`。`dependents` 逐个模型版本给出 `publications`（`current`、`superseded`、`revoked`）、`columns`、`verdict`（`review` 或 `breaking`）、`reasons` 和 `affected` 路径。只列出调用者可读定义的模型，空列表不代表没有依赖。判定覆盖模型定义和登记查询，不含临时 SQL，`review` 也不代表旧发布仍可执行。授权、错误码和字段含义见 [058 接口合同](../specs/058-schema-evolution/spec.md#接口)。
+
 ### 远程接入
 
 Compose 默认只在既有隔离网络提供 `https://metric-api:8443`。以下示例假定调用方能在该网络中解析并访问服务。独立工作站需使用部署方提供的可路由地址和匹配的证书，宿主机的 `localhost` 默认没有映射。客户端运行无需 Docker。

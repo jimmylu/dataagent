@@ -2,6 +2,8 @@ use super::*;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+#[path = "governance/evolution.rs"]
+mod evolution;
 #[path = "governance/lifecycle.rs"]
 mod lifecycle;
 #[path = "governance/objects.rs"]

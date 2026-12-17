@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use metric_catalog::{CatalogRead, DdlResult, Directory, Error};
+use metric_catalog::{CatalogRead, DdlResult, Dependents, Directory, Error};
 use metric_compiler::contract::MAX_REQUEST_BYTES;
 use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
@@ -53,6 +53,7 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
             .route("/v1/catalog/schemas", get(handle))
             .route("/v1/catalog/objects", get(handle))
             .route("/v1/catalog/objects/{target}", get(handle))
+            .route("/v1/catalog/objects/{target}/dependents", get(handle))
             .route("/v1/assets/session", get(handle))
             .route("/v1/assets/published", get(handle))
             .route("/v1/assets/published/{name}", get(handle))
@@ -140,22 +141,51 @@ fn unique<'header>(headers: &'header HeaderMap, name: &str) -> Option<&'header s
 
 type Params = BTreeMap<String, String>;
 
+fn number(params: &Params, key: &str) -> Result<Option<i64>, Error> {
+    params
+        .get(key)
+        .map(|raw| {
+            if !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(Error::Invalid);
+            }
+            raw.parse::<i64>().map_err(|_| Error::Invalid)
+        })
+        .transpose()
+}
+
+/// 表依赖查询的路径在目标后还有一段；其余目录读取返回 `None`。
+fn dependents<'input>(
+    route: &str,
+    path: &'input Params,
+    params: &'input Params,
+) -> Result<Option<Dependents<'input>>, Error> {
+    if !route
+        .strip_prefix("/v1/catalog/objects/")
+        .is_some_and(|rest| rest.contains('/'))
+    {
+        return Ok(None);
+    }
+    if !params
+        .keys()
+        .all(|key| matches!(key.as_str(), "version" | "compare" | "model"))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(Some(Dependents {
+        target: path.get("target").ok_or(Error::Invalid)?,
+        version: number(params, "version")?,
+        compare: number(params, "compare")?,
+        model: params.get("model").map(String::as_str),
+    }))
+}
+
 fn catalog_read<'input>(
     route: &str,
     path: &'input Params,
     params: &'input Params,
 ) -> Result<CatalogRead<'input>, Error> {
     let value = |key: &str| params.get(key).map(String::as_str);
-    let number = |key: &str| {
-        value(key)
-            .map(|raw| {
-                if !raw.bytes().all(|byte| byte.is_ascii_digit()) {
-                    return Err(Error::Invalid);
-                }
-                raw.parse::<i64>().map_err(|_| Error::Invalid)
-            })
-            .transpose()
-    };
+    let number = |key: &str| number(params, key);
     let only = |keys: &[&str]| params.keys().all(|key| keys.contains(&key.as_str()));
     match route {
         "/v1/catalog/catalogs" if params.is_empty() => Ok(CatalogRead::Catalogs),
@@ -237,8 +267,13 @@ async fn handle(
                     return Err(Error::Invalid);
                 }
             }
-            let read = catalog_read(route, &path, &params)?;
-            let body = session.catalog_read(&managed.deployment, read).await?;
+            let body = match dependents(route, &path, &params)? {
+                Some(request) => session.dependents(&managed.deployment, request).await?,
+                None => {
+                    let read = catalog_read(route, &path, &params)?;
+                    session.catalog_read(&managed.deployment, read).await?
+                }
+            };
             return Ok(Json(body).into_response());
         }
         let Query(mut params) =

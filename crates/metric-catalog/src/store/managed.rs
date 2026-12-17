@@ -7,10 +7,12 @@ use tokio_postgres::{GenericClient, Row};
 use crate::{Directory, Error, Session, Snapshot, parse_request as parse, valid_name};
 
 mod discovery;
+pub(crate) mod evolution;
 mod governance;
 mod objects;
 mod publish;
 mod query;
+pub use evolution::Dependents;
 pub use governance::{Lease, Outcome, QueryStatus};
 pub use objects::CatalogRead;
 pub(crate) use objects::Cursors;

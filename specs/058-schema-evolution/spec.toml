@@ -1,0 +1,26 @@
+id = "058-schema-evolution"
+status = "draft"
+
+[[acceptance]]
+id = "H5801"
+test_file = "crates/metric-catalog/src/tests/evolution.rs"
+test_name = "table_evolution"
+pending = false
+
+[[acceptance]]
+id = "H5802"
+test_file = "crates/metric-cli/tests/catalog/governance/evolution.rs"
+test_name = "dependents_visibility"
+pending = false
+
+[[acceptance]]
+id = "H5803"
+test_file = "crates/metric-cli/tests/catalog/governance/evolution.rs"
+test_name = "evolution_lifecycle"
+pending = false
+
+[[acceptance]]
+id = "H5804"
+test_file = "crates/metric-cli/tests/catalog/governance/evolution.rs"
+test_name = "dependents_cli"
+pending = false

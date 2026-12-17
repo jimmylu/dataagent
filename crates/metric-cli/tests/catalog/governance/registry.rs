@@ -37,7 +37,7 @@ pub(super) fn upgrade(fixture: &Fixture, mode: &str, expected: &str) -> TestResu
     Ok(())
 }
 
-fn setup() -> TestResult<Fixture> {
+pub(super) fn setup() -> TestResult<Fixture> {
     let fixture = Fixture::new(9030)?;
     fixture.run("ALTER ROLE postgres PASSWORD 'temporary'")?;
     Ok(fixture)

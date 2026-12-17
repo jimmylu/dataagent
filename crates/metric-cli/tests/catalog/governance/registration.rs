@@ -7,12 +7,12 @@ fn request(version: i64) -> Value {
         "path":["internal","readonly_lab","sale_detail"],"expected_version":version})
 }
 
-fn registered_request(name: &str, table: &str, version: i64) -> Value {
+pub(super) fn registered_request(name: &str, table: &str, version: i64) -> Value {
     json!({"name":["local","default",name],"connection":"warehouse",
         "path":["internal","readonly_lab",table],"expected_version":version})
 }
 
-fn entry(registration: &Value, version: i64, columns: &[&str]) -> TestResult<Value> {
+pub(super) fn entry(registration: &Value, version: i64, columns: &[&str]) -> TestResult<Value> {
     let mut declared = serde_json::Map::new();
     for column in columns {
         declared.insert((*column).to_owned(), json!(true));
@@ -33,7 +33,7 @@ fn entry(registration: &Value, version: i64, columns: &[&str]) -> TestResult<Val
     }))
 }
 
-fn model(name: &str, source: &str, id: &Value, version: i64) -> Value {
+pub(super) fn model(name: &str, source: &str, id: &Value, version: i64) -> Value {
     json!({
         "name": name,
         "expected_head": 0,
@@ -48,7 +48,7 @@ fn model(name: &str, source: &str, id: &Value, version: i64) -> Value {
     })
 }
 
-fn register(address: &str, token: &str, key: &str, body: &Value) -> TestResult<Output> {
+pub(super) fn register(address: &str, token: &str, key: &str, body: &Value) -> TestResult<Output> {
     invoke(
         address,
         token,
@@ -73,7 +73,16 @@ fn register_cli() -> TestResult {
     )
 }
 
-fn discovery(port: u16) -> TestResult<Fixture> {
+/// 建立只读实验库和受限读取账号，供需要真实 Doris 的验收复用。
+pub(super) fn laboratory(admin: &mut mysql::Conn) -> TestResult {
+    admin.query_drop("CREATE DATABASE readonly_lab")?;
+    admin.query_drop("USE readonly_lab")?;
+    admin.query_drop("CREATE USER 'metric_reader'@'%' IDENTIFIED BY 'temporary'")?;
+    admin.query_drop("GRANT SELECT_PRIV ON readonly_lab.* TO 'metric_reader'@'%'")?;
+    Ok(())
+}
+
+pub(super) fn discovery(port: u16) -> TestResult<Fixture> {
     let mut fixture = Fixture::new(port)?;
     fixture.run("ALTER ROLE postgres PASSWORD 'temporary'")?;
     upgrade(&fixture, "--apply", "upgraded")?;
@@ -381,7 +390,7 @@ fn execution_model(name: &str, source: &str, id: &Value, version: i64) -> Value 
     })
 }
 
-fn result_rows(result: &Value) -> TestResult<Vec<Value>> {
+pub(super) fn result_rows(result: &Value) -> TestResult<Vec<Value>> {
     let mut rows = result["rows"].as_array().cloned().ok_or("rows")?;
     rows.sort_by_key(|row| row.to_string());
     Ok(rows)
@@ -405,7 +414,7 @@ fn expected_sale_groups() -> Vec<Value> {
     ]
 }
 
-fn run_query(address: &str, model: &str, name: &str, id: &str) -> TestResult<Output> {
+pub(super) fn run_query(address: &str, model: &str, name: &str, id: &str) -> TestResult<Output> {
     call(
         address,
         TOKEN,

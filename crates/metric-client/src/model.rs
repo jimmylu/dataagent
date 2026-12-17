@@ -4,6 +4,13 @@ use crate::{Client, Endpoint, Failure, send};
 
 pub enum CatalogRequest {
     Register(Write),
+    /// 查询固定某个表版本的模型版本；`compare` 给出对照版本时附带差异与判定。
+    Dependents {
+        target: String,
+        version: Option<i64>,
+        compare: Option<i64>,
+        model: Option<String>,
+    },
     AuditList,
     Ddl {
         request: Vec<u8>,
@@ -72,6 +79,51 @@ pub(super) fn valid_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
+fn valid_target(target: &str) -> bool {
+    if uuid::Uuid::parse_str(target).is_ok_and(|id| !id.is_nil() && id.to_string() == target) {
+        return true;
+    }
+    let parts: Vec<_> = target.split('.').collect();
+    matches!(parts.len(), 1 | 3) && parts.into_iter().all(valid_name)
+}
+
+/// 本地校验后拼出依赖查询地址；任何一项不合法都不发起请求。
+fn dependents_url(
+    origin: &str,
+    target: &str,
+    version: Option<i64>,
+    compare: Option<i64>,
+    model: Option<&str>,
+) -> Result<String, Failure> {
+    if !valid_target(target)
+        || [version, compare]
+            .into_iter()
+            .flatten()
+            .any(|number| number < 1)
+        || (compare.is_some() && compare == version)
+        || model.is_some_and(|name| !valid_name(name))
+    {
+        return Err(Failure::Input);
+    }
+    let mut url = format!("{origin}/v1/catalog/objects/{target}/dependents");
+    let pairs = [
+        ("version", version.map(|number| number.to_string())),
+        ("compare", compare.map(|number| number.to_string())),
+        ("model", model.map(str::to_owned)),
+    ];
+    for (index, (key, value)) in pairs
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value?)))
+        .enumerate()
+    {
+        url.push(if index == 0 { '?' } else { '&' });
+        url.push_str(key);
+        url.push('=');
+        url.push_str(&value);
+    }
+    Ok(url)
+}
+
 impl Client {
     pub async fn catalog(&self, command: CatalogRequest, token: &str) -> Result<Value, Failure> {
         use CatalogRequest as Command;
@@ -94,6 +146,18 @@ impl Client {
         };
         let builder = match command {
             Command::Register(input) => write(format!("{origin}/v1/catalog/tables"), input)?,
+            Command::Dependents {
+                target,
+                version,
+                compare,
+                model,
+            } => client.get(dependents_url(
+                origin,
+                &target,
+                version,
+                compare,
+                model.as_deref(),
+            )?),
             Command::AuditList => client.get(format!("{origin}/v1/assets/audit")),
             Command::Ddl { request, key } => {
                 let builder = self.post(format!("{origin}/v1/assets/ddl"), request)?;

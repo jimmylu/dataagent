@@ -26,6 +26,17 @@ pub enum Commands {
 pub enum Catalog {
     #[command(about = "注册或刷新受信 Doris 表的元数据")]
     Register(WriteArgs),
+    #[command(about = "列出固定某个表版本的模型和发布，可对照另一版本查看差异与影响")]
+    Dependents {
+        #[arg(help = "表 UUID、短名或三段全名")]
+        target: String,
+        #[arg(long, help = "被依赖的表版本，默认最新登记版本")]
+        version: Option<i64>,
+        #[arg(long, help = "对照的表版本，给出时返回差异与判定")]
+        compare: Option<i64>,
+        #[arg(long, help = "只看一个模型")]
+        model: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -115,6 +126,19 @@ impl Commands {
         use CatalogRequest as Request;
         let model = match self {
             Self::Catalog(Catalog::Register(input)) => return Ok(Request::Register(input.load()?)),
+            Self::Catalog(Catalog::Dependents {
+                target,
+                version,
+                compare,
+                model,
+            }) => {
+                return Ok(Request::Dependents {
+                    target,
+                    version,
+                    compare,
+                    model,
+                });
+            }
             Self::Audit(Audit::List) => return Ok(Request::AuditList),
             Self::Ddl { request, key } => {
                 return Ok(Request::Ddl {

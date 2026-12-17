@@ -204,6 +204,81 @@ async fn describe(
 }
 
 impl Session {
+    async fn select(
+        &self,
+        transaction: &Transaction<'_>,
+        deployment: &Deployment,
+        filter: &Selection<'_>,
+        (ids, history): (&[&str], &[bool]),
+        projection: &str,
+        (after, after_id): (&str, &str),
+    ) -> Result<Vec<Row>, Error> {
+        let (sources, source_versions, versions, hashes) = deployment.deployed();
+        let sql = format!(
+            include_str!("objects.sql"),
+            names = self.directory.named_objects(),
+            projection = projection
+        );
+        Ok(transaction
+            .query(
+                &sql,
+                &[
+                    &deployment.workspace,
+                    &ids,
+                    &history,
+                    &filter.kind,
+                    &filter.name,
+                    &filter.id,
+                    &after,
+                    &after_id,
+                    &sources,
+                    &source_versions,
+                    &versions,
+                    &hashes,
+                    &filter.version,
+                    &(filter.limit + 1),
+                    &filter.catalog,
+                    &filter.schema,
+                ],
+            )
+            .await?)
+    }
+
+    /// 按详情规则解析调用者可描述的一张表在某个版本下的行；不可见与不存在不作区分。
+    pub(super) async fn table_version(
+        &self,
+        transaction: &Transaction<'_>,
+        deployment: &Deployment,
+        target: &str,
+        version: Option<i64>,
+    ) -> Result<Row, Error> {
+        let access = self.principal.access.as_ref().ok_or(Error::Forbidden)?;
+        let mut filter = CatalogRead::Describe { target, version }.selection()?;
+        filter.kind = Some("TABLE");
+        let (ids, history): (Vec<_>, Vec<_>) = access
+            .objects
+            .iter()
+            .filter(|grant| grant.describe)
+            .map(|grant| (grant.id.as_str(), grant.history))
+            .unzip();
+        if ids.is_empty() {
+            return Err(Error::NotFound);
+        }
+        let nil = Uuid::nil().to_string();
+        self.select(
+            transaction,
+            deployment,
+            &filter,
+            (&ids, &history),
+            "SELECT * FROM visible ORDER BY local_name,id",
+            ("", &nil),
+        )
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(Error::NotFound)
+    }
+
     pub async fn catalog_read(
         &self,
         deployment: &Deployment,
@@ -239,7 +314,6 @@ impl Session {
             Some(token) => cursors.resolve(token, &filter)?,
             None => (String::new(), Uuid::nil().to_string()),
         };
-        let (sources, source_versions, versions, hashes) = deployment.deployed();
         let mut client = self.directory.connect().await?;
         let transaction = client
             .build_transaction()
@@ -256,32 +330,14 @@ impl Session {
             }
             _ => "SELECT * FROM visible ORDER BY local_name,id",
         };
-        let sql = format!(
-            include_str!("objects.sql"),
-            names = self.directory.named_objects(),
-            projection = projection
-        );
-        let rows = transaction
-            .query(
-                &sql,
-                &[
-                    &deployment.workspace,
-                    &ids,
-                    &history,
-                    &filter.kind,
-                    &filter.name,
-                    &filter.id,
-                    &after,
-                    &after_id,
-                    &sources,
-                    &source_versions,
-                    &versions,
-                    &hashes,
-                    &filter.version,
-                    &(filter.limit + 1),
-                    &filter.catalog,
-                    &filter.schema,
-                ],
+        let rows = self
+            .select(
+                &transaction,
+                deployment,
+                &filter,
+                (&ids, &history),
+                projection,
+                (&after, &after_id),
             )
             .await?;
         match request {

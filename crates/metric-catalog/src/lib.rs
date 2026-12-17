@@ -18,8 +18,8 @@ pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
 pub use store::Registration;
 pub use store::managed::{
-    CatalogRead, Deployment, Lease, Outcome, Publication, Query, QueryStatus, RegisteredSource,
-    SourceBinding, Ticket,
+    CatalogRead, Dependents, Deployment, Lease, Outcome, Publication, Query, QueryStatus,
+    RegisteredSource, SourceBinding, Ticket,
 };
 pub use store::{ModelHead, RegisteredContract, Revision, Upgrade, VersionLineage};
 

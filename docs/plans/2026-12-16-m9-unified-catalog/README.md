@@ -126,7 +126,7 @@ locations    MEASURE
 | `SHOW CATALOGS`、`SHOW SCHEMAS` | `GET /v1/catalog/catalogs`、`GET /v1/catalog/schemas` | 仅列有权浏览的范围 |
 | `SHOW OBJECTS`、`SHOW TABLES`、`SHOW METRIC VIEWS` | `GET /v1/catalog/objects` | 同一分页接口按 Catalog、Schema、类型筛选。返回类型、名称、可见版本、状态和下一页游标 |
 | `DESCRIBE` | `GET /v1/catalog/objects/{target}` | 支持 UUID、短名和全名。可选固定版本，省略时遵循读者可见版本 |
-| `SHOW DEPENDENTS`（草案） | `GET /v1/catalog/objects/{id}/dependents` | 返回经授权的直接依赖及影响范围，不泄露隐藏对象 |
+| `metric catalog dependents` | `GET /v1/catalog/objects/{target}/dependents` | 以表为目标，返回经授权的直接依赖、两版差异及影响范围，不泄露隐藏对象。控制台 `SHOW DEPENDENTS` 未提供，见 [058](../../../specs/058-schema-evolution/spec.md) |
 | `USE CATALOG`、`USE SCHEMA` | SDK 保存已验证的会话默认值 | 后续请求显式提交上下文，服务端逐次校验。脚本可以直接使用全名 |
 | 临时 SQL | `POST /v2/assets/sql/{id}` | `namespace` 和 `sql` 一起提交，按完整名称解析已发布模型 |
 
@@ -146,7 +146,7 @@ locations    MEASURE
 | 055 `unified-discovery` | 054 | API、SDK、交互和批处理返回同一授权集合。跨页不泄露，旧 `\d` 不扩权 |
 | 056 `catalog-name-resolution` | 055 | 会话默认值和管理员配置的业务别名。两个 Schema 同名模型互不干扰，按 `reference` 权限固定表 UUID 和版本后可离线重编译 |
 | 057 `dynamic-source-binding` | 056、独立许可评审 | 不改代码接入第二张表，两个来源共享绑定号也不串表。缺证、过期、未授权、跨表计划均不执行业务查询 |
-| 058 `schema-evolution` | 057 | 变更影响、历史回放、并发刷新与回滚。删列能追溯受影响发布，旧模型不静默切换 |
+| [058 `schema-evolution`](../../../specs/058-schema-evolution/evidence.md) | 057 | 变更影响、历史回放、并发刷新与回滚。删列能追溯受影响发布，旧模型不静默切换 |
 | 059 `catalog-provider` | 058 | 提取适配接口，用测试服务模拟重复页、部分失败、权限变化和断点恢复 |
 | 060 `gravitino-integration` | 059，按需 | 只读接入，核对 Metalake 映射、类型和 Doris 实例兼容性 |
 | 061 `unity-catalog-integration` | 059，按需 | 只读接入，验证表类型、分页、授权和无法导入的模型 |
