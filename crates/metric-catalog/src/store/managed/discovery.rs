@@ -24,8 +24,14 @@ const PUBLISHED: &str = "
 
 impl Session {
     pub fn capabilities(&self, deployment: &Deployment) -> Result<Value, Error> {
-        self.authorize_managed(deployment)?;
         let access = self.principal.access.as_ref().ok_or(Error::Forbidden)?;
+        match self.authorize_managed(deployment) {
+            Err(Error::Forbidden) if self.directory.registry && !access.objects.is_empty() => {
+                return Ok(json!({"workspace":deployment.workspace,"discover":false,
+                    "read":false,"execute":false,"sql":false}));
+            }
+            result => result?,
+        }
         let grants = &self.principal.managed;
         Ok(
             json!({"workspace":deployment.workspace,"discover":access.discover,

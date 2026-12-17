@@ -8,6 +8,25 @@ pub enum Input {
 }
 
 pub fn scan(sql: &str) -> Input {
+    scan_with_comments(sql, |_, _| {})
+}
+
+pub(super) fn without_comments(sql: &str) -> std::borrow::Cow<'_, str> {
+    let mut cleaned = String::new();
+    let mut last = 0;
+    scan_with_comments(sql, |start, end| {
+        cleaned.push_str(&sql[last..start]);
+        cleaned.push(' ');
+        last = end;
+    });
+    if last == 0 {
+        return sql.into();
+    }
+    cleaned.push_str(&sql[last..]);
+    cleaned.into()
+}
+
+fn scan_with_comments(sql: &str, mut comment: impl FnMut(usize, usize)) -> Input {
     let bytes = sql.as_bytes();
     let mut pos = 0;
     let mut state = Input::Empty;
@@ -18,13 +37,16 @@ pub fn scan(sql: &str) -> Input {
             continue;
         }
         if rest.starts_with(b"--") {
+            let start = pos;
             pos += rest
                 .iter()
                 .position(|byte| *byte == b'\n')
                 .unwrap_or(rest.len());
+            comment(start, pos);
             continue;
         }
         if rest.starts_with(b"/*") {
+            let start = pos;
             let mut depth = 1;
             pos += 2;
             while pos < bytes.len() && depth > 0 {
@@ -41,6 +63,7 @@ pub fn scan(sql: &str) -> Input {
             if depth > 0 {
                 return Input::More;
             }
+            comment(start, pos);
             continue;
         }
         if state == Input::Complete {

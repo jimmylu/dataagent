@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 #[path = "governance/lifecycle.rs"]
 mod lifecycle;
+#[path = "governance/objects.rs"]
+mod objects;
 #[path = "governance/registration.rs"]
 mod registration;
 #[path = "governance/registry.rs"]

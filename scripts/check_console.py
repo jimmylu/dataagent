@@ -116,6 +116,13 @@ class Console(Terminal, unittest.TestCase):
             return 200, dict(workspace='shop', execute=True, discover=can_read, read=can_read, sql=can_read)
         if path.endswith('/published'):
             return 200, dict(models=[dict(name='inventory_metrics', publication=1)])
+        if path.startswith('/v1/catalog/objects'):
+            item = dict(object_id='daffbeef-1234-4567-89ab-012345678901', name='local.default.stock',
+                        kind='TABLE', version=1, status='registered')
+            if '/stock' in path:
+                return 200, dict(item, fields=[dict(role='COLUMN', ordinal=0, name='qty\x1b',
+                                                     type='int64', nullable=False)])
+            return 200, dict(objects=[item], next_cursor=None)
         if path.endswith('/inventory_metrics'):
             return 200, dict(name='inventory_metrics', publication=1, revision=1, dimensions=['region'],
                              measures=['stock'], queries=[dict(name='regional', sql=SQL)])
@@ -159,6 +166,41 @@ class Console(Terminal, unittest.TestCase):
 
     def shell(self, *args):
         self.open_terminal([BIN, *args], self.env)
+
+    def test_object_discovery(self):
+        self.mode = 'runner'
+        command = 'show tables in local.default limit 1;'
+        page = json.loads(self.batch('-c', command))
+        self.assertEqual(page['objects'][0]['name'], 'local.default.stock')
+        request = self.calls[-1]
+        self.assertEqual(request[0], 'GET')
+        self.assertIn('/v1/catalog/objects?', request[1])
+        self.assertIn('kind=TABLE', request[1])
+        self.assertIn('limit=1', request[1])
+        detail = self.batch('-f', '-', '--format', 'table', body='describe stock version 1;')
+        self.assertIn('qty\\u{1b}', detail)
+        self.assertNotIn('\x1b', detail)
+        self.assertEqual(self.calls[-1][1], '/v1/catalog/objects/stock?version=1')
+        for invalid in ['SHOW TABLES LIMIT 0', 'SHOW VIEWS', 'DESCRIBE ../stock', 'DESCRIBE stock VERSION -1']:
+            self.batch('-c', invalid, code=2)
+        self.assertEqual(len(self.calls), 2)
+        self.batch('-f', '-', body='-- report\n/* scope */ SHOW TABLES LIMIT 1; -- done\n')
+        self.assertEqual(self.calls[-1], request)
+        self.shell()
+        self.wait('metric>')
+        self.send(command + '\r')
+        self.wait('local.default.stock')
+        self.assertEqual(self.calls[-1], request)
+        self.send('\\status\r')
+        self.wait('本次会话还没有查询')
+        self.assertTrue(all(call[0] == 'GET' for call in self.calls))
+        self.send('\\run inventory_metrics.regional\r')
+        self.wait('12.60')
+        query_id = self.calls[-1][1].split('/')[-1]
+        self.send(command + '\r')
+        self.wait('local.default.stock')
+        self.send('\\status\r')
+        self.wait(query_id + ' · cancelled')
 
     def test_entry_and_connection(self):
         self.assertIn('INVALID_ARGUMENTS', self.batch(code=2))

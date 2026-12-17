@@ -24,6 +24,8 @@ Rust 语义层后端提供 HTTP 和 CLI。输入包括 Spark metric view 0.1 结
 SELECT region, warehouse FROM inventory_metrics GROUP BY region, warehouse;
 ```
 
+受管目录升级到格式 5 并[按对象授权](docs/operations.md#配置统一目录发现)后，输入 `SHOW OBJECTS;` 同时查看物理表和指标模型。用 `DESCRIBE local.default.inventory_snapshots;` 查看字段。脚本可用 `metric -c 'SHOW TABLES' --format json`。详情见[统一目录发现](docs/integration.md#统一目录发现)。业务 SQL 的 `FROM` 仍只接受单段模型名。
+
 ## 独立服务交付
 
 [M8 交付路线图](docs/plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](specs/044-server-client-split/spec.md) 开始。服务端和客户端可分别构建，默认通过回环 HTTP 通信。
@@ -60,7 +62,7 @@ export METRIC_CATALOG_ADDR=127.0.0.1:8080
 bin/metric compile --request examples/request.json
 ```
 
-默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需 PostgreSQL 格式 4。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
+默认只启动离线编译和探活。`--enable-query` 开启[独立查询](#doris-查询-http-api)，`--enable-catalog --enable-managed` 开启[受管服务](#发布与固定版本查询)，后者另需 PostgreSQL 目录格式 4 或 5。两者互斥。`/readyz` 只报告编译可用，接流量前须验证实际登记查询和审计状态。Unix 下 SIGINT 或 SIGTERM 会停止监听并等待在途 HTTP 请求。服务管理器仍需设置停机时限。下文源码示例从仓库根目录运行。
 
 [045 数据库配置](specs/045-database-network/spec.md) 默认连接 `127.0.0.1`。在可信隔离网络内，给 `metric-server` 增加 `--allow-private-databases`，可在 `METRIC_CATALOG_CONFIG.database.host`、`METRIC_DORIS_CONFIG.host` 或 `METRIC_MANAGED_CONFIG.bindings[].reader.host` 指定私网 IPv4 或解析到唯一允许 IPv4 的主机名。数据库未启用 TLS，明文 HTTP 仍限回环。密码可通过 `METRIC_CATALOG_PASSWORD_FILE` 与 `METRIC_DORIS_PASSWORD_FILE` 分别挂载，详见[网络、密码与绑定升级](docs/operations.md#数据库网络与密码)。
 

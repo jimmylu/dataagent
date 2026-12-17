@@ -191,6 +191,27 @@ JSON
 
 返回 `unbound` 表示目录已记录结构，尚无执行许可。`unsupported` 列保留原生类型，不能用于编译。每张表最多采集 512 列，列名、类型及附加信息共限 64 KiB。超时后用相同键和正文重试。需要重新采集时使用新键并把 `expected_version` 换为上一次的 `version`。若出现 `CONFLICT`，先核对幂等键、版本和表是否被重建。同名重建须另用逻辑名登记并重新审核。停用时移除采集配置和授权，保留历史记录。
 
+### 配置统一目录发现
+
+先核对受管目录为格式 5。已有表和模型都能授权，无需开启 Doris 表采集。由管理员在 PostgreSQL 目录库中查出目标工作区的对象 ID。将 `shop` 换成实际工作区。
+
+```sql
+SELECT local_name, kind, object_id
+FROM metric.objects
+WHERE workspace = 'shop'
+ORDER BY local_name;
+```
+
+在 `METRIC_CATALOG_CONFIG` 的目标身份 `access` 内添加 `objects`，保留原有配置项。下面是一个仅允许列举与描述指定表的 `access` 示例。将 UUID 换为查到的值。
+
+```json
+{"objects":[{"id":"daffbeef-1234-4567-89ab-012345678901","discover":true,"describe":true}]}
+```
+
+每个 ID 只写一次，使用带连字符的小写形式。`discover` 允许列举，`describe` 允许凭名称或 ID 查看字段。至少选一项。默认只展示表的最新登记或模型当前有效发布。仅为需要查看草稿和历史的维护者追加 `"history":true`。目录授权不要求 `sources` 中包含执行来源，也不授予业务查询权限。
+
+停服重启后，用目标身份运行 `metric -c 'SHOW OBJECTS'`，再用 `DESCRIBE` 核对字段。仅授予描述时列表会返回 `FORBIDDEN`。撤权时移除对应项并重启，旧游标随进程失效。回退到不支持该字段的版本前移除 `objects`。
+
 ## 4. 配置与托管
 
 通过受保护的进程环境注入，禁用命令追踪和环境转储。密码、Bearer 令牌、原始请求与查询结果不得进入日志。`METRIC_CATALOG_CONFIG` 内含令牌，也须按密钥管理。每个身份使用不同的 32—128 位随机 ASCII 字母数字串，可用 `openssl rand -hex 32` 生成。配置变更及轮换需要停服重启。

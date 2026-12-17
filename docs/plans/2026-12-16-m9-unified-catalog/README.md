@@ -6,7 +6,7 @@
 
 企业接入第二张业务表时，数据工程师应能通过 CLI 注册它，指标作者能在同一目录找到表和已有指标、查看字段、创建模型。发布者核验 Doris 绑定后，消费者就能查询新模型。对受支持的表和计算，这条路径无需修改 Rust 枚举、重新编译或为每张表重发服务镜像。
 
-建议分两次交付核心能力。052—055 先让用户看见并理解资产。056—058 再让受支持的新表从注册走到实际查询。外部目录按需要接入，独立安装只依赖已有 PostgreSQL 和 Doris。已落实 [052 领域规则](../../../specs/052-catalog-domain/spec.md) 和 [053 格式 5 注册](../../../specs/053-catalog-registry/spec.md)。其余接口和验收目标仍为草案。
+建议分两次交付核心能力。052—055 先让用户看见并理解资产。056—058 再让受支持的新表从注册走到实际查询。外部目录按需要接入，独立安装只依赖已有 PostgreSQL 和 Doris。已落实 [052 领域规则](../../../specs/052-catalog-domain/spec.md)、[053 格式 5 注册](../../../specs/053-catalog-registry/spec.md)、[054 Doris 元数据采集](../../../specs/054-doris-metadata-discovery/spec.md) 和 [055 统一发现](../../../specs/055-unified-discovery/spec.md)。其余接口和验收目标仍为草案。
 
 ## 1. 请评审的选择
 
@@ -104,7 +104,7 @@ erDiagram
 
 ## 5. 用户入口与兼容性
 
-**以下交互仅用于评审。** 055 先覆盖列表和详情，056 引入会话命名空间与模型解析。`REGISTER TABLE` 等 SQL 外观可后续映射到注册 API，054 优先提供结构化命令，避免把连接信息写进 SQL。
+**以下多命名空间示例仅用于评审。** 055 仅支持 `local.default` 的列表和详情，实际语法见[集成手册](../../integration.md#统一目录发现)。056 引入会话命名空间与模型解析。054 使用 `metric catalog register`，避免把连接信息写进 SQL。
 
 ```text
 metric> SHOW OBJECTS IN production.inventory;

@@ -8,9 +8,12 @@ use crate::{Directory, Error, Session, Snapshot, parse_request as parse, valid_n
 
 mod discovery;
 mod governance;
+mod objects;
 mod publish;
 mod query;
 pub use governance::{Lease, Outcome, QueryStatus};
+pub use objects::CatalogRead;
+pub(crate) use objects::Cursors;
 pub use query::{Query, Ticket};
 
 pub struct Deployment {

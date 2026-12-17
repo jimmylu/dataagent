@@ -89,6 +89,9 @@ impl Shell {
                 println!("\\edit 模型.查询名 编辑示例");
             }
         }
+        println!(
+            "目录按对象授权   SHOW OBJECTS;   SHOW TABLES;   SHOW METRIC VIEWS;   DESCRIBE 名称;"
+        );
         println!("\\? 帮助   \\q 退出");
     }
 
@@ -265,17 +268,14 @@ pub async fn run(client: Console, session: Session) -> rustyline::Result<()> {
             Input::Complete => {
                 editor.add_history_entry(sql.as_str())?;
                 if let Some(shell) = editor.helper_mut() {
-                    if shell.session.sql {
-                        execute(
-                            &shell.client,
-                            Query::Sql(&sql),
-                            Format::Table,
-                            &mut shell.last,
-                        )
-                        .await;
-                    } else {
-                        println!("当前账号没有临时 SQL 权限。[FORBIDDEN]");
-                    }
+                    super::statement(
+                        &shell.client,
+                        &sql,
+                        Format::Table,
+                        shell.session.sql,
+                        &mut shell.last,
+                    )
+                    .await;
                 }
             }
         }

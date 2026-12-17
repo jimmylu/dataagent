@@ -17,7 +17,9 @@ pub use change::Report;
 pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
 pub use store::Registration;
-pub use store::managed::{Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket};
+pub use store::managed::{
+    CatalogRead, Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket,
+};
 pub use store::{ModelHead, Revision, Upgrade, VersionLineage};
 
 #[cfg(test)]
@@ -118,6 +120,33 @@ struct Access {
     models: Vec<String>,
     discover: bool,
     read: bool,
+    objects: Vec<ObjectGrant>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ObjectGrant {
+    id: String,
+    #[serde(default)]
+    discover: bool,
+    #[serde(default)]
+    describe: bool,
+    #[serde(default)]
+    history: bool,
+}
+
+fn valid_id(value: &str) -> bool {
+    uuid::Uuid::parse_str(value).is_ok_and(|id| !id.is_nil() && id.to_string() == value)
+}
+
+impl Access {
+    fn valid(&self) -> bool {
+        let mut ids = BTreeSet::new();
+        self.models.iter().all(|name| valid_name(name))
+            && self.objects.iter().all(|grant| {
+                (grant.discover || grant.describe) && valid_id(&grant.id) && ids.insert(&grant.id)
+            })
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -138,6 +167,7 @@ struct Grants {
 }
 
 struct Principal {
+    cursors: store::managed::Cursors,
     workspace: String,
     actor: String,
     write: bool,
@@ -237,7 +267,7 @@ impl Directory {
                 || identity
                     .access
                     .as_ref()
-                    .is_some_and(|access| access.models.iter().any(|name| !valid_name(name)))
+                    .is_some_and(|access| !access.valid())
                 || !(32..=128).contains(&identity.token.len())
                 || !identity
                     .token
@@ -248,6 +278,7 @@ impl Directory {
             }
             let digest = Sha256::digest(identity.token).into();
             let principal = Principal {
+                cursors: Default::default(),
                 workspace: identity.workspace,
                 actor: identity.actor,
                 write: identity.write,

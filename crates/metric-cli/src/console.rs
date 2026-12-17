@@ -11,6 +11,7 @@ use std::{
 
 mod config;
 mod editor;
+mod objects;
 mod output;
 mod statement;
 
@@ -49,7 +50,23 @@ pub async fn batch(sql: Option<String>, file: Option<PathBuf>, format: Option<Fo
         Ok((_, client)) => client,
         Err(hint) => return format.error("INVALID_CONFIG", &hint, None, 1),
     };
-    execute(&client, Query::Sql(&sql), format, &mut None).await
+    statement(&client, &sql, format, true, &mut None).await
+}
+
+async fn statement(
+    client: &Console,
+    sql: &str,
+    format: Format,
+    allow_sql: bool,
+    last: &mut Option<String>,
+) -> ExitCode {
+    if let Some(result) = objects::dispatch(client, sql, format).await {
+        return result;
+    }
+    if !allow_sql {
+        return format.error("FORBIDDEN", "当前账号没有临时 SQL 权限。", None, 2);
+    }
+    execute(client, Query::Sql(sql), format, last).await
 }
 
 async fn execute(

@@ -3,6 +3,9 @@ use serde_json::json;
 
 use crate::{CatalogRequest, Client, Endpoint, Failure, QueryId, model::valid_name, send};
 
+mod objects;
+pub use objects::{DirectoryResult, Discovery, Field, Object};
+
 pub const SQL_LIMIT: usize = 16 * 1024;
 
 #[derive(Deserialize)]

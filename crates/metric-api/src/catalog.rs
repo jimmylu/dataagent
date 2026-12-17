@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use metric_catalog::{DdlResult, Directory, Error};
+use metric_catalog::{CatalogRead, DdlResult, Directory, Error};
 use metric_compiler::contract::MAX_REQUEST_BYTES;
 use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
@@ -47,6 +47,10 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
     if managed.is_some() {
         router = router
             .route("/v1/catalog/tables", post(handle))
+            .route("/v1/catalog/catalogs", get(handle))
+            .route("/v1/catalog/schemas", get(handle))
+            .route("/v1/catalog/objects", get(handle))
+            .route("/v1/catalog/objects/{target}", get(handle))
             .route("/v1/assets/session", get(handle))
             .route("/v1/assets/published", get(handle))
             .route("/v1/assets/published/{name}", get(handle))
@@ -133,6 +137,48 @@ fn unique<'header>(headers: &'header HeaderMap, name: &str) -> Option<&'header s
 
 type Params = BTreeMap<String, String>;
 
+fn catalog_read<'input>(
+    route: &str,
+    path: &'input Params,
+    params: &'input Params,
+) -> Result<CatalogRead<'input>, Error> {
+    let value = |key: &str| params.get(key).map(String::as_str);
+    let number = |key: &str| {
+        value(key)
+            .map(|raw| {
+                if !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(Error::Invalid);
+                }
+                raw.parse::<i64>().map_err(|_| Error::Invalid)
+            })
+            .transpose()
+    };
+    let only = |keys: &[&str]| params.keys().all(|key| keys.contains(&key.as_str()));
+    match route {
+        "/v1/catalog/catalogs" if params.is_empty() => Ok(CatalogRead::Catalogs),
+        "/v1/catalog/schemas" if only(&["catalog"]) && value("catalog") == Some("local") => {
+            Ok(CatalogRead::Schemas)
+        }
+        "/v1/catalog/objects"
+            if only(&["catalog", "schema", "kind", "name", "limit", "cursor"])
+                && value("catalog").unwrap_or("local") == "local"
+                && value("schema").unwrap_or("default") == "default" =>
+        {
+            Ok(CatalogRead::Objects {
+                kind: value("kind"),
+                name: value("name"),
+                limit: number("limit")?.unwrap_or(100),
+                cursor: value("cursor"),
+            })
+        }
+        _ if only(&["version"]) => Ok(CatalogRead::Describe {
+            target: path.get("target").ok_or(Error::Invalid)?,
+            version: number("version")?,
+        }),
+        _ => Err(Error::Invalid),
+    }
+}
+
 async fn handle(
     State(service): State<Arc<Service>>,
     path: Result<Path<Params>, PathRejection>,
@@ -177,9 +223,23 @@ async fn handle(
     let operation = async {
         let Path(path) = path.map_err(|_| Error::Invalid)?;
         let name = path.get("name").map(String::as_str);
+        let route = request.uri().path();
+        if request.method() != Method::POST && route.starts_with("/v1/catalog/") {
+            let managed = service.managed.as_ref().ok_or(Error::NotFound)?;
+            let Query(pairs) = Query::<Vec<(String, String)>>::try_from_uri(request.uri())
+                .map_err(|_| Error::Invalid)?;
+            let mut params = Params::new();
+            for (key, value) in pairs {
+                if params.insert(key, value).is_some() {
+                    return Err(Error::Invalid);
+                }
+            }
+            let read = catalog_read(route, &path, &params)?;
+            let body = session.catalog_read(&managed.deployment, read).await?;
+            return Ok(Json(body).into_response());
+        }
         let Query(mut params) =
             Query::<Params>::try_from_uri(request.uri()).map_err(|_| Error::Invalid)?;
-        let route = request.uri().path();
         if route == "/v1/assets/session"
             || route == "/v1/assets/published"
             || route.starts_with("/v1/assets/published/")

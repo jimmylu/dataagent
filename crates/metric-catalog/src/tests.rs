@@ -4,6 +4,34 @@ use serde_json::{Value, json};
 mod domain;
 
 #[test]
+fn object_grants() -> Result<(), Error> {
+    let mut config = configuration();
+    let id = "daffbeef-1234-4567-89ab-012345678901";
+    let grant = json!({"id":id,"describe":true});
+    for invalid in [
+        json!([grant, grant]),
+        json!([{"id":id,"history":true}]),
+        json!([{"id":"invalid","discover":true}]),
+        json!([{"id":id.to_uppercase(),"discover":true}]),
+        json!([{"id":uuid::Uuid::nil().to_string(),"discover":true}]),
+        json!([{"id":id,"discover":true,"read":true}]),
+    ] {
+        config["identities"][0]["access"] = json!({"objects":invalid});
+        assert!(matches!(
+            Directory::new(&config.to_string(), "secret"),
+            Err(Error::Invalid)
+        ));
+    }
+    config["identities"][0]["access"] = json!({"objects":[grant]});
+    let directory = Directory::new(&config.to_string(), "secret")?;
+    assert_eq!(
+        directory.authenticate(TOKEN)?.model("sales"),
+        Err(Error::NotFound)
+    );
+    Ok(())
+}
+
+#[test]
 fn registry_contract_validation() -> Result<(), Error> {
     let config: Config = serde_json::from_value(configuration()).map_err(|_| Error::Invalid)?;
     let mut table = config

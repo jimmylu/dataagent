@@ -47,6 +47,26 @@ curl -fsS -H 'Content-Type: application/json' --data-binary @examples/request.js
 
 编译请求由 `input_dialect`、`semantic_profile`、`metric_view`、`catalog` 和 `query` 组成。使用包内样例的方言和 profile，`metric_view.definition` 为 YAML 原文，`catalog.tables` 提供有序列。业务代码应读取 `output_schema`，不要解析 `logical_plan.text`。编译不会查询 Doris，编译成功后仍须通过独立的执行许可检查。
 
+### 统一目录发现
+
+受管格式 5 使用[独立的对象授权](operations.md#配置统一目录发现)。在控制台逐条输入以下语句，或用 `bin/metric -c 'SHOW OBJECTS LIMIT 10' --format json`。`\d` 仍列出可执行发布。目录读取不申请查询编号，也不会改变 `\status` 的目标。
+
+```sql
+SHOW CATALOGS;
+SHOW SCHEMAS IN local;
+SHOW OBJECTS IN local.default LIMIT 10;
+SHOW TABLES;
+SHOW METRIC VIEWS;
+DESCRIBE inventory_metrics;
+DESCRIBE local.default.inventory_snapshots VERSION 1;
+```
+
+列表包含 `objects` 和 `next_cursor`。游标非空时，在原语句分号前加 `AFTER`、空格和游标值。保持同一身份与筛选条件。每个身份保留最近 128 个游标，五分钟过期。服务重启或游标失效后从第一页重新读取。分页期间目录可能发生变化。
+
+`DESCRIBE` 也可直接使用 `object_id`。表按最新登记显示，模型按有效发布显示。持有历史权限时默认显示最新保存版本，可指定版本号。详情仅含摘要和 `fields`，没有定义、登记 SQL 和物理路径。旧版本或未授权对象返回 `NOT_FOUND`，无枚举授权时 `SHOW` 返回 `FORBIDDEN`。
+
+SDK 调用 `metric_client::console::Console::discover`，传入 `Discovery` 枚举，返回 `DirectoryResult`。HTTP 使用 Bearer 令牌，GET 路径和参数见 [055 接口合同](../specs/055-unified-discovery/spec.md#接口)。
+
 ### 远程接入
 
 Compose 默认只在既有隔离网络提供 `https://metric-api:8443`。以下示例假定调用方能在该网络中解析并访问服务。独立工作站需使用部署方提供的可路由地址和匹配的证书，宿主机的 `localhost` 默认没有映射。客户端运行无需 Docker。
