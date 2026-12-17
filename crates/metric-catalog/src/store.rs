@@ -4,6 +4,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 
+pub(crate) mod external;
 mod graph;
 mod lifecycle;
 pub(crate) mod managed;
@@ -39,7 +40,7 @@ impl From<tokio_postgres::Error> for Error {
 }
 
 impl Directory {
-    async fn connect(&self) -> Result<Client, Error> {
+    pub(crate) async fn connect(&self) -> Result<Client, Error> {
         let (client, connection) = tokio::time::timeout(
             std::time::Duration::from_secs(3),
             self.database.connect(NoTls),
@@ -74,7 +75,7 @@ impl Directory {
     }
 }
 
-fn valid_key(key: &str) -> bool {
+pub(crate) fn valid_key(key: &str) -> bool {
     (1..=64).contains(&key.len())
         && key
             .bytes()

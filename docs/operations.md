@@ -237,6 +237,36 @@ COMMIT;
 
 模型作者需要引用已登记表时，在该表 UUID 的 `access.objects` 项中添加 `"reference":true`，重启后生效。该权限允许作者在获准维护的模型中使用指定表的编译字段。它独立于列举、描述和执行权限。撤权后该身份也不能读取引用此表的快照。
 
+### 可选安装外部目录同步表（059）
+
+[059](../specs/059-catalog-provider/spec.md) 只交付目录层的适配接口与同步引擎，没有 HTTP、SDK 或 CLI 入口，也不接入任何真实外部目录。安装这些表是为 060、061 的适配器做准备，本身不改变现有行为：没有登记实例时服务不探测这些表，未安装也能照常启动。
+
+先核对目录库为格式 5，备份并停服。用库所有者在仓库根目录启动 `psql`，连接目标目录库。脚本可重复执行，已有数据不变；标记版本不是 1 时脚本中止，不会覆盖。
+
+```sql
+\set ON_ERROR_STOP on
+\i crates/metric-catalog/external.sql
+GRANT SELECT ON metric.sync_format TO metric_service;
+GRANT SELECT, INSERT ON metric.sync_events, metric.sync_blocks TO metric_service;
+GRANT SELECT, INSERT, UPDATE ON metric.provider_instances, metric.sync_runs,
+    metric.sync_work, metric.external_observations, metric.external_refs TO metric_service;
+```
+
+按表授权，不要给服务角色 `DELETE` 或 `TRUNCATE`，也不要依赖安装前的全表授权。缺表、缺列、缺索引、缺标记、标记版本不符或缺任一项权限时，登记实例会返回不可用，补齐后恢复。
+
+操作者需要 `managed.sync` 才能启动、等待和取消同步；查看状态需要 `managed.sync` 或 `managed.audit`，读取脱敏审计需要 `managed.audit`。两项默认关闭，改配置后重启生效。审计只有动作、结果、错误类别和计数，不含对象名、游标或远端报文。
+
+**回退。** 先停止发起新同步，等运行中的作业结束或取消，停用已登记的实例，再从配置中删除 `managed.sync`（旧版本拒绝未知字段，写成 `false` 也不行）。附加表和格式 5 留在库里，旧版本不读取它们。需要撤回数据库权限时对上面三条 `GRANT` 逐条 `REVOKE`。
+
+**清理。** 同步服务停止后，由库所有者执行离线清理，可重复执行：
+
+```sql
+\set ON_ERROR_STOP on
+\i crates/metric-catalog/external-cleanup.sql
+```
+
+脚本每批最多 500 行、逐批提交，不能放在事务块里，输出每张表的批次与合计。它只处理终态已满 7 天的作业（任务队列、未被选中的暂存观测、未成为提交快照的候选索引、检查点内容）和满 90 天的审计事件。作业行及其幂等键与终态、每个成功作业的最终快照及其指向的观测、全部隔离记录、实例行、运行中的作业都保留。脚本运行期间临时建立并在结束时删除索引 `external_refs_cleanup`；中途中断后重跑即可，重跑会删除残留的索引。已提交的观测历史不随清理回收，占用会随同步次数增长。
+
 ## 4. 配置与托管
 
 通过受保护的进程环境注入，禁用命令追踪和环境转储。密码、Bearer 令牌、原始请求与查询结果不得进入日志。`METRIC_CATALOG_CONFIG` 内含令牌，也须按密钥管理。每个身份使用不同的 32—128 位随机 ASCII 字母数字串，可用 `openssl rand -hex 32` 生成。配置变更及轮换需要停服重启。

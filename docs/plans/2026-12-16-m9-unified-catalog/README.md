@@ -147,7 +147,7 @@ locations    MEASURE
 | 056 `catalog-name-resolution` | 055 | 会话默认值和管理员配置的业务别名。两个 Schema 同名模型互不干扰，按 `reference` 权限固定表 UUID 和版本后可离线重编译 |
 | 057 `dynamic-source-binding` | 056、独立许可评审 | 不改代码接入第二张表，两个来源共享绑定号也不串表。缺证、过期、未授权、跨表计划均不执行业务查询 |
 | [058 `schema-evolution`](../../../specs/058-schema-evolution/evidence.md) | 057 | 变更影响、历史回放、并发刷新与回滚。删列能追溯受影响发布，旧模型不静默切换 |
-| 059 `catalog-provider` | 058 | 提取适配接口，用测试服务模拟重复页、部分失败、权限变化和断点恢复 |
+| [059 `catalog-provider`](../../../specs/059-catalog-provider/evidence.md) | 058 | 提取适配接口，用测试服务模拟重复页、部分失败、权限变化和断点恢复 |
 | 060 `gravitino-integration` | 059，按需 | 只读接入，核对 Metalake 映射、类型和 Doris 实例兼容性 |
 | 061 `unity-catalog-integration` | 059，按需 | 只读接入，验证表类型、分页、授权和无法导入的模型 |
 | 062 `semantic-interoperability` | 有真实交换样本，按需 | 对比外部指标、Ossie 与本地 YAML 的语义差异，产出支持矩阵和拒绝样本 |

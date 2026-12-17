@@ -10,8 +10,10 @@ use sha2::{Digest, Sha256};
 mod change;
 mod ddl;
 pub mod domain;
+pub mod provider;
 mod snapshot;
 mod store;
+mod sync;
 
 pub use change::Report;
 pub use ddl::DdlResult;
@@ -22,6 +24,10 @@ pub use store::managed::{
     RegisteredSource, SourceBinding, Ticket,
 };
 pub use store::{ModelHead, RegisteredContract, Revision, Upgrade, VersionLineage};
+pub use sync::{ExternalRef, SyncEvent, SyncHook, SyncRun, SyncStatus};
+
+#[cfg(test)]
+extern crate self as metric_catalog;
 
 #[cfg(test)]
 mod tests;
@@ -169,6 +175,7 @@ struct Grants {
     audit: bool,
     recover: bool,
     retire: bool,
+    sync: bool,
 }
 
 struct Principal {
@@ -210,6 +217,7 @@ pub struct Directory {
     identities: BTreeMap<[u8; 32], Arc<Principal>>,
     planners: Arc<tokio::sync::Semaphore>,
     sources: BTreeMap<(String, String, i64), Table>,
+    external: sync::Registry,
 }
 
 impl Directory {
@@ -307,6 +315,7 @@ impl Directory {
             identities,
             sources,
             planners: Arc::new(tokio::sync::Semaphore::new(4)),
+            external: sync::Registry::default(),
         })
     }
 

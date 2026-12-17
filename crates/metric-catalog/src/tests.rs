@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 mod domain;
 mod evolution;
+mod provider;
 
 #[test]
 fn object_grants() -> Result<(), Error> {
