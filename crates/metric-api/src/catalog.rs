@@ -13,6 +13,7 @@ use metric_compiler::contract::MAX_REQUEST_BYTES;
 use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
 
+mod external;
 mod managed;
 use managed::Managed;
 pub use managed::{
@@ -54,6 +55,14 @@ async fn routes(directory: Directory, managed: Option<Arc<Managed>>) -> Result<R
             .route("/v1/catalog/objects", get(handle))
             .route("/v1/catalog/objects/{target}", get(handle))
             .route("/v1/catalog/objects/{target}/dependents", get(handle))
+            .route("/v1/catalog/external/{instance}", get(handle))
+            .route("/v1/catalog/external/{instance}/sync", post(handle))
+            .route(
+                "/v1/catalog/external/{instance}/sync/{run}",
+                get(handle).delete(handle),
+            )
+            .route("/v1/catalog/external/{instance}/events", get(handle))
+            .route("/v1/catalog/external/{instance}/objects", get(handle))
             .route("/v1/assets/session", get(handle))
             .route("/v1/assets/published", get(handle))
             .route("/v1/assets/published/{name}", get(handle))
@@ -228,7 +237,9 @@ async fn handle(
     let slots = if controls {
         &service.controls
     } else if request.method() == Method::GET
-        && path.as_ref().is_ok_and(|path| path.contains_key("id"))
+        && path
+            .as_ref()
+            .is_ok_and(|path| path.contains_key("id") || path.contains_key("run"))
     {
         &service.status
     } else {
@@ -249,6 +260,7 @@ async fn handle(
         (&Method::POST, "check") => "check",
         (&Method::POST, "revoke") => "revoke",
         (&Method::POST, "recover") => "recover",
+        (&Method::POST, "sync") => "sync",
         (&Method::POST, _) => "query",
         (_, "audit") => "audit",
         _ => "read",
@@ -256,6 +268,10 @@ async fn handle(
     let operation = async {
         let Path(path) = path.map_err(|_| Error::Invalid)?;
         let name = path.get("name").map(String::as_str);
+        if request.uri().path().starts_with(external::PREFIX) {
+            let (parts, body) = request.into_parts();
+            return external::respond(&session, &path, parts, body).await;
+        }
         let route = request.uri().path();
         if request.method() != Method::POST && route.starts_with("/v1/catalog/") {
             let managed = service.managed.as_ref().ok_or(Error::NotFound)?;

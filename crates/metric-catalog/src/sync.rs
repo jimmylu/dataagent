@@ -83,6 +83,32 @@ pub struct ExternalRef {
     pub visible: bool,
 }
 
+/// 对调用者可见的一条外部描述。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalObject {
+    pub ref_no: i64,
+    pub name: String,
+    pub observed_at: Option<String>,
+    /// 规范化载荷；单条超过一页预算时为 `None`。
+    pub payload: Option<String>,
+}
+
+/// 外部描述的一页。`snapshot` 是已提交作业的序号，翻页期间变化即冲突。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalPage {
+    pub state: String,
+    pub snapshot: i64,
+    pub objects: Vec<ExternalObject>,
+    /// 下一页的起点引用号；已读到末尾时为 `None`。
+    pub next: Option<i64>,
+}
+
+/// 一页外部描述的载荷预算，留出客户端 256 KiB 应答上限内的包装余量。
+const PAGE_BYTES: usize = 192 << 10;
+/// 一次读取至多扫描的引用数；不可见引用也计入。
+const PAGE_SCAN: usize = 10_000;
+const SCAN_BATCH: i64 = 1000;
+
 /// 测试用的写入点观察钩子。生产部署不设置。
 #[doc(hidden)]
 pub trait SyncHook: Send + Sync {
@@ -247,7 +273,10 @@ impl Directory {
             .external
             .find(workspace, instance)
             .ok_or(Error::NotFound)?;
-        self.committed_refs(&entry, workspace, after, limit).await
+        Ok(self
+            .committed_refs(&entry, workspace, after, limit)
+            .await?
+            .refs)
     }
 
     #[doc(hidden)]
@@ -331,6 +360,89 @@ impl Session {
             .await?;
         entry.wake.notify_waiters();
         Ok(found)
+    }
+
+    /// 读取本操作者的一次作业，不等待。
+    pub async fn sync_run(&self, instance: &str, run: &str) -> Result<SyncRun, Error> {
+        self.external(instance, false)?;
+        let principal = &self.principal;
+        self.directory
+            .observe_sync(&principal.workspace, instance, &principal.actor, run)
+            .await
+    }
+
+    /// 已提交且当前可见的外部描述，按引用号升序。需要 `external` 授权；
+    /// 不可见、被隔离或实例不可信时对应描述不出现，也不给出原因。
+    pub async fn external_objects(
+        &self,
+        instance: &str,
+        after: i64,
+        limit: i64,
+        snapshot: Option<i64>,
+    ) -> Result<ExternalPage, Error> {
+        if !self.principal.managed.external {
+            return Err(Error::Forbidden);
+        }
+        if !valid_name(instance)
+            || after < 0
+            || !(1..=100).contains(&limit)
+            || snapshot.is_some_and(|seq| seq < 0)
+        {
+            return Err(Error::Invalid);
+        }
+        let workspace = &self.principal.workspace;
+        let entry = self
+            .directory
+            .external
+            .find(workspace, instance)
+            .ok_or(Error::NotFound)?;
+        let mut page = ExternalPage {
+            state: String::new(),
+            snapshot: 0,
+            objects: Vec::new(),
+            next: None,
+        };
+        let (mut cursor, mut expected, mut scanned, mut bytes) = (after, snapshot, 0, 0);
+        loop {
+            let batch = self
+                .directory
+                .committed_refs(&entry, workspace, cursor, SCAN_BATCH)
+                .await?;
+            if expected.is_some_and(|seq| seq != batch.seq) {
+                return Err(Error::Conflict);
+            }
+            expected = Some(batch.seq);
+            page.snapshot = batch.seq;
+            page.state = batch.state.tag().to_owned();
+            let exhausted = batch.refs.len() < SCAN_BATCH as usize;
+            for found in batch.refs {
+                if let (true, Some(payload)) = (found.visible, found.payload) {
+                    let full = page.objects.len() as i64 == limit
+                        || (!page.objects.is_empty() && bytes + payload.len() > PAGE_BYTES);
+                    if full {
+                        page.next = Some(cursor);
+                        return Ok(page);
+                    }
+                    let payload = (payload.len() <= PAGE_BYTES).then_some(payload);
+                    bytes += payload.as_ref().map_or(0, String::len);
+                    page.objects.push(ExternalObject {
+                        ref_no: found.ref_no,
+                        name: found.name,
+                        observed_at: found.observed_at,
+                        payload,
+                    });
+                }
+                cursor = found.ref_no;
+                scanned += 1;
+            }
+            if exhausted {
+                return Ok(page);
+            }
+            if scanned >= PAGE_SCAN {
+                page.next = Some(cursor);
+                return Ok(page);
+            }
+        }
     }
 
     pub async fn sync_status(&self, instance: &str) -> Result<SyncStatus, Error> {

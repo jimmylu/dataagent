@@ -95,6 +95,25 @@ SELECT region FROM metrics GROUP BY region;
 
 响应的 `changes` 逐列给出 `added`、`removed`、`changed`。`dependents` 逐个模型版本给出 `publications`（`current`、`superseded`、`revoked`）、`columns`、`verdict`（`review` 或 `breaking`）、`reasons` 和 `affected` 路径。只列出调用者可读定义的模型，空列表不代表没有依赖。判定覆盖模型定义和登记查询，不含临时 SQL，`review` 也不代表旧发布仍可执行。授权、错误码和字段含义见 [058 接口合同](../specs/058-schema-evolution/spec.md#接口)。
 
+### 同步和查看外部目录
+
+部署方[登记了 Gravitino 实例](operations.md#可选接入-gravitino060)后，有 `managed.sync` 的操作者可以把外部目录的表描述只读同步到本地索引，有 `managed.external` 的身份可以读取同步结果。外部描述只用于查看：不能在模型里引用，不参与发布和查询，也不代表调用者在外部目录里有权限。
+
+```sh
+bin/metric catalog sync start lake --key sync-20261218   # 返回作业号，不等待完成
+bin/metric catalog sync status lake --run <作业号>        # 轮询到 state 不再是 running
+bin/metric catalog sync status lake                      # 实例状态、最近一次作业、失败类别计数
+bin/metric catalog external lake --limit 50              # 已同步且可见的表及字段
+bin/metric catalog sync events lake                      # 脱敏审计，需 managed.audit
+bin/metric catalog sync cancel lake <作业号>
+```
+
+`sync start` 每次用新的 `--key`。作业结束后用同一个键重放会返回原作业，不重跑；作业还在运行时重放返回 `CONFLICT`，此时用作业号轮询，丢了作业号可从 `sync status lake` 的 `running.id` 取回。只有发起者能查看和取消自己的作业。
+
+`external` 按引用号分页：响应里的 `next` 不为空时，用 `--after <next>` 读下一页，并带上首页返回的 `--snapshot`。翻页期间同步提交了新结果会返回 `CONFLICT`，从头重读即可。每个对象给出 `namespace`（目录、Schema）、`name`、`kind`、`fields`（名称、类型文本、可空、位置）和 `unknown`。实例状态 `state` 为 `fresh`、`stale`、`expired`、`never_synced` 或 `untrusted`；实例不可信、对象被隔离或在外部被撤权时，对应描述不出现，响应不说明原因。字段类型是 Gravitino 报告的类型文本，[不能当作 Doris 列类型使用](../specs/060-gravitino-integration/spec.md#实测依据)。
+
+HTTP 路径为 `/v1/catalog/external/{instance}`（状态）、`…/sync`（`POST`，必须带 `Idempotency-Key`，无正文，返回 202）、`…/sync/{run}`（`GET`、`DELETE`）、`…/events` 和 `…/objects`，只在受管模式提供。SDK 为 `CatalogRequest::External`。授权、参数范围和错误码见 [060 接口合同](../specs/060-gravitino-integration/spec.md#目录层与产品入口)。
+
 ### 远程接入
 
 Compose 默认只在既有隔离网络提供 `https://metric-api:8443`。以下示例假定调用方能在该网络中解析并访问服务。独立工作站需使用部署方提供的可路由地址和匹配的证书，宿主机的 `localhost` 默认没有映射。客户端运行无需 Docker。

@@ -103,6 +103,10 @@ pub struct ProviderInstance {
     /// 服务端绑定修订号；凭据轮换等不改变其他字段的变化用它升代。
     #[serde(default = "revision")]
     pub revision: i64,
+    /// 远端绑定的摘要（64 位小写十六进制），由服务端按端点等不在本结构内的配置计算。
+    /// 未设置时不进入规范文本，059 登记的实例摘要不变。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<String>,
 }
 
 fn alias(value: &str) -> bool {
@@ -165,7 +169,13 @@ impl ProviderInstance {
             && self.tls_roots.iter().all(|root| alias(root))
             && !self.allowed_hosts.is_empty()
             && self.allowed_hosts.iter().all(|name| host(name))
-            && self.revision >= 1;
+            && self.revision >= 1
+            && self.binding.as_deref().is_none_or(|binding| {
+                binding.len() == 64
+                    && binding
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            });
         if valid { Ok(self) } else { Err(Error::Invalid) }
     }
 

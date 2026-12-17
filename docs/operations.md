@@ -239,7 +239,7 @@ COMMIT;
 
 ### 可选安装外部目录同步表（059）
 
-[059](../specs/059-catalog-provider/spec.md) 只交付目录层的适配接口与同步引擎，没有 HTTP、SDK 或 CLI 入口，也不接入任何真实外部目录。安装这些表是为 060、061 的适配器做准备，本身不改变现有行为：没有登记实例时服务不探测这些表，未安装也能照常启动。
+[059](../specs/059-catalog-provider/spec.md) 交付目录层的适配接口与同步引擎，入口和第一个真实适配器由 [060](#可选接入-gravitino060) 提供。安装这些表本身不改变现有行为：没有登记实例时服务不探测这些表，未安装也能照常启动。
 
 先核对目录库为格式 5，备份并停服。用库所有者在仓库根目录启动 `psql`，连接目标目录库。脚本可重复执行，已有数据不变；标记版本不是 1 时脚本中止，不会覆盖。
 
@@ -266,6 +266,51 @@ GRANT SELECT, INSERT, UPDATE ON metric.provider_instances, metric.sync_runs,
 ```
 
 脚本每批最多 500 行、逐批提交，不能放在事务块里，输出每张表的批次与合计。它只处理终态已满 7 天的作业（任务队列、未被选中的暂存观测、未成为提交快照的候选索引、检查点内容）和满 90 天的审计事件。作业行及其幂等键与终态、每个成功作业的最终快照及其指向的观测、全部隔离记录、实例行、运行中的作业都保留。脚本运行期间临时建立并在结束时删除索引 `external_refs_cleanup`；中途中断后重跑即可，重跑会删除残留的索引。已提交的观测历史不随清理回收，占用会随同步次数增长。
+
+### 可选接入 Gravitino（060）
+
+[060](../specs/060-gravitino-integration/spec.md) 把 Apache Gravitino 的一个 Metalake 作为只读外部目录接入：服务只发 `GET`，把表名和字段描述同步到上一节的附加表，供有授权的身份查看。它不写回 Gravitino，不把外部表变成可引用、可发布或可查询的对象。只在 Gravitino `2.0.x`、`jdbc-doris` 目录上实测过，其他版本和目录类型在同步时被拒绝并阻断实例。
+
+前提：目录库为格式 5，已按上一节安装附加表并授权，服务以 `--enable-catalog --enable-managed` 运行。只开 `--enable-catalog` 时给出下面的配置，服务拒绝启动。
+
+通过 `METRIC_PROVIDERS_CONFIG`（或 `METRIC_PROVIDERS_CONFIG_FILE`，文件至多 256 KiB）给出实例：
+
+```json
+{"providers":[{
+  "workspace":"shop",
+  "endpoint":"https://gravitino.internal:8433",
+  "metalake":"lakehouse",
+  "generation":0,
+  "instance":{"id":"lake","kind":"gravitino","scope":[["doris_lab","sales"]],
+    "identity_mode":"name","credential_ref":"lake-reader",
+    "tls_roots":["corp-ca"],"allowed_hosts":["gravitino.internal"]}
+}]}
+```
+
+- `scope` 的每一项是 `[目录]` 或 `[目录, Schema]`，至多涉及 16 个目录。只同步范围内的表。
+- `credential_ref` 是别名，实际值从 `METRIC_PROVIDER_CREDENTIAL_<别名>` 或其 `_FILE` 读取，必须是完整的 `Authorization` 值（`Basic …` 或 `Bearer …`）。别名转大写并把 `-` 换成 `_`，上例为 `METRIC_PROVIDER_CREDENTIAL_LAKE_READER`。服务不获取或刷新令牌。
+- `tls_roots` 的每个别名对应 `METRIC_PROVIDER_ROOT_<别名>_FILE`，其值是 PEM 文件路径（至多 1 MiB）。HTTPS 只信任这些根，要求 TLS 1.3。明文 `http://` 只允许回环地址字面量，也必须给出一个信任根别名和文件。
+- 端点主机必须在 `allowed_hosts` 中，地址策略与数据库相同：默认只允许回环，加 `--allow-private-databases` 后允许私网 IPv4 和解析到单一私网地址的名称，公网地址拒绝。地址在启动时解析一次并固定，不走代理，不跟随重定向。
+- `generation` 是预期的配置代次。首次登记填 0。之后只要改了端点、Metalake、范围或其他实例字段，就要填 `metric catalog sync status <实例>` 显示的当前 `generation`，登记后代次加一，旧描述立即不可见，直到重新全量同步成功。配置没变时该值被忽略。
+- 只轮换凭据内容不会升代。若新旧凭据在外部的权限不同，请同时递增实例的 `revision` 并给出当前代次，强制重新全量。
+
+配置无效、缺凭据或信任根、附加表不可用、代次不符时服务不启动，错误信息不含配置内容。至多 16 个实例。
+
+给操作者授权后重启生效，三项均默认关闭、互相独立：`managed.sync`（启动、查看、取消自己的同步），`managed.audit`（查看状态与脱敏审计），`managed.external`（读取外部描述）。用法见[集成说明](integration.md#同步和查看外部目录)。
+
+**排查。** `metric catalog sync status <实例>` 的 `state` 与 `failures` 给出脱敏的类别，不含远端报文：
+
+| 现象 | 含义与处理 |
+|---|---|
+| `untrusted`，类别 `auth` 或 `permission_denied` | 凭据被拒、证书校验失败，或服务账号不是 Metalake 成员。全部外部描述不可见。修复凭据或信任根后重新同步 |
+| `untrusted`，类别 `unsupported` | 版本不是 `2.0.x`，或范围内的目录不是在用的 `jdbc-doris` |
+| 作业 `failed`，类别 `transient` 或 `timeout`，实例 `stale` | Gravitino 或其后端 Doris 不可达。上次成功的结果保留，恢复后重新同步 |
+| 个别表不出现 | 服务账号对该表无权，或 Gravitino 无法给出该表详情（实测带 NGRAM_BF 索引的表如此）。只隔离该表 |
+| `expired` | 距上次成功全量超过 `stale_after`（默认 24 小时），描述不再展示，重新同步 |
+
+Gravitino 经 `jdbc-doris` 报告的列类型并不可靠：实测 `ARRAY`、`MAP`、`STRUCT` 被报告为 `integer`，`HLL`、`VARIANT`、`IPV4`、`IPV6` 被报告为未知外部类型。外部描述只能用于浏览，登记 Doris 表仍走[表注册](#可选开启-doris-表注册)。
+
+**回退。** 取消运行中的同步，删除 `METRIC_PROVIDERS_CONFIG` 及相关凭据变量，从身份配置中删除 `managed.external` 与 `managed.sync`（旧版本拒绝未知字段），再换回旧版本。已同步的数据留在附加表里，旧版本不读取，可按上一节清理。
 
 ## 4. 配置与托管
 

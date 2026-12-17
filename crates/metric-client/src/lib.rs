@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 pub mod console;
 mod model;
-pub use model::{CatalogRequest, Write};
+pub use model::{CatalogRequest, ExternalRequest, Write};
 
 pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
 const MAX_RESPONSE_BYTES: usize = MAX_REQUEST_BYTES + 1024;

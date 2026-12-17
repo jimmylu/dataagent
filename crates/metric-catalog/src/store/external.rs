@@ -977,7 +977,7 @@ impl Directory {
         workspace: &str,
         after: i64,
         limit: i64,
-    ) -> Result<Vec<ExternalRef>, Error> {
+    ) -> Result<Committed, Error> {
         let instance = entry.instance.id.as_str();
         let client = self.connect().await?;
         let rows = client
@@ -1009,7 +1009,8 @@ impl Directory {
                            AND (b.scope='instance'
                              OR (b.scope='identity' AND b.target=r.identity)
                              OR (b.scope='prefix' AND (b.target=r.namespace
-                                 OR starts_with(r.namespace,left(b.target,-1) || ',')))))
+                                 OR starts_with(r.namespace,left(b.target,-1) || ','))))),
+                     i.committed_seq
                  FROM i LEFT JOIN metric.external_refs r
                      ON r.workspace=i.workspace AND r.instance=i.instance
                     AND r.run_id=i.committed_run AND r.scan_id=i.committed_scan AND r.ref_no > $3
@@ -1034,6 +1035,7 @@ impl Directory {
             completed,
         );
         let inflight = head.try_get::<_, Option<&str>>(6)?.map(uncertain);
+        let seq = head.try_get(22)?;
         let mut found = Vec::new();
         for row in &rows {
             let Some(ref_no) = row.try_get::<_, Option<i64>>(8)? else {
@@ -1077,8 +1079,19 @@ impl Directory {
                 visible: shown,
             });
         }
-        Ok(found)
+        Ok(Committed {
+            state,
+            seq,
+            refs: found,
+        })
     }
+}
+
+/// 一次语句快照里的实例状态、已提交作业序号与一批引用。
+pub(crate) struct Committed {
+    pub(crate) state: InstanceState,
+    pub(crate) seq: i64,
+    pub(crate) refs: Vec<ExternalRef>,
 }
 
 /// 实例阻断优先，其次从未成功全量、全量到期，最后看最近终态。

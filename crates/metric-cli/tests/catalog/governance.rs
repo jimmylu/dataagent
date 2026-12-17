@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 #[path = "governance/evolution.rs"]
 mod evolution;
+#[path = "governance/external.rs"]
+mod external;
 #[path = "governance/lifecycle.rs"]
 mod lifecycle;
 #[path = "governance/objects.rs"]

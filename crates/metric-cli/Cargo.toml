@@ -19,6 +19,7 @@ tokio.workspace = true
 uuid = { version = "=1.29.3", features = ["v4"] }
 metric-compiler = { path = "../metric-compiler" }
 metric-api = { path = "../metric-api" }
+metric-providers = { path = "../metric-providers" }
 axum.workspace = true
 datafusion = { version = "=55.2.0", default-features = false }
 mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }

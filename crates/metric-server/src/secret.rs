@@ -18,6 +18,11 @@ fn file(path: &Path, limit: u64) -> Result<String, &'static str> {
     Ok(value)
 }
 
+/// 读取一个大小受限的非空文本文件，供信任根等非口令材料使用。
+pub fn text(path: &Path, limit: u64) -> Option<String> {
+    file(path, limit).ok()
+}
+
 pub fn config(name: &str) -> Result<String, &'static str> {
     const INVALID_CONFIG: &str = "目录配置无效";
     match (env::var_os(name), env::var_os(format!("{name}_FILE"))) {

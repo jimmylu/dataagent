@@ -2358,6 +2358,7 @@ dependencies = [
  "metric-api",
  "metric-client",
  "metric-compiler",
+ "metric-providers",
  "mysql",
  "rustyline",
  "serde",
@@ -2413,6 +2414,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "metric-providers"
+version = "0.1.0"
+dependencies = [
+ "metric-catalog",
+ "metric-db-host",
+ "metric-tls",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "metric-server"
 version = "0.1.0"
 dependencies = [
@@ -2424,6 +2440,7 @@ dependencies = [
  "metric-catalog",
  "metric-db-host",
  "metric-doris",
+ "metric-providers",
  "metric-tls",
  "serde",
  "serde_json",

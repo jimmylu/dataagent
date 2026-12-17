@@ -24,7 +24,9 @@ pub use store::managed::{
     RegisteredSource, SourceBinding, Ticket,
 };
 pub use store::{ModelHead, RegisteredContract, Revision, Upgrade, VersionLineage};
-pub use sync::{ExternalRef, SyncEvent, SyncHook, SyncRun, SyncStatus};
+pub use sync::{
+    ExternalObject, ExternalPage, ExternalRef, SyncEvent, SyncHook, SyncRun, SyncStatus,
+};
 
 #[cfg(test)]
 extern crate self as metric_catalog;
@@ -176,6 +178,7 @@ struct Grants {
     recover: bool,
     retire: bool,
     sync: bool,
+    external: bool,
 }
 
 struct Principal {

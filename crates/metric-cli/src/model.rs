@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use metric_client::{CatalogRequest, Write};
+use metric_client::{CatalogRequest, ExternalRequest, Write};
 
 use crate::input::{InputError, read};
 
@@ -36,6 +36,45 @@ pub enum Catalog {
         compare: Option<i64>,
         #[arg(long, help = "只看一个模型")]
         model: Option<String>,
+    },
+    #[command(about = "启动、查看或取消外部目录实例的同步", subcommand)]
+    Sync(Sync),
+    #[command(about = "读取外部目录实例已同步且可见的表描述，用 --after 继续翻页")]
+    External {
+        #[arg(help = "部署配置中登记的实例名")]
+        instance: String,
+        #[arg(long, help = "上一页返回的 next")]
+        after: Option<i64>,
+        #[arg(long, help = "每页对象数，1 到 100")]
+        limit: Option<i64>,
+        #[arg(long, help = "首页返回的 snapshot；同步提交了新结果时拒绝继续翻页")]
+        snapshot: Option<i64>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Sync {
+    #[command(about = "启动一次同步并返回作业号，不等待完成；同一 --key 重放得到同一作业")]
+    Start {
+        instance: String,
+        #[arg(long)]
+        key: String,
+    },
+    #[command(about = "查看实例的同步状态；给出 --run 时查看自己发起的一次作业")]
+    Status {
+        instance: String,
+        #[arg(long, help = "作业号")]
+        run: Option<String>,
+    },
+    #[command(about = "取消自己发起的运行中作业；已结束的作业返回原结果")]
+    Cancel { instance: String, run: String },
+    #[command(about = "列出实例的同步审计事件，需审计权限")]
+    Events {
+        instance: String,
+        #[arg(long, help = "只看序号大于该值的事件")]
+        after: Option<i64>,
+        #[arg(long, help = "每页事件数，1 到 100")]
+        limit: Option<i64>,
     },
 }
 
@@ -138,6 +177,41 @@ impl Commands {
                     compare,
                     model,
                 });
+            }
+            Self::Catalog(Catalog::External {
+                instance,
+                after,
+                limit,
+                snapshot,
+            }) => {
+                return Ok(Request::External {
+                    instance,
+                    request: ExternalRequest::Objects {
+                        after,
+                        limit,
+                        snapshot,
+                    },
+                });
+            }
+            Self::Catalog(Catalog::Sync(sync)) => {
+                let (instance, request) = match sync {
+                    Sync::Start { instance, key } => (instance, ExternalRequest::Start { key }),
+                    Sync::Status {
+                        instance,
+                        run: Some(run),
+                    } => (instance, ExternalRequest::Run { run }),
+                    Sync::Status {
+                        instance,
+                        run: None,
+                    } => (instance, ExternalRequest::Status),
+                    Sync::Cancel { instance, run } => (instance, ExternalRequest::Cancel { run }),
+                    Sync::Events {
+                        instance,
+                        after,
+                        limit,
+                    } => (instance, ExternalRequest::Events { after, limit }),
+                };
+                return Ok(Request::External { instance, request });
             }
             Self::Audit(Audit::List) => return Ok(Request::AuditList),
             Self::Ddl { request, key } => {

@@ -3,6 +3,7 @@ use metric_db_host::Resolver;
 use std::net::SocketAddr;
 
 mod binding;
+mod providers;
 mod secret;
 mod tls;
 
@@ -47,7 +48,10 @@ async fn routes(options: &Options) -> Result<axum::Router, Box<dyn std::error::E
             .await
             .map_err(|_| "目录配置无效")?;
         let catalog = if options.enable_managed {
+            providers::register(&directory, &mut resolver).await?;
             binding::managed(directory, &mut resolver).await?
+        } else if providers::configured() {
+            return Err(providers::NEEDS_MANAGED.into());
         } else {
             metric_api::catalog_routes(directory)
                 .await

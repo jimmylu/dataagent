@@ -11,6 +11,11 @@ pub enum CatalogRequest {
         compare: Option<i64>,
         model: Option<String>,
     },
+    /// 外部目录实例的同步与只读描述。
+    External {
+        instance: String,
+        request: ExternalRequest,
+    },
     AuditList,
     Ddl {
         request: Vec<u8>,
@@ -70,6 +75,99 @@ pub enum CatalogRequest {
 pub struct Write {
     pub request: Vec<u8>,
     pub key: String,
+}
+
+pub enum ExternalRequest {
+    /// 启动同步；同一键重放得到同一作业。
+    Start {
+        key: String,
+    },
+    Run {
+        run: String,
+    },
+    Cancel {
+        run: String,
+    },
+    Status,
+    Events {
+        after: Option<i64>,
+        limit: Option<i64>,
+    },
+    /// 已提交且可见的外部描述；`snapshot` 用于在翻页期间固定同一次提交。
+    Objects {
+        after: Option<i64>,
+        limit: Option<i64>,
+        snapshot: Option<i64>,
+    },
+}
+
+/// 本地校验后拼出外部目录入口的方法与地址；任何一项不合法都不发起请求。
+fn external_url(
+    origin: &str,
+    instance: &str,
+    request: &ExternalRequest,
+) -> Result<(reqwest::Method, String), Failure> {
+    use ExternalRequest as Request;
+    use reqwest::Method;
+    if !valid_name(instance) {
+        return Err(Failure::Input);
+    }
+    let base = format!("{origin}/v1/catalog/external/{instance}");
+    let run_url = |run: &str| {
+        uuid::Uuid::parse_str(run)
+            .is_ok_and(|id| id.to_string() == run)
+            .then(|| format!("{base}/sync/{run}"))
+            .ok_or(Failure::Input)
+    };
+    let paged = |tail: &str, pairs: &[(&str, Option<i64>)]| {
+        let mut url = format!("{base}/{tail}");
+        for (index, (key, value)) in pairs
+            .iter()
+            .filter_map(|(key, value)| Some((key, (*value)?)))
+            .enumerate()
+        {
+            let floor = i64::from(*key == "limit");
+            if value < floor || (*key == "limit" && value > 100) {
+                return Err(Failure::Input);
+            }
+            url.push(if index == 0 { '?' } else { '&' });
+            url.push_str(&format!("{key}={value}"));
+        }
+        Ok(url)
+    };
+    Ok(match request {
+        Request::Start { key }
+            if (1..=64).contains(&key.len())
+                && key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')) =>
+        {
+            (Method::POST, format!("{base}/sync"))
+        }
+        Request::Run { run } => (Method::GET, run_url(run)?),
+        Request::Cancel { run } => (Method::DELETE, run_url(run)?),
+        Request::Status => (Method::GET, base),
+        Request::Events { after, limit } => (
+            Method::GET,
+            paged("events", &[("after", *after), ("limit", *limit)])?,
+        ),
+        Request::Objects {
+            after,
+            limit,
+            snapshot,
+        } => (
+            Method::GET,
+            paged(
+                "objects",
+                &[
+                    ("after", *after),
+                    ("limit", *limit),
+                    ("snapshot", *snapshot),
+                ],
+            )?,
+        ),
+        Request::Start { .. } => return Err(Failure::Input),
+    })
 }
 
 pub(super) fn valid_name(name: &str) -> bool {
@@ -158,6 +256,14 @@ impl Client {
                 compare,
                 model.as_deref(),
             )?),
+            Command::External { instance, request } => {
+                let (method, url) = external_url(origin, &instance, &request)?;
+                let builder = client.request(method, url);
+                match request {
+                    ExternalRequest::Start { key } => builder.header("Idempotency-Key", key),
+                    _ => builder,
+                }
+            }
             Command::AuditList => client.get(format!("{origin}/v1/assets/audit")),
             Command::Ddl { request, key } => {
                 let builder = self.post(format!("{origin}/v1/assets/ddl"), request)?;
