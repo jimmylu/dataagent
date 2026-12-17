@@ -3,6 +3,23 @@ use serde_json::{Value, json};
 
 mod domain;
 
+#[test]
+fn registry_contract_validation() -> Result<(), Error> {
+    let config: Config = serde_json::from_value(configuration()).map_err(|_| Error::Invalid)?;
+    let mut table = config
+        .sources
+        .into_iter()
+        .next()
+        .ok_or(Error::Invalid)?
+        .table;
+    assert!(metric_compiler::validate_table(&table).is_ok());
+    table.columns[0].data_type = "unknown".into();
+    assert!(metric_compiler::validate_table(&table).is_err());
+    table.columns.clear();
+    assert!(metric_compiler::validate_table(&table).is_err());
+    Ok(())
+}
+
 const TOKEN: &str = "01234567890123456789012345678901";
 
 #[tokio::test]

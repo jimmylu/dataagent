@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 #[path = "governance/lifecycle.rs"]
 mod lifecycle;
+#[path = "governance/registry.rs"]
+mod registry;
 
 const PEER: &str = "2123456789abcdef0123456789abcdef";
 
@@ -25,6 +27,28 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn restore_backup(&mut self) -> TestResult {
+        self.run("CREATE DATABASE restored")?;
+        let port = self.port.to_string();
+        let connection = ["-h", &self.cluster.0, "-p", &port, "-U", "postgres"];
+        let backup = format!("{}/before.dump", self.cluster.0);
+        for (program, args) in [
+            (
+                "pg_dump",
+                vec!["-Fc", "-n", "metric", "-f", &backup, "postgres"],
+            ),
+            (
+                "pg_restore",
+                vec!["--exit-on-error", "-d", "restored", &backup],
+            ),
+        ] {
+            let output = Command::new(program).args(connection).args(args).output()?;
+            assert!(output.status.success(), "{output:?}");
+        }
+        self.config["database"]["dbname"] = json!("restored");
+        Ok(())
+    }
+
     fn run(&self, script: &str) -> TestResult {
         sql(&self.cluster, &self.port.to_string(), script)
     }

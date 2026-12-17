@@ -68,7 +68,6 @@ impl Deployment {
 
 impl Directory {
     pub async fn check_managed(&mut self, deployment: &Deployment) -> Result<Lease, Error> {
-        self.check_version(4).await?;
         if self
             .identities
             .values()
@@ -92,6 +91,10 @@ impl Directory {
             )
             .await?;
         let lease = Lease::acquire(self, deployment, client).await?;
+        self.registry = self.check_version(&[4, 5]).await? == 5;
+        if self.registry {
+            self.check_registry().await?;
+        }
         self.lifecycle = true;
         Ok(lease)
     }

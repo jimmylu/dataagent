@@ -7,7 +7,9 @@ use tokio_postgres::{Client, GenericClient, NoTls, Row, Transaction};
 mod graph;
 mod lifecycle;
 pub(crate) mod managed;
+mod registry;
 pub use graph::VersionLineage;
+pub use registry::Upgrade;
 
 use super::{Directory, Draft, Error, MAX_REQUEST_BYTES, Session, Snapshot, valid_name};
 
@@ -25,8 +27,11 @@ pub struct ModelHead {
 }
 
 impl From<tokio_postgres::Error> for Error {
-    fn from(_: tokio_postgres::Error) -> Self {
-        Self::Unavailable
+    fn from(error: tokio_postgres::Error) -> Self {
+        match error.code().map(|code| code.code()) {
+            Some("MV053") => Self::Conflict,
+            _ => Self::Unavailable,
+        }
     }
 }
 
@@ -45,23 +50,24 @@ impl Directory {
     }
 
     pub async fn check(&self) -> Result<(), Error> {
-        self.check_version(2).await
+        self.check_version(&[2]).await.map(|_| ())
     }
 
-    pub(super) async fn check_version(&self, version: i32) -> Result<(), Error> {
+    pub(super) async fn check_version(&self, supported: &[i32]) -> Result<i32, Error> {
         let client = self.connect().await?;
-        client
-            .query_one(
-                "SELECT version FROM metric.format WHERE version=$1",
-                &[&version],
-            )
-            .await?;
+        let version = client
+            .query_one("SELECT version FROM metric.format", &[])
+            .await?
+            .try_get(0)?;
+        if !supported.contains(&version) {
+            return Err(Error::Unavailable);
+        }
         client.batch_execute(
             "SELECT workspace,name,revision,actor,is_create,request_key,request_hash,snapshot,checksum,created_at
              FROM metric.revisions LIMIT 0;
              SELECT workspace,source_id,version,table_contract FROM metric.source_versions LIMIT 0"
         ).await?;
-        Ok(())
+        Ok(version)
     }
 }
 
@@ -275,9 +281,14 @@ impl Session {
         let permit = Arc::clone(&directory.planners)
             .try_acquire_owned()
             .map_err(|_| Error::Unavailable)?;
-        let snapshot = tokio::task::spawn_blocking(move || {
+        let (snapshot, fields) = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            directory.snapshot(&principal, draft)
+            let snapshot = directory.snapshot(&principal, draft)?;
+            let fields = directory
+                .registry
+                .then(|| registry::fields(&snapshot))
+                .transpose()?;
+            Ok::<_, Error>((snapshot, fields))
         })
         .await
         .map_err(|_| Error::Unavailable)??;
@@ -308,6 +319,9 @@ impl Session {
         if let Some(row) = row {
             graph::check_heads(&transaction, &snapshot).await?;
             pin_sources(&transaction, &snapshot).await?;
+            if let Some(fields) = fields {
+                registry::index(&transaction, &snapshot, revision, &fields).await?;
+            }
             transaction.commit().await?;
             return Ok(Revision {
                 revision,

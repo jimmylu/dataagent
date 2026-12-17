@@ -9,7 +9,7 @@
 | 编译 | `metric-server` | 仅本地编译，不需要数据库 |
 | 独立查询 | `metric-server --enable-query` | 一个 Doris 绑定，一个共享令牌，无持久任务历史 |
 | 纯目录 | `metric-server --enable-catalog` | PostgreSQL 格式 2，无执行权限 |
-| 受管服务 | `metric-server --enable-catalog --enable-managed` | PostgreSQL 格式 4 和 Doris，一个受管工作区与逻辑来源 |
+| 受管服务 | `metric-server --enable-catalog --enable-managed` | PostgreSQL 格式 4 或 5 和 Doris，一个受管工作区与逻辑来源 |
 
 查询和目录模式互斥。默认 HTTP 仅允许回环，编译和探活无需认证，须隔离同机不可信进程。远程调用使用[双向 TLS](#远程-api)。当前不支持公开互联网部署、跨节点仲裁或多副本故障转移。
 
@@ -105,7 +105,7 @@ bin/metric query --source local --request examples/inventory_snapshots.json
 | 纯目录格式 2 | 需要受管服务时从 `managed.sql` 开始 |
 | 040 已有发布表 | 从 `governance.sql` 开始 |
 | 041 格式 3 | 只执行 `upgrade-042.sql` |
-| 格式 4 | 核对权限和历史数据，禁止重跑初始化 |
+| 格式 4 或 5 | 核对权限和历史数据，禁止重跑初始化 |
 
 以下仅适用新空受管库，每次执行都检查退出状态。
 
@@ -125,6 +125,43 @@ GRANT SELECT, INSERT ON metric.bindings, metric.publications, metric.admissions,
   metric.completions, metric.events, metric.retirements TO metric_service;
 GRANT SELECT ON metric.query_state TO metric_service;
 ```
+
+### 可选升级到格式 5
+
+格式 4 可以继续使用。需要统一登记表、模型、字段和依赖时，再安排升级。先在隔离的格式 4 备份副本演练。工具随源码提供，从仓库根目录构建，SQL 已嵌入工具，勿单独运行 `registry*.sql`。
+
+1. 记录现有发布、已撤销发布、历史版本和使用各身份可见的模型。排空查询并处理待核查任务，停止服务，备份数据库和配套配置。保留旧程序。确认备份能恢复到空库。
+2. 在可通过回环访问该 PostgreSQL 实例的机器上，制作权限为 `0600` 的配置副本 `upgrade.json`。使用原来的 `sources` 和 `identities`。把 `database.host` 改为 `127.0.0.1`，核对端口和库名，把 `database.user` 改为拥有 `metric` 模式和表的角色。用独立的文件 `owner.password` 保存该角色的密码。不要将两个文件放进仓库。
+3. 在单独的 shell 中执行。将 `private_dir` 设为这两个文件所在的绝对目录。先核实连接的是演练副本。
+
+```sh
+cargo build --locked -p metric-catalog --example catalog_upgrade || exit 1
+export METRIC_CATALOG_CONFIG="$(cat "$private_dir/upgrade.json")"
+export METRIC_CATALOG_PASSWORD="$(cat "$private_dir/owner.password")"
+target/debug/examples/catalog_upgrade --check
+```
+
+`checked` 表示完整事务已试跑并回滚。`rejected` 表示未通过。检查是否仍有受管服务或未结任务，核对同工作区的逻辑表名是否与模型重名，同一个来源 ID 是否改名，同一个版本的表结构是否改变。逻辑表名必须是单段。遇到快照校验失败应先从可信备份核对，切勿直接改摘要。
+
+4. 检查通过后在同一 shell 执行升级，随后清除管理员凭据。工具会将配置中尚未使用的来源一同登记，不会新增执行绑定。`upgraded` 表示成功，`already upgraded` 表示已经是格式 5，不会重新导入。
+
+```sh
+target/debug/examples/catalog_upgrade --apply
+unset METRIC_CATALOG_CONFIG METRIC_CATALOG_PASSWORD
+```
+
+5. 用库所有者连接同一个库，核对版本和数量，再给服务账号增加新表权限。
+
+```sql
+SELECT version FROM metric.format;
+SELECT workspace,kind,count(*) FROM metric.objects GROUP BY workspace,kind;
+SELECT (SELECT count(*) FROM metric.object_versions) =
+       (SELECT count(*) FROM metric.revisions) + (SELECT count(*) FROM metric.source_versions) AS matched;
+GRANT SELECT, INSERT ON metric.catalogs, metric.schemas, metric.objects,
+  metric.object_versions, metric.object_fields, metric.dependencies TO metric_service;
+```
+
+6. 确认版本为 `5` 且 `matched` 为真。使用原服务账号和新程序启动，先核对第一步的记录，确认已撤销发布仍不可执行，再放开写入。升级前发生错误会回滚。若提交结果不明，先检查 `metric.format`。提交后需要退回旧版本时，在恢复写入前还原配套备份。若已有新增写入，先停写保全增量并对账，直接恢复旧备份会丢失这些记录。
 
 ## 4. 配置与托管
 

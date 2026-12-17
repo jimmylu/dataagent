@@ -240,6 +240,14 @@ pub struct ValidatedModel<'model> {
     catalog: &'model Catalog,
 }
 
+pub fn validate_table(table: &contract::Table) -> Result<(), CompileError> {
+    let parts = table.name.split('.').map(str::to_owned).collect::<Vec<_>>();
+    let catalog = Catalog {
+        tables: vec![table.clone()],
+    };
+    definition::bind_table(&parts, &catalog).map(|_| ())
+}
+
 pub fn validate_model(input: ModelInput<'_>) -> Result<ValidatedModel<'_>, CompileError> {
     Ok(ValidatedModel {
         definition: definition::bind(&input)?,

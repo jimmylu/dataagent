@@ -17,7 +17,7 @@ pub use change::Report;
 pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
 pub use store::managed::{Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket};
-pub use store::{ModelHead, Revision, VersionLineage};
+pub use store::{ModelHead, Revision, Upgrade, VersionLineage};
 
 #[cfg(test)]
 mod tests;
@@ -167,6 +167,7 @@ impl Principal {
 
 pub struct Directory {
     lifecycle: bool,
+    registry: bool,
     database: tokio_postgres::Config,
     identities: BTreeMap<[u8; 32], Arc<Principal>>,
     planners: Arc<tokio::sync::Semaphore>,
@@ -258,6 +259,7 @@ impl Directory {
         }
         Ok(Self {
             lifecycle: false,
+            registry: false,
             database: connection,
             identities,
             sources,

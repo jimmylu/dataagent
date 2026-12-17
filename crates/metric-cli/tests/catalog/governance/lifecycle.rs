@@ -255,24 +255,8 @@ fn upgrade_backup() -> TestResult {
     }
     fixture.run("INSERT INTO metric.events(workspace,actor,action,outcome) VALUES('shop','owner','prior','success');
         GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA metric TO catalog_test")?;
-    fixture.run("CREATE DATABASE restored")?;
+    fixture.restore_backup()?;
     let port = fixture.port.to_string();
-    let connection = ["-h", &fixture.cluster.0, "-p", &port, "-U", "postgres"];
-    let backup = format!("{}/before.dump", fixture.cluster.0);
-    for (program, args) in [
-        (
-            "pg_dump",
-            vec!["-Fc", "-n", "metric", "-f", &backup, "postgres"],
-        ),
-        (
-            "pg_restore",
-            vec!["--exit-on-error", "-d", "restored", &backup],
-        ),
-    ] {
-        let output = Command::new(program).args(connection).args(args).output()?;
-        assert!(output.status.success(), "{output:?}");
-    }
-    fixture.config["database"]["dbname"] = json!("restored");
     fixture.config["identities"][0]["managed"]
         .as_object_mut()
         .ok_or("grants")?
