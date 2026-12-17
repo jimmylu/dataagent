@@ -18,9 +18,10 @@ pub use ddl::DdlResult;
 use snapshot::{Draft, Snapshot};
 pub use store::Registration;
 pub use store::managed::{
-    CatalogRead, Deployment, Lease, Outcome, Publication, Query, QueryStatus, Ticket,
+    CatalogRead, Deployment, Lease, Outcome, Publication, Query, QueryStatus, RegisteredSource,
+    SourceBinding, Ticket,
 };
-pub use store::{ModelHead, Revision, Upgrade, VersionLineage};
+pub use store::{ModelHead, RegisteredContract, Revision, Upgrade, VersionLineage};
 
 #[cfg(test)]
 mod tests;
@@ -268,7 +269,10 @@ impl Directory {
             if !valid_name(&identity.workspace)
                 || !valid_name(&identity.actor)
                 || !actors.insert((identity.workspace.clone(), identity.actor.clone()))
-                || !identity.sources.iter().all(|id| valid_name(id))
+                || !identity
+                    .sources
+                    .iter()
+                    .all(|id| valid_name(id) || valid_id(id))
                 || identity
                     .access
                     .as_ref()

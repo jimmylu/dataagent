@@ -30,6 +30,61 @@ impl Directory {
     }
 }
 
+/// 部署配置声明的登记来源；启动时与 PostgreSQL 观测逐项核对。
+pub struct RegisteredContract {
+    pub object_id: String,
+    pub source_version: i64,
+    pub contract: Value,
+}
+
+impl Directory {
+    /// 校验每项登记来源的观测与合同，并返回目录中的来源主键。
+    pub async fn check_registered(
+        &self,
+        workspace: &str,
+        entries: &[RegisteredContract],
+    ) -> Result<Vec<String>, Error> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let client = self.connect().await?;
+        let format: i32 = client
+            .query_one("SELECT version FROM metric.format", &[])
+            .await?
+            .try_get(0)?;
+        if format != 5 {
+            return Err(Error::Invalid);
+        }
+        let mut ids = Vec::new();
+        for entry in entries {
+            if !crate::valid_id(&entry.object_id) || entry.source_version < 1 {
+                return Err(Error::Invalid);
+            }
+            let row = client
+                .query_opt(
+                    "SELECT v.source_id,s.table_contract,v.digest
+                 FROM metric.object_versions v
+                 JOIN metric.source_versions s USING(workspace,source_id,version)
+                 JOIN metric.objects o USING(workspace,object_id)
+                 WHERE v.workspace=$1 AND v.object_id=$2::text::uuid AND v.version=$3 AND o.kind='TABLE'",
+                    &[&workspace, &entry.object_id, &entry.source_version],
+                )
+                .await?
+                .ok_or(Error::Binding)?;
+            let raw: &str = row.try_get(1)?;
+            if row.try_get::<_, &[u8]>(2)? != &Sha256::digest(raw)[..] {
+                return Err(Error::Unavailable);
+            }
+            let stored: Value = serde_json::from_str(raw).map_err(|_| Error::Unavailable)?;
+            if stored != entry.contract {
+                return Err(Error::Binding);
+            }
+            ids.push(row.try_get::<_, String>(0)?);
+        }
+        Ok(ids)
+    }
+}
+
 impl Registration {
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         let input: Self = parse_request(bytes)?;

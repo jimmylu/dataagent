@@ -19,10 +19,12 @@ WITH candidates AS (
         JOIN metric.bindings binding ON
             (binding.workspace,binding.source_object_id,binding.source_version,binding.version)
             =(current_release.workspace,current_release.source_object_id,current_release.source_version,current_release.binding_version)
-        JOIN unnest($11::bigint[], $12::bytea[]) AS deployed(version, fingerprint)
-            ON deployed.version=binding.version AND deployed.fingerprint=binding.fingerprint
-        WHERE current_release.source_id=$9 AND current_release.source_version=$10
-        AND NOT EXISTS (
+        JOIN unnest($9::text[], $10::bigint[], $11::bigint[], $12::bytea[])
+            AS deployed(source_id, source_version, version, fingerprint)
+            ON deployed.source_id=current_release.source_id
+            AND deployed.source_version=current_release.source_version
+            AND deployed.version=binding.version AND deployed.fingerprint=binding.fingerprint
+        WHERE NOT EXISTS (
             SELECT FROM metric.events event
             WHERE event.workspace=obj.workspace AND event.object_id=obj.object_id
               AND event.publication=current_release.publication

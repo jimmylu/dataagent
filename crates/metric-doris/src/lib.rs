@@ -21,6 +21,8 @@ mod numeric;
 use numeric::{Output, parameters, wire_column};
 mod policy;
 pub use policy::{BoundReader, ItemsBinding};
+mod registered;
+pub use registered::{Contract, ContractColumn, POLICY as REGISTERED_POLICY, RegisteredBinding};
 mod text;
 pub use text::QueryResponse;
 

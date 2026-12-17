@@ -874,3 +874,217 @@ fn executes_readonly_queries() -> TestResult {
     }
     Ok(())
 }
+
+fn registered_contract() -> Contract {
+    let column = |name: &str| ContractColumn {
+        name: name.into(),
+        native_type: "bigint".into(),
+        mapped: "int64".into(),
+        precision: None,
+        scale: None,
+        nullable: true,
+        key: false,
+        extra: String::new(),
+    };
+    Contract {
+        name: "sales".into(),
+        connection: "warehouse".into(),
+        path: [
+            "internal".into(),
+            "readonly_lab".into(),
+            "sale_detail".into(),
+        ],
+        database_id: 11,
+        table_id: 22,
+        model: "DUP".into(),
+        columns: ["bucket", "qty", "buyer", "price"]
+            .into_iter()
+            .map(column)
+            .collect(),
+    }
+}
+
+fn registered_binding() -> RegisteredBinding {
+    RegisteredBinding {
+        contract: registered_contract(),
+        policy: REGISTERED_POLICY.into(),
+        evidence: "review-2026-12-17".into(),
+        expires_at: i64::MAX,
+        grain: Some(true),
+        columns: ["bucket", "qty", "buyer", "price"]
+            .into_iter()
+            .map(|name| (name.to_string(), true))
+            .collect(),
+    }
+}
+
+fn registered_request(query: &str) -> CompileRequest {
+    use metric_compiler::contract::{Catalog, Column, MetricViewInput, SEMANTIC_PROFILE, Table};
+    let column = |name: &str| Column {
+        name: name.into(),
+        data_type: "int64".into(),
+        nullable: true,
+    };
+    CompileRequest {
+        input_dialect: "postgresql".into(),
+        semantic_profile: SEMANTIC_PROFILE.into(),
+        metric_view: MetricViewInput {
+            name: "sales_metrics".into(),
+            definition: "version: 0.1\nsource: sales\ndimensions:\n  - name: bucket\n    expr: bucket\n  - name: label\n    expr: CASE WHEN bucket > 1 THEN 1 ELSE 0 END\nmeasures:\n  - name: units\n    expr: SUM(qty)\n  - name: entries\n    expr: COUNT(qty)\n  - name: rows\n    expr: COUNT(*)\n  - name: buyers\n    expr: COUNT(DISTINCT buyer)\n  - name: revenue\n    expr: SUM(qty * price)\n  - name: mean\n    expr: AVG(qty)\n".into(),
+        },
+        catalog: Catalog {
+            tables: vec![Table {
+                name: "sales".into(),
+                columns: ["bucket", "qty", "buyer", "price"]
+                    .into_iter()
+                    .map(column)
+                    .collect(),
+            }],
+        },
+        query: query.into(),
+    }
+}
+
+fn registered_reader(binding: RegisteredBinding) -> Result<BoundReader, Error> {
+    LocalReader::new(1, "unused", LIMITS)?.bind_registered(binding)
+}
+
+#[test]
+fn registered_plan_policy() -> TestResult {
+    const GROUPED: &str = "SELECT bucket, MEASURE(units) AS total, MEASURE(entries) AS n FROM sales_metrics GROUP BY bucket";
+    const GLOBAL: &str = "SELECT MEASURE(units) AS total, MEASURE(rows) AS n, MEASURE(buyers) AS b FROM sales_metrics";
+    const DIMENSIONS: &str = "SELECT bucket FROM sales_metrics GROUP BY bucket";
+    const LIMITED: &str =
+        "SELECT bucket, MEASURE(units) AS total FROM sales_metrics GROUP BY bucket LIMIT 10";
+    let registered = [GROUPED, GLOBAL, DIMENSIONS, LIMITED].map(registered_request);
+    let reader = registered_reader(registered_binding())?;
+    assert!(reader.is_registered());
+
+    // 允许集合：分组、全局聚合、COUNT(*)、精确去重、纯维度分组与 LIMIT。
+    for query in [GROUPED, GLOBAL, DIMENSIONS, LIMITED] {
+        let (_, candidate) = reader.prepare_registered(&registered_request(query), &registered)?;
+        assert!(
+            candidate
+                .sql
+                .contains("FROM `internal`.`readonly_lab`.`sale_detail`"),
+            "{}",
+            candidate.sql
+        );
+    }
+    let (_, limited) = reader.prepare_registered(&registered_request(LIMITED), &registered)?;
+    assert!(limited.sql.contains("LIMIT 10"), "{}", limited.sql);
+
+    // 拒绝路径：登记计划本身违反许可形状时，发布预检与查询都拒绝，且不访问数据库。
+    for query in [
+        "SELECT bucket, MEASURE(units) AS total FROM sales_metrics WHERE bucket > 1 GROUP BY bucket",
+        "SELECT bucket, MEASURE(units) AS total FROM sales_metrics GROUP BY bucket ORDER BY bucket",
+        "SELECT label, MEASURE(units) AS total FROM sales_metrics GROUP BY label",
+        "SELECT bucket, MEASURE(revenue) AS total FROM sales_metrics GROUP BY bucket",
+        "SELECT bucket, MEASURE(mean) AS total FROM sales_metrics GROUP BY bucket",
+    ] {
+        let plan = [registered_request(query)];
+        assert_eq!(
+            reader.prepare_registered(&plan[0], &plan).err(),
+            Some(Error::Rejected(Reason::UnverifiedCombination)),
+            "{query}"
+        );
+        assert_eq!(
+            reader.preflight_registered(&plan).err(),
+            Some(Error::Rejected(Reason::UnverifiedCombination)),
+            "{query}"
+        );
+    }
+
+    // 未登记的临时 SQL：形状合法，但必须匹配登记计划和输出。
+    assert_eq!(
+        reader
+            .prepare_registered(
+                &registered_request("SELECT MEASURE(units) AS total FROM sales_metrics"),
+                &registered
+            )
+            .err(),
+        Some(Error::Rejected(Reason::UnverifiedCombination))
+    );
+
+    // 保真：粒度或列声明为不保真时拒绝。
+    let mut lossy = registered_binding();
+    lossy.grain = Some(false);
+    assert_eq!(
+        registered_reader(lossy)?
+            .prepare_registered(&registered[0], &registered)
+            .err(),
+        Some(Error::Rejected(Reason::DataLoss))
+    );
+    let mut lossy = registered_binding();
+    lossy.columns.insert("qty".into(), false);
+    assert_eq!(
+        registered_reader(lossy)?
+            .prepare_registered(&registered[0], &registered)
+            .err(),
+        Some(Error::Rejected(Reason::DataLoss))
+    );
+
+    // 过期绑定：发布预检与新执行都在连接前拒绝，不访问业务数据。
+    let mut expired = registered_binding();
+    expired.expires_at = 1;
+    let reader = registered_reader(expired)?;
+    assert_eq!(
+        reader.prepare_registered(&registered[0], &registered).err(),
+        Some(Error::Rejected(Reason::PolicyBlocked))
+    );
+    assert_eq!(
+        reader.preflight_registered(&registered).err(),
+        Some(Error::Rejected(Reason::PolicyBlocked))
+    );
+
+    // 物理身份漂移：同名重建或换表后旧绑定不再适用。
+    let state = registered_binding().validate()?;
+    state.check_identity(11, 22)?;
+    assert_eq!(state.check_identity(11, 23), Err(Error::Schema));
+    assert_eq!(state.check_identity(12, 22), Err(Error::Schema));
+
+    // 配置校验：策略、复核记录、有效期、路径、表模型、列类型与声明集合。
+    for mutate in [
+        |binding: &mut RegisteredBinding| binding.policy = "bigint_v2".into(),
+        |binding: &mut RegisteredBinding| binding.evidence = "   ".into(),
+        |binding: &mut RegisteredBinding| binding.expires_at = 0,
+        |binding: &mut RegisteredBinding| binding.grain = None,
+        |binding: &mut RegisteredBinding| binding.contract.model = "AGG".into(),
+        |binding: &mut RegisteredBinding| binding.contract.path[1] = "private".into(),
+        |binding: &mut RegisteredBinding| {
+            binding.contract.columns[1].native_type = "decimal(10,2)".into()
+        },
+        |binding: &mut RegisteredBinding| {
+            binding.contract.columns[1].mapped = "decimal(10,2)".into()
+        },
+        |binding: &mut RegisteredBinding| {
+            binding.columns.remove("qty");
+        },
+        |binding: &mut RegisteredBinding| {
+            binding.columns.insert("extra".into(), true);
+        },
+    ] {
+        let mut binding = registered_binding();
+        mutate(&mut binding);
+        assert!(matches!(
+            registered_reader(binding),
+            Err(Error::Configuration)
+        ));
+    }
+
+    // 登记绑定不开放内置计划与 047b 动态许可路径。
+    let reader = registered_reader(registered_binding())?;
+    assert_eq!(
+        reader.prepare(&registered[0]).err(),
+        Some(Error::Configuration)
+    );
+    assert_eq!(
+        reader.prepare_dynamic(&registered[0]).err(),
+        Some(Error::Configuration)
+    );
+    assert_eq!(
+        reader.preflight(&registered).err(),
+        Some(Error::Configuration)
+    );
+    Ok(())
+}

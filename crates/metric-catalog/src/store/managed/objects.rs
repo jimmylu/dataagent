@@ -239,7 +239,7 @@ impl Session {
             Some(token) => cursors.resolve(token, &filter)?,
             None => (String::new(), Uuid::nil().to_string()),
         };
-        let (versions, hashes): (Vec<i64>, Vec<&Vec<u8>>) = deployment.fingerprints.iter().unzip();
+        let (sources, source_versions, versions, hashes) = deployment.deployed();
         let mut client = self.directory.connect().await?;
         let transaction = client
             .build_transaction()
@@ -273,8 +273,8 @@ impl Session {
                     &filter.id,
                     &after,
                     &after_id,
-                    &deployment.source,
-                    &deployment.source_version,
+                    &sources,
+                    &source_versions,
                     &versions,
                     &hashes,
                     &filter.version,

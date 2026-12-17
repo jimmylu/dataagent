@@ -115,15 +115,20 @@ impl Draft {
 
 impl Principal {
     pub(super) fn authorize(&self, sources: &[Reference]) -> Result<(), Error> {
-        if sources.iter().all(|source| {
-            self.sources.contains(&source.id)
-                || self.access.as_ref().is_some_and(|access| {
-                    access
-                        .objects
-                        .iter()
-                        .any(|grant| grant.reference && grant.id == source.id)
-                })
-        }) {
+        let granted = |source: &Reference| {
+            let reference = self.access.as_ref().is_some_and(|access| {
+                access
+                    .objects
+                    .iter()
+                    .any(|grant| grant.reference && grant.id == source.id)
+            });
+            if valid_id(&source.id) {
+                reference
+            } else {
+                reference || self.sources.contains(&source.id)
+            }
+        };
+        if sources.iter().all(granted) {
             Ok(())
         } else {
             Err(Error::Forbidden)

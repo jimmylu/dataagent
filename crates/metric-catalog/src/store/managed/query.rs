@@ -56,6 +56,8 @@ pub struct Ticket {
     pub name: Option<String>,
     pub dynamic_sql: bool,
     pub request: CompileRequest,
+    /// 当前发布的全部登记查询；登记来源的临时 SQL 必须匹配其中之一。
+    pub registered: Vec<CompileRequest>,
 }
 
 impl Session {
@@ -237,11 +239,12 @@ impl Session {
             .await?
             .snapshot;
         self.verify_links(&transaction, &snapshot).await?;
-        deployment.verify(
+        let (binding, _) = deployment.verify(
             &snapshot,
             publication.binding_version,
             Some(&publication.fingerprint),
         )?;
+        self.authorize_source(binding)?;
         let (name, request) = match query.source {
             Source::Registered(name) => {
                 let registered = snapshot.query(&name).ok_or(Error::NotFound)?;
@@ -274,11 +277,17 @@ impl Session {
             return Err(Error::Conflict);
         }
         transaction.commit().await?;
+        let registered = snapshot
+            .queries
+            .iter()
+            .map(|query| snapshot.request(&query.sql))
+            .collect();
         Ok(Ticket {
             publication,
             dynamic_sql: name.is_none() && grants.dynamic_sql,
             name,
             request,
+            registered,
         })
     }
 }

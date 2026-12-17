@@ -191,6 +191,8 @@ JSON
 
 返回 `unbound` 表示目录已记录结构，尚无执行许可。`unsupported` 列保留原生类型，不能用于编译。每张表最多采集 512 列，列名、类型及附加信息共限 64 KiB。超时后用相同键和正文重试。需要重新采集时使用新键并把 `expected_version` 换为上一次的 `version`。若出现 `CONFLICT`，先核对幂等键、版本和表是否被重建。同名重建须另用逻辑名登记并重新审核。停用时移除采集配置和授权，保留历史记录。
 
+登记本身不授予执行许可。要让已登记的表参与受管执行，见第 4 节的[动态来源绑定](#动态来源绑定057)。
+
 ### 配置统一目录发现
 
 先核对受管目录为格式 5。已有表和模型都能授权，无需开启 Doris 表采集。由管理员在 PostgreSQL 目录库中查出目标工作区的对象 ID。将 `shop` 换成实际工作区。
@@ -264,6 +266,87 @@ bin/metric-server --enable-catalog --enable-managed --bind 127.0.0.1:8080
 **控制台授权**。先升级受管服务，再按账号配置 `managed.sql` 并重启。省略该字段时默认关闭。它与 `managed.execute` 同时生效，允许对授权模型当前发布执行许可范围内的其他计划，可能超过登记查询集合。仅需运行登记名的用户保留 `execute` 即可。`access.discover` 控制列表，`access.read` 控制公开字段和查询文本。回退至 047 前排空任务并删除 `sql` 字段，旧版本会拒绝未知字段。目录格式仍为 4，准入表以 `@sql` 标记临时请求，不保存临时 SQL。
 
 **动态执行许可**。在 047b 及以上服务中，已有 `execute` 和 `sql` 的账号可额外配置 `managed.dynamic_sql=true`。这会允许用户在授权模型的当前发布中自行组合公开维度、度量和过滤条件，包括查询未在登记样例中出现的日期。授权前请复核模型公开字段、行过滤和账号的 `access.models`，特别留意高基数分组的开销。结果行数上限不限制读取的明细行数。编辑配置后重启 API，无需重新发布模型。关闭时移除 `dynamic_sql` 后重启。退回 047a 前也要移除此字段。
+
+### 动态来源绑定（057）
+
+登记只记录表结构，执行许可由部署配置逐项声明。启用前完成独立审批，启用后所有变更都追加绑定号，不就地修改。本节只描述服务实际支持的操作。
+
+**审批与许可边界**。首版许可 `bigint_v1` 只覆盖已核验的只读环境，审批记录由部署方在变更单中留存，服务不代替审批。本切片规格状态仍为 `draft`，流程状态不等于批准。
+
+- 构建与节点：FE 与 BE 各一个，`Version` 均为 `doris-4.1.3-rc02-7126cf65d96` 且存活。
+- 库与表：目录 `internal`、库 `readonly_lab`，表模型必须 `DUP`。
+- 列：全部 `BIGINT`，出现 date、timestamp、decimal 即拒绝。
+- 保真：部署者核实入库前无聚合、覆盖或过滤损失，粒度与每列都显式声明保真。
+- 复核记录：`evidence` 写外部复核记录标识，`expires_at` 写有效期（Unix 秒）。
+
+`DUP`、登记记录或模型声明本身不能证明历史无损。禁止运行期并发换表，DDL 前先停止上游提交并排空到 `runtime.active=0`。
+
+许可形状，超出即拒绝：
+
+- 允许：一次扫描、直接列投影、直接分组键或全局聚合、`SUM(列)`、`COUNT(列)`、`COUNT(*)`、精确 `COUNT(DISTINCT 列)`、`LIMIT`，以及不带度量的纯维度分组。聚合参数必须直接引用列。
+- 拒绝：模型定义 `filter` 与查询 `WHERE`、计算键、行表达式聚合参数（如 `price * quantity`）、排序、窗口、JOIN、近似去重、本地补偿、未知节点。
+- 语义：空集 `SUM` 为 NULL、`COUNT` 为 0；`SUM` 以 `DECIMAL(38,0)` 精确累加后转回 `BIGINT`，溢出按执行错误处理；`LIMIT` 不带排序时不假定固定子集，核对结果按集合比较。
+
+**配置**。在 `METRIC_MANAGED_CONFIG` 顶层增加 `registered`，默认空，最多 32 项，必须已配置 `discovery`。所有项共用 `discovery` 的连接、端口、`metric_reader` 与 `METRIC_DORIS_PASSWORD`，每项单独设置 `max_rows`、`max_bytes` 和 `timeout_secs`。示例不含凭据，UUID、合同与限额按实际填写，`expires_at` 仅为示例值。
+
+```json
+{"registered":[{"object_id":"daffbeef-1234-4567-89ab-012345678901","source_version":1,"version":7,
+ "contract":{"name":"sales","connection":"warehouse","path":["internal","readonly_lab","sale_detail"],
+  "database_id":123,"table_id":456,"model":"DUP",
+  "columns":[{"name":"bucket","native_type":"bigint","type":"int64","precision":null,"scale":null,
+    "nullable":true,"key":false,"extra":""}]},
+ "policy":"bigint_v1","evidence":"review-2026-12-17","expires_at":4102444800,
+ "grain":true,"columns":{"bucket":true,"qty":true,"buyer":true},
+ "max_rows":100,"max_bytes":65536,"timeout_secs":15}]}
+```
+
+`contract` 必须与目录中该对象版本的登记合同逐字段一致。直接复制 `metric catalog register` 返回的 `contract`，不要手工改写。
+
+启动校验，任一不满足即拒绝启动，不做部分启动：
+
+- `policy` 仅接受 `bigint_v1`；`evidence` 去空白后非空；`expires_at` 为正。
+- 路径必须是 `internal.readonly_lab.<表名>`，且在 `discovery.paths` 内；连接别名等于 `discovery.connection`。
+- 表模型 `DUP`；`database_id`、`table_id` 为正；列非空；每列 `native_type` 为 `bigint`、映射 `int64`、无精度与小数位，列名合法且不重复。
+- `columns` 的键集合与合同列名完全一致；`grain` 必须显式给出。
+- 目录格式为 5；每个 `object_id` 与 `source_version` 都能在目录中找到，合同与摘要一致。
+- 同一来源重复的绑定号、超过 32 项、缺少 `discovery` 一律拒绝。
+
+授权：
+
+- 登记需要 `managed.register`。
+- 模型作者引用该表，需要在 `access.objects` 中对该表 UUID 授予 `reference`。
+- 执行该来源的查询，身份 `sources` 必须包含表 UUID，并具备模型访问与 `managed.execute`。
+- 登记来源不开放内置计划与 047b 动态路径。`managed.sql` 提交的临时 SQL 也必须匹配该模型登记查询的计划与输出，`dynamic_sql` 不会为登记来源开放新计划。
+
+**轮换**。
+
+- 合同、来源版本、限额、`evidence`、`expires_at` 任一变化都新增 `version`。就地修改会改变部署指纹，使已发布固定的指纹失配，既有发布返回 `BINDING_MISMATCH`。
+- 表结构变化：先停止上游提交并排空，再用 `metric catalog register` 刷新（`expected_version` 为上一次 `version`），得到新的来源版本；模型改用新版本，`registered` 新增对应 `source_version` 与绑定号，然后发布。
+- 发布时 `expected_binding_version` 必须是该来源已声明的最高绑定号。保留历史绑定供回滚。
+- 预检失败不会写入发布与绑定记录。
+- 同名重建的表：旧发布因库或表 ID 漂移不可执行，按第 3 节另用逻辑名登记并重新审核。
+
+**过期与旧发布**。
+
+- `expires_at` 到期后，以该绑定号发布和发起新执行都返回 `POLICY_BLOCKED`。拒绝发生在连接之前，不访问业务数据；服务主机时间无法确定时按已过期处理。
+- 其他绑定号的既有发布继续按各自绑定号执行。
+- 续期必须新增绑定号并重新发布，不能改写原条目。
+- 任务治理不受影响：`model status`、`cancel`、`recover`、`audit list` 仍然可用。
+
+**回退**。
+
+- 口径回退：`metric model rollback <模型> --request -`，正文 `{"publication":<目标发布>,"expected_publication":<当前发布>,"reason":"<原因>"}`。目标发布所用的绑定号必须仍在 `registered` 中声明。
+- 安全事件：`metric model revoke <模型> --request -`，正文 `{"publication":<发布号>,"reason":"incident"}`。撤销后该发布不可执行，不会自动切回旧版。
+- 撤下某个登记来源：从 `registered` 移除对应项并重启。引用该来源的发布与新发布都返回 `BINDING_MISMATCH`，属于硬切，没有静默回退。执行前确认没有业务依赖并保留原配置副本。
+- 关闭全部动态绑定：清空 `registered` 后重启，原内置绑定与 047b 范围不变。
+
+**核验与审计**。
+
+- 启动成功不代表 Doris 可用。发布预检与查询都在同一连接复核 FE/BE 构建与存活、库与表 ID（`information_schema.metadata_name_ids`）、表模型、列顺序、类型、可空性和会话限制。
+- 查询时重建计划，必须匹配登记计划与输出；过期在连接前拒绝，执行前复核物理身份。
+- 观测：`metric audit list`（最近 100 条，含 `runtime.active`、`quota`、`blocked`、`pending_review`、`audit_failures`）、`metric model status <查询 ID>`、`metric model history <模型>`。
+- 事件：`publish`、`admit`、`run`、`complete`（`success`、`failed`、`cancelled`、`unconfirmed`）、`revoke`，以及失败请求按动作记录的错误码。
+- 客户端看到的拒绝统一是 `POLICY_BLOCKED`，未验证组合、数据不保真、缺失来源事实、物理身份漂移和过期都归入此类。区分原因时对照审计中的失败事件与 `model status` 终态，不要按返回码推断具体规则。
 
 ### 数据库网络与密码
 

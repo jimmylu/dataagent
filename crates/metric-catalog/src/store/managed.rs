@@ -16,11 +16,34 @@ pub use objects::CatalogRead;
 pub(crate) use objects::Cursors;
 pub use query::{Query, Ticket};
 
+/// 一个来源版本的部署绑定；`reference` 是模型快照使用的来源标识，
+/// `source_id` 是目录中的来源主键。
+pub struct SourceBinding {
+    reference: String,
+    version: i64,
+    source_id: String,
+    fingerprints: BTreeMap<i64, Vec<u8>>,
+    registered: bool,
+}
+
+/// 部署配置追加的 054 登记来源。
+pub struct RegisteredSource {
+    pub object_id: String,
+    pub source_version: i64,
+    pub source_id: String,
+    pub fingerprints: BTreeMap<i64, Vec<u8>>,
+}
+
 pub struct Deployment {
     workspace: String,
-    source: String,
-    source_version: i64,
-    fingerprints: BTreeMap<i64, Vec<u8>>,
+    sources: BTreeMap<(String, i64), SourceBinding>,
+}
+
+fn valid_fingerprints(fingerprints: &BTreeMap<i64, Vec<u8>>) -> bool {
+    !fingerprints.is_empty()
+        && fingerprints
+            .iter()
+            .all(|(version, hash)| *version >= 1 && hash.len() == 32)
 }
 
 impl Deployment {
@@ -33,19 +56,107 @@ impl Deployment {
         if !valid_name(&workspace)
             || !valid_name(&source)
             || source_version < 1
-            || fingerprints.is_empty()
-            || fingerprints
-                .iter()
-                .any(|(version, hash)| *version < 1 || hash.len() != 32)
+            || !valid_fingerprints(&fingerprints)
         {
             return Err(Error::Invalid);
         }
+        let binding = SourceBinding {
+            reference: source.clone(),
+            version: source_version,
+            source_id: source,
+            fingerprints,
+            registered: false,
+        };
         Ok(Self {
             workspace,
-            source,
-            source_version,
-            fingerprints,
+            sources: BTreeMap::from([((binding.reference.clone(), binding.version), binding)]),
         })
+    }
+
+    /// 追加一个登记来源；同一表对象与来源版本的重复键直接拒绝。
+    pub fn registered(mut self, entry: RegisteredSource) -> Result<Self, Error> {
+        if !crate::valid_id(&entry.object_id)
+            || entry.source_version < 1
+            || !valid_name(&entry.source_id)
+            || !valid_fingerprints(&entry.fingerprints)
+        {
+            return Err(Error::Invalid);
+        }
+        let key = (entry.object_id.clone(), entry.source_version);
+        if let Some(binding) = self.sources.get_mut(&key) {
+            if binding.source_id != entry.source_id {
+                return Err(Error::Invalid);
+            }
+            for (version, hash) in entry.fingerprints {
+                if binding.fingerprints.insert(version, hash).is_some() {
+                    return Err(Error::Invalid);
+                }
+            }
+            return Ok(self);
+        }
+        let binding = SourceBinding {
+            reference: entry.object_id,
+            version: entry.source_version,
+            source_id: entry.source_id,
+            fingerprints: entry.fingerprints,
+            registered: true,
+        };
+        self.sources.insert(key, binding);
+        Ok(self)
+    }
+
+    pub fn workspace(&self) -> &str {
+        &self.workspace
+    }
+
+    pub(super) fn sources(&self) -> impl Iterator<Item = &SourceBinding> {
+        self.sources.values()
+    }
+
+    pub(super) fn binding(&self, reference: &str, version: i64) -> Result<&SourceBinding, Error> {
+        self.sources
+            .get(&(reference.to_owned(), version))
+            .ok_or(Error::Binding)
+    }
+
+    pub(super) fn by_source_id(&self, source_id: &str) -> Result<&SourceBinding, Error> {
+        self.sources
+            .values()
+            .find(|binding| binding.source_id == source_id)
+            .ok_or(Error::Binding)
+    }
+
+    pub(super) fn source_ids(&self) -> Vec<String> {
+        self.sources
+            .values()
+            .map(|binding| binding.source_id.clone())
+            .collect()
+    }
+
+    /// 部署中的全部绑定号与指纹，供发现接口核对当前发布。
+    pub(super) fn deployed(&self) -> (Vec<String>, Vec<i64>, Vec<i64>, Vec<Vec<u8>>) {
+        let mut rows = Vec::new();
+        for binding in self.sources.values() {
+            for (version, hash) in &binding.fingerprints {
+                rows.push((
+                    binding.source_id.clone(),
+                    binding.version,
+                    *version,
+                    hash.clone(),
+                ));
+            }
+        }
+        rows.into_iter().fold(
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+            |(mut ids, mut source_versions, mut versions, mut hashes),
+             (id, source, version, hash)| {
+                ids.push(id);
+                source_versions.push(source);
+                versions.push(version);
+                hashes.push(hash);
+                (ids, source_versions, versions, hashes)
+            },
+        )
     }
 
     fn verify(
@@ -53,19 +164,38 @@ impl Deployment {
         snapshot: &Snapshot,
         version: i64,
         stored: Option<&[u8]>,
-    ) -> Result<&[u8], Error> {
+    ) -> Result<(&SourceBinding, &[u8]), Error> {
         let [source] = snapshot.sources.as_slice() else {
             return Err(Error::Binding);
         };
-        let hash = self.fingerprints.get(&version).ok_or(Error::Binding)?;
-        if snapshot.workspace != self.workspace
-            || source.id != self.source
-            || source.version != self.source_version
-            || stored.is_some_and(|value| value != hash)
-        {
+        let binding = self.binding(&source.id, source.version)?;
+        let hash = binding.fingerprints.get(&version).ok_or(Error::Binding)?;
+        if snapshot.workspace != self.workspace || stored.is_some_and(|value| value != hash) {
             return Err(Error::Binding);
         }
-        Ok(hash)
+        Ok((binding, hash))
+    }
+}
+
+impl SourceBinding {
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    pub fn source_id(&self) -> &str {
+        &self.source_id
+    }
+
+    pub(super) fn fingerprints(&self) -> &BTreeMap<i64, Vec<u8>> {
+        &self.fingerprints
+    }
+
+    pub(super) fn is_registered(&self) -> bool {
+        self.registered
     }
 }
 
@@ -86,13 +216,15 @@ impl Directory {
         {
             return Err(Error::Invalid);
         }
-        let key = (
-            deployment.workspace.clone(),
-            deployment.source.clone(),
-            deployment.source_version,
-        );
-        if !self.sources.contains_key(&key) {
-            return Err(Error::Binding);
+        for binding in deployment.sources() {
+            let key = (
+                deployment.workspace.clone(),
+                binding.source_id.clone(),
+                binding.version,
+            );
+            if !binding.is_registered() && !self.sources.contains_key(&key) {
+                return Err(Error::Binding);
+            }
         }
         let client = self.connect().await?;
         client
@@ -153,10 +285,15 @@ pub struct Publication {
     created_at: String,
     #[serde(skip)]
     fingerprint: Vec<u8>,
+    #[serde(skip)]
+    pub source_id: String,
+    #[serde(skip)]
+    pub source_version: i64,
 }
 
 const SELECT: &str = "SELECT p.name,p.publication,p.revision,p.binding_version,p.actor,
     p.rollback_to,p.reason,p.reviewed,p.removed_queries,p.created_at::text,b.fingerprint,p.request_hash
+    ,p.source_id,p.source_version
     FROM metric.publications p JOIN metric.bindings b ON
     (p.workspace,p.source_id,p.source_version,p.binding_version)=(b.workspace,b.source_id,b.source_version,b.version)
     WHERE p.workspace=$1";
@@ -175,6 +312,8 @@ impl Publication {
             removed_queries: row.try_get(8)?,
             created_at: row.try_get(9)?,
             fingerprint: row.try_get(10)?,
+            source_id: row.try_get(12)?,
+            source_version: row.try_get(13)?,
         })
     }
 }
@@ -188,10 +327,22 @@ impl Session {
         if self.principal.workspace != deployment.workspace {
             return Err(Error::NotFound);
         }
-        if !self.principal.sources.contains(&deployment.source) {
+        if !deployment
+            .sources()
+            .any(|binding| self.principal.sources.contains(&binding.reference))
+        {
             return Err(Error::Forbidden);
         }
         Ok(())
+    }
+
+    /// 使用某个来源的受管权限：身份 `sources` 必须包含该来源标识。
+    pub(super) fn authorize_source(&self, binding: &SourceBinding) -> Result<(), Error> {
+        if self.principal.sources.contains(&binding.reference) {
+            Ok(())
+        } else {
+            Err(Error::Forbidden)
+        }
     }
 
     async fn publication(
@@ -228,8 +379,9 @@ impl Session {
             return Err(Error::Forbidden);
         }
         let client = self.directory.connect().await?;
-        let rows=client.query(&format!("{SELECT} AND p.name=$2 AND p.source_id=$3 AND p.source_version=$4 ORDER BY p.publication DESC LIMIT 100"),
-            &[&deployment.workspace,&name,&deployment.source,&deployment.source_version]).await?;
+        let sources = deployment.source_ids();
+        let rows=client.query(&format!("{SELECT} AND p.name=$2 AND p.source_id=ANY($3) ORDER BY p.publication DESC LIMIT 100"),
+            &[&deployment.workspace,&name,&sources]).await?;
         rows.into_iter().map(Publication::from_row).collect()
     }
 }

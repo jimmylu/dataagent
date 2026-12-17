@@ -16,7 +16,7 @@ const PUBLISHED: &str = "
     JOIN metric.revisions r USING (workspace,name,revision)
     JOIN metric.bindings b ON (p.workspace,p.source_id,p.source_version,p.binding_version)
         =(b.workspace,b.source_id,b.source_version,b.version)
-    WHERE p.source_id=$4 AND p.source_version=$5
+    WHERE p.source_id=ANY($4)
     AND NOT EXISTS (SELECT 1 FROM metric.retirements t WHERE t.workspace=p.workspace AND t.name=p.name)
     AND NOT EXISTS (SELECT 1 FROM metric.events e WHERE e.workspace=p.workspace AND e.name=p.name
         AND e.publication=p.publication AND e.action='revoke' AND e.outcome='accepted')
@@ -70,17 +70,12 @@ impl Session {
             .await?;
         let mut models = Vec::new();
         let mut cursor = after.unwrap_or_default().to_owned();
+        let sources = deployment.source_ids();
         while models.len() < 100 {
             let rows = transaction
                 .query(
                     PUBLISHED,
-                    &[
-                        &deployment.workspace,
-                        &names,
-                        &cursor,
-                        &deployment.source,
-                        &deployment.source_version,
-                    ],
+                    &[&deployment.workspace, &names, &cursor, &sources],
                 )
                 .await?;
             if rows.is_empty() {

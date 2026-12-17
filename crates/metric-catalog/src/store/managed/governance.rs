@@ -36,14 +36,15 @@ impl Lease {
         for row in rows {
             let model: &str = row.try_get(1)?;
             let source: &str = row.try_get(2)?;
-            if source != deployment.source
-                || !directory.identities.values().any(|principal| {
-                    principal.workspace == deployment.workspace
-                        && principal.managed.recover
-                        && principal.sources.contains(&deployment.source)
-                        && principal.model(model).is_ok()
-                })
-            {
+            let Ok(binding) = deployment.by_source_id(source) else {
+                return Err(Error::Unavailable);
+            };
+            if !directory.identities.values().any(|principal| {
+                principal.workspace == deployment.workspace
+                    && principal.managed.recover
+                    && principal.sources.contains(binding.reference())
+                    && principal.model(model).is_ok()
+            }) {
                 return Err(Error::Unavailable);
             }
             pending.insert(row.try_get(0)?);
@@ -159,15 +160,16 @@ impl Session {
         if !self.principal.managed.execute {
             return Err(Error::Forbidden);
         }
+        let sources = deployment.source_ids();
         let row = client
             .query_opt(
-                "SELECT name,publication,revision,binding_version,state
-            FROM metric.query_state WHERE workspace=$1 AND query_id=$2 AND source_id=$3
+                "SELECT name,publication,revision,binding_version,state,source_id
+            FROM metric.query_state WHERE workspace=$1 AND query_id=$2 AND source_id=ANY($3)
             AND (actor=$4 OR $5)",
                 &[
                     &deployment.workspace,
                     &id,
-                    &deployment.source,
+                    &sources,
                     &self.principal.actor,
                     &(delegate && self.principal.managed.cancel_others),
                 ],
@@ -176,6 +178,8 @@ impl Session {
             .ok_or(Error::NotFound)?;
         let model: String = row.try_get(0)?;
         self.principal.model(&model)?;
+        let source: &str = row.try_get(5)?;
+        self.authorize_source(deployment.by_source_id(source)?)?;
         Ok(QueryStatus {
             query_id: id.into(),
             model,
@@ -303,11 +307,22 @@ impl Session {
         }
         let mut client = self.directory.connect().await?;
         let transaction = self.transition(&mut client).await?;
+        let sources = deployment.source_ids();
+        let row = transaction
+            .query_opt(
+                "SELECT source_id FROM metric.publications
+            WHERE workspace=$1 AND name=$2 AND publication=$3",
+                &[&deployment.workspace, &model, &intent.publication],
+            )
+            .await?
+            .ok_or(Error::NotFound)?;
+        let source: &str = row.try_get(0)?;
+        self.authorize_source(deployment.by_source_id(source)?)?;
         let inserted = transaction.execute("INSERT INTO metric.events(workspace,actor,action,outcome,
             name,revision,publication,source_id,source_version,binding_version,reason)
             SELECT workspace,$5,'revoke','accepted',name,revision,publication,source_id,source_version,binding_version,'incident'
-            FROM metric.publications WHERE workspace=$1 AND name=$2 AND publication=$3 AND source_id=$4
-            ON CONFLICT DO NOTHING", &[&deployment.workspace,&model,&intent.publication,&deployment.source,&self.principal.actor]).await?;
+            FROM metric.publications WHERE workspace=$1 AND name=$2 AND publication=$3 AND source_id=ANY($4)
+            ON CONFLICT DO NOTHING", &[&deployment.workspace,&model,&intent.publication,&sources,&self.principal.actor]).await?;
         if inserted != 1 {
             return Err(Error::Conflict);
         }
@@ -344,9 +359,12 @@ impl Session {
         }
         let mut client = self.directory.connect().await?;
         let transaction = self.transition(&mut client).await?;
-        let row = transaction.query_one("SELECT name FROM metric.query_state WHERE workspace=$1 AND query_id=$2 AND source_id=$3",
-            &[&deployment.workspace,&id,&deployment.source]).await?;
+        let sources = deployment.source_ids();
+        let row = transaction.query_one("SELECT name,source_id FROM metric.query_state WHERE workspace=$1 AND query_id=$2 AND source_id=ANY($3)",
+            &[&deployment.workspace,&id,&sources]).await?;
         self.principal.model(row.try_get(0)?)?;
+        let source: &str = row.try_get(1)?;
+        self.authorize_source(deployment.by_source_id(source)?)?;
         self.mark(&transaction, id, "recover", Some("verified_stopped"))
             .await?;
         transaction.commit().await?;

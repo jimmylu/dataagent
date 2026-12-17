@@ -8,7 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use metric_catalog::{
-    Deployment, Directory, Error, Lease, Outcome, Publication, QueryStatus, Session, Ticket,
+    Deployment, Directory, Error, Lease, Outcome, Publication, QueryStatus, RegisteredSource,
+    Session, Ticket,
 };
 use metric_compiler::contract::MAX_REQUEST_BYTES;
 use metric_doris::{BoundReader, Control, Error as DorisError, control};
@@ -32,7 +33,7 @@ pub(super) enum Submission {
 pub(super) struct Managed {
     discovery: Option<Discovery>,
     pub(super) deployment: Deployment,
-    readers: BTreeMap<i64, BoundReader>,
+    readers: BTreeMap<(String, i64, i64), BoundReader>,
     registry: Mutex<Registry>,
     checks: Arc<Semaphore>,
     quota: usize,
@@ -46,35 +47,44 @@ pub struct Discovery {
     pub reader: metric_doris::LocalReader,
 }
 
-pub async fn managed_routes(
-    directory: Directory,
-    workspace: String,
-    source: String,
-    source_version: i64,
-    bindings: BTreeMap<i64, (BoundReader, Vec<u8>)>,
-    quota: Option<usize>,
-) -> Result<Router, Error> {
-    managed_with_discovery(
-        directory,
-        workspace,
-        source,
-        source_version,
-        bindings,
-        quota,
-        None,
-    )
-    .await
+/// 部署配置追加的登记来源 reader。
+pub struct RegisteredReader {
+    pub object_id: String,
+    pub source_version: i64,
+    pub source_id: String,
+    pub version: i64,
+    pub reader: BoundReader,
+    pub config: Vec<u8>,
+}
+
+/// 受管服务的部署输入：内置来源绑定、登记来源绑定、配额与发现连接。
+pub struct ManagedSetup {
+    pub workspace: String,
+    pub source: String,
+    pub source_version: i64,
+    pub bindings: BTreeMap<i64, (BoundReader, Vec<u8>)>,
+    pub registered: Vec<RegisteredReader>,
+    pub quota: Option<usize>,
+    pub discovery: Option<Discovery>,
+}
+
+pub async fn managed_routes(directory: Directory, setup: ManagedSetup) -> Result<Router, Error> {
+    managed_with_discovery(directory, setup).await
 }
 
 pub async fn managed_with_discovery(
     mut directory: Directory,
-    workspace: String,
-    source: String,
-    source_version: i64,
-    bindings: BTreeMap<i64, (BoundReader, Vec<u8>)>,
-    quota: Option<usize>,
-    discovery: Option<Discovery>,
+    setup: ManagedSetup,
 ) -> Result<Router, Error> {
+    let ManagedSetup {
+        workspace,
+        source,
+        source_version,
+        bindings,
+        registered,
+        quota,
+        discovery,
+    } = setup;
     let quota = quota.unwrap_or(CAPACITY);
     if !(1..=CAPACITY).contains(&quota) {
         return Err(Error::Invalid);
@@ -88,9 +98,27 @@ pub async fn managed_with_discovery(
             .finalize()
             .to_vec();
         hashes.insert(version, digest);
-        readers.insert(version, reader);
+        readers.insert((source.clone(), source_version, version), reader);
     }
-    let deployment = Deployment::new(workspace, source, source_version, hashes)?;
+    let mut deployment = Deployment::new(workspace, source, source_version, hashes)?;
+    for entry in registered {
+        if !entry.reader.is_registered() || entry.version < 1 {
+            return Err(Error::Invalid);
+        }
+        let digest = Sha256::new()
+            .chain_update(b"metric-doris/057/")
+            .chain_update(&entry.config)
+            .finalize()
+            .to_vec();
+        let key = (entry.source_id.clone(), entry.source_version, entry.version);
+        readers.insert(key, entry.reader);
+        deployment = deployment.registered(RegisteredSource {
+            object_id: entry.object_id,
+            source_version: entry.source_version,
+            source_id: entry.source_id,
+            fingerprints: BTreeMap::from([(entry.version, digest)]),
+        })?;
+    }
     let lease = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         directory.check_managed(&deployment),
@@ -142,6 +170,17 @@ pub(super) fn query_id(raw: &str) -> Result<Uuid, Error> {
 }
 
 impl Managed {
+    fn reader(
+        &self,
+        source_id: &str,
+        source_version: i64,
+        version: i64,
+    ) -> Result<&BoundReader, Error> {
+        self.readers
+            .get(&(source_id.to_owned(), source_version, version))
+            .ok_or(Error::Binding)
+    }
+
     pub(super) async fn register(
         self: &Arc<Self>,
         session: &Session,
@@ -265,17 +304,17 @@ impl Managed {
                 key,
                 rollback,
                 bytes,
-                move |version, requests| {
+                move |source_id, source_version, version, requests| {
                     let _slot = managed
                         .checks
                         .try_acquire()
                         .map_err(|_| Error::Unavailable)?;
-                    managed
-                        .readers
-                        .get(&version)
-                        .ok_or(Error::Binding)?
-                        .preflight(requests)
-                        .map_err(classify)
+                    let reader = managed.reader(&source_id, source_version, version)?;
+                    if reader.is_registered() {
+                        reader.preflight_registered(&requests).map_err(classify)
+                    } else {
+                        reader.preflight(&requests).map_err(classify)
+                    }
                 },
             )
             .await
@@ -378,9 +417,15 @@ impl Managed {
         let publication = ticket.publication;
         let reader = self
             .readers
-            .get(&publication.binding_version)
+            .get(&(
+                publication.source_id.clone(),
+                publication.source_version,
+                publication.binding_version,
+            ))
             .ok_or(DorisError::Configuration)?;
-        let result = if ticket.dynamic_sql {
+        let result = if reader.is_registered() {
+            reader.execute_registered_controlled(&ticket.request, &ticket.registered, control)?
+        } else if ticket.dynamic_sql {
             reader.execute_dynamic_controlled(&ticket.request, control)?
         } else {
             reader.execute_controlled(&ticket.request, control)?

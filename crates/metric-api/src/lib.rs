@@ -23,7 +23,10 @@ const COMPILER_CAPACITY: usize = 4;
 mod query;
 pub use query::query_routes;
 mod catalog;
-pub use catalog::{Discovery, catalog_routes, managed_routes, managed_with_discovery};
+pub use catalog::{
+    Discovery, ManagedSetup, RegisteredReader, catalog_routes, managed_routes,
+    managed_with_discovery,
+};
 
 /// 在开放路由前验证本地绑定与规划路径，不访问任何后端。
 pub fn app() -> Result<Router, CompileError> {

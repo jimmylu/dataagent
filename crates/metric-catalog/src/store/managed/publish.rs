@@ -5,7 +5,8 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::{Client, GenericClient};
 
 use super::{
-    CompileRequest, Deployment, Error, Publication, SELECT, Session, Snapshot, parse, valid_name,
+    CompileRequest, Deployment, Error, Publication, SELECT, Session, Snapshot, SourceBinding,
+    parse, valid_name,
 };
 use crate::store::valid_key;
 
@@ -183,7 +184,9 @@ impl Session {
         key: &str,
         rollback: bool,
         bytes: &[u8],
-        preflight: impl FnOnce(i64, &[CompileRequest]) -> Result<(), Error> + Send + 'static,
+        preflight: impl FnOnce(String, i64, i64, Vec<CompileRequest>) -> Result<(), Error>
+        + Send
+        + 'static,
     ) -> Result<Publication, Error> {
         self.authorize_managed(deployment)?;
         self.principal.model(name)?;
@@ -208,7 +211,7 @@ impl Session {
         if current.as_ref().map_or(0, |item| item.publication) != action.expected {
             return self.prior(&client, &action).await?.ok_or(Error::Conflict);
         }
-        let (revision, version, stored) = match &action.intent {
+        let (revision, version, previous) = match &action.intent {
             Intent::Rollback(target) => {
                 self.check_publication(&client, name, target.publication)
                     .await?;
@@ -223,11 +226,6 @@ impl Session {
                 )
             }
             Intent::Publish(input) => {
-                if deployment.fingerprints.keys().next_back()
-                    != Some(&input.expected_binding_version)
-                {
-                    return Err(Error::Binding);
-                }
                 if current.as_ref().is_some_and(|item| {
                     input.revision < item.revision
                         || (input.revision == item.revision
@@ -235,26 +233,43 @@ impl Session {
                 }) {
                     return Err(Error::Conflict);
                 }
+                (input.revision, input.expected_binding_version, None)
+            }
+        };
+        let workspace = deployment.workspace().to_owned();
+        let epoch = generation(&client, &workspace).await?;
+        let snapshot = self.read(&client, name, revision).await?.snapshot;
+        self.verify_links(&client, &snapshot).await?;
+        let [declared] = snapshot.sources.as_slice() else {
+            return Err(Error::Binding);
+        };
+        let declared = deployment.binding(&declared.id, declared.version)?;
+        self.authorize_source(declared)?;
+        let stored = match &action.intent {
+            Intent::Publish(input) => {
+                if declared.fingerprints().keys().next_back()
+                    != Some(&input.expected_binding_version)
+                {
+                    return Err(Error::Binding);
+                }
+                let source_id = declared.source_id().to_owned();
+                let source_version = declared.version();
                 let pinned = client
                     .query_opt(
                         BINDING_HASH,
                         &[
-                            &deployment.workspace,
-                            &deployment.source,
-                            &deployment.source_version,
+                            &workspace,
+                            &source_id,
+                            &source_version,
                             &input.expected_binding_version,
                         ],
                     )
                     .await?;
-                let fingerprint = pinned.map(|row| row.try_get(0)).transpose()?;
-                (input.revision, input.expected_binding_version, fingerprint)
+                pinned.map(|row| row.try_get(0)).transpose()?
             }
+            Intent::Rollback(_) => previous,
         };
-        let workspace = &deployment.workspace;
-        let epoch = generation(&client, workspace).await?;
-        let snapshot = self.read(&client, name, revision).await?.snapshot;
-        self.verify_links(&client, &snapshot).await?;
-        let hash = deployment.verify(&snapshot, version, stored.as_deref())?;
+        let (source, hash) = deployment.verify(&snapshot, version, stored.as_deref())?;
         if snapshot.queries.is_empty() {
             return Err(Error::Policy);
         }
@@ -268,6 +283,8 @@ impl Session {
         let permit = Arc::clone(&self.directory.planners)
             .try_acquire_owned()
             .map_err(|_| Error::Unavailable)?;
+        let source_id = source.source_id().to_owned();
+        let source_version = source.version();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let requests = snapshot
@@ -275,13 +292,14 @@ impl Session {
                 .iter()
                 .map(|query| snapshot.request(&query.sql))
                 .collect::<Vec<_>>();
-            preflight(version, &requests)
+            preflight(source_id, source_version, version, requests)
         })
         .await
         .map_err(|_| Error::Unavailable)??;
         self.commit_publication(
             &mut client,
             deployment,
+            source,
             &action,
             Prepared {
                 epoch,
@@ -298,10 +316,13 @@ impl Session {
         &self,
         client: &mut Client,
         deployment: &Deployment,
+        source: &SourceBinding,
         action: &Action<'_>,
         prepared: Prepared<'_>,
     ) -> Result<Publication, Error> {
-        let workspace = &deployment.workspace;
+        let workspace = deployment.workspace().to_owned();
+        let source_id = source.source_id().to_owned();
+        let source_version = source.version();
         let Prepared {
             epoch,
             revision,
@@ -322,11 +343,11 @@ impl Session {
         transaction
             .query_one(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 39))",
-                &[workspace],
+                &[&workspace],
             )
             .await?;
         if self.retired(&transaction, &[name]).await?
-            || generation(&transaction, workspace).await? != epoch
+            || generation(&transaction, &workspace).await? != epoch
             || self
                 .publication(&transaction, name, None)
                 .await?
@@ -345,24 +366,13 @@ impl Session {
         transaction
             .execute(
                 pin,
-                &[
-                    workspace,
-                    &deployment.source,
-                    &deployment.source_version,
-                    &version,
-                    &hash,
-                ],
+                &[&workspace, &source_id, &source_version, &version, &hash],
             )
             .await?;
         let pinned = transaction
             .query_one(
                 BINDING_HASH,
-                &[
-                    workspace,
-                    &deployment.source,
-                    &deployment.source_version,
-                    &version,
-                ],
+                &[&workspace, &source_id, &source_version, &version],
             )
             .await?;
         if pinned.try_get::<_, &[u8]>(0)? != hash {
@@ -376,12 +386,12 @@ impl Session {
             .execute(
                 insert,
                 &[
-                    workspace,
+                    &workspace,
                     &name,
                     &number,
                     &revision,
-                    &deployment.source,
-                    &deployment.source_version,
+                    &source_id,
+                    &source_version,
                     &version,
                     &self.principal.actor,
                     &target,

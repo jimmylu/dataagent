@@ -15,7 +15,9 @@ use tokio::{sync::Semaphore, time::timeout};
 
 mod managed;
 use managed::Managed;
-pub use managed::{Discovery, managed_routes, managed_with_discovery};
+pub use managed::{
+    Discovery, ManagedSetup, RegisteredReader, managed_routes, managed_with_discovery,
+};
 
 struct Service {
     directory: Arc<Directory>,

@@ -8,6 +8,7 @@ use metric_compiler::{CompiledQuery, compile};
 use mysql::prelude::Queryable;
 use mysql::{Conn, Row};
 
+use super::registered::{self, Registered, RegisteredBinding};
 use super::{Control, Error, LocalReader, Model, QueryResult};
 
 const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
@@ -70,6 +71,7 @@ pub struct BoundReader {
     columns: Vec<Column>,
     target: BackendTarget,
     approved: Vec<super::models::Permit>,
+    registered: Option<Registered>,
 }
 
 impl LocalReader {
@@ -112,12 +114,49 @@ impl LocalReader {
             columns: logical.columns,
             target,
             approved,
+            registered: None,
+        })
+    }
+
+    /// 绑定 054 登记的表；只接受 `bigint_v1` 独立执行许可。
+    pub fn bind_registered(mut self, binding: RegisteredBinding) -> Result<BoundReader, Error> {
+        let state = binding.validate()?;
+        let mut target = BackendTarget::new(Engine::Doris, Policy::RemoteOnly);
+        target.build = Some(BUILD.into());
+        target.time_zone = Some("+00:00".into());
+        if let Some(grain) = binding.grain {
+            target.grain.insert(0, grain);
+        }
+        for (index, column) in state.columns.iter().enumerate() {
+            let preserved = binding
+                .columns
+                .get(&column.name)
+                .copied()
+                .ok_or(Error::Configuration)?;
+            target.columns.insert((0, index), preserved);
+        }
+        self.idle = Some(std::sync::Mutex::new(None));
+        Ok(BoundReader {
+            reader: self,
+            logical: String::new(),
+            table: state.table().to_owned(),
+            columns: state.columns.clone(),
+            target,
+            approved: Vec::new(),
+            registered: Some(state),
         })
     }
 }
 
 impl BoundReader {
+    pub fn is_registered(&self) -> bool {
+        self.registered.is_some()
+    }
+
     pub fn preflight(&self, requests: &[CompileRequest]) -> Result<(), Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         if requests.is_empty() {
             return Err(Error::InvalidRequest);
         }
@@ -132,6 +171,9 @@ impl BoundReader {
     }
 
     pub fn execute(&self, request: &CompileRequest) -> Result<QueryResult, Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         self.run(self.prepare(request)?, None)
     }
 
@@ -140,6 +182,9 @@ impl BoundReader {
         request: &CompileRequest,
         control: Control,
     ) -> Result<QueryResult, Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         self.run(self.prepare(request)?, Some(control))
     }
 
@@ -148,7 +193,34 @@ impl BoundReader {
         request: &CompileRequest,
         control: Control,
     ) -> Result<QueryResult, Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         self.run(self.prepare_dynamic(request)?, Some(control))
+    }
+
+    /// 发布时检查全部登记计划，并在同一连接复核物理身份。
+    pub fn preflight_registered(&self, requests: &[CompileRequest]) -> Result<(), Error> {
+        if self.registered.is_none() {
+            return Err(Error::Configuration);
+        }
+        if requests.is_empty() {
+            return Err(Error::InvalidRequest);
+        }
+        for request in requests {
+            self.prepare_registered(request, requests)?;
+        }
+        self.verify(&mut self.reader.connect()?)
+    }
+
+    /// 查询时重建计划；临时 SQL 也必须匹配登记计划和输出。
+    pub fn execute_registered_controlled(
+        &self,
+        request: &CompileRequest,
+        registered: &[CompileRequest],
+        control: Control,
+    ) -> Result<QueryResult, Error> {
+        self.run(self.prepare_registered(request, registered)?, Some(control))
     }
 
     fn run(
@@ -165,6 +237,9 @@ impl BoundReader {
         &self,
         request: &CompileRequest,
     ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         self.prepare_with(request, Permission::Fixed)
     }
 
@@ -172,7 +247,53 @@ impl BoundReader {
         &self,
         request: &CompileRequest,
     ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        if self.registered.is_some() {
+            return Err(Error::Configuration);
+        }
         self.prepare_with(request, Permission::Dynamic)
+    }
+
+    pub(super) fn prepare_registered(
+        &self,
+        request: &CompileRequest,
+        registered: &[CompileRequest],
+    ) -> Result<(CompiledQuery, DorisCandidate), Error> {
+        let state = self.registered.as_ref().ok_or(Error::Configuration)?;
+        if state.expired(registered::now()) {
+            return Err(Error::Rejected(Reason::PolicyBlocked));
+        }
+        let [table] = request.catalog.tables.as_slice() else {
+            return Err(DENIED);
+        };
+        if table.columns != self.columns {
+            return Err(Error::Schema);
+        }
+        let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
+        let matched = registered
+            .iter()
+            .filter_map(|input| compile(input).ok())
+            .any(|approved| {
+                plan.logical_plan() == approved.logical_plan()
+                    && plan.output_schema() == approved.output_schema()
+            });
+        if !matched {
+            return Err(Error::Rejected(Reason::UnverifiedCombination));
+        }
+        let physical = format!("internal.readonly_lab.{}", self.table);
+        let candidate = plan
+            .emit_doris_for_table(&self.target, &table.name, &physical)
+            .map_err(|error| Error::Rejected(error.reason))?;
+        if candidate
+            .report
+            .reasons
+            .contains(&Reason::MissingSourceFact)
+        {
+            return Err(Error::Rejected(Reason::MissingSourceFact));
+        }
+        if !registered::supports(&candidate.report) {
+            return Err(Error::Rejected(Reason::UnverifiedCombination));
+        }
+        Ok((plan, candidate))
     }
 
     fn prepare_with(
@@ -227,6 +348,20 @@ impl BoundReader {
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
             check_node(&nodes)?;
+        }
+        if let Some(state) = &self.registered {
+            let ids = connection
+                .query_opt::<(i64, i64), _>(format!(
+                    "SELECT DATABASE_ID,TABLE_ID FROM information_schema.metadata_name_ids \
+                     WHERE CATALOG_NAME='internal' AND DATABASE_NAME='readonly_lab' \
+                     AND TABLE_NAME='{}' LIMIT 2",
+                    self.table
+                ))
+                .map_err(|_| DENIED)?;
+            let [Ok((database_id, table_id))] = ids.as_slice() else {
+                return Err(DENIED);
+            };
+            state.check_identity(*database_id, *table_id)?;
         }
         let models = connection
             .query_opt::<String, _>(format!(
