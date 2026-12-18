@@ -101,6 +101,12 @@ impl Client {
         send(request, Endpoint::Compile).await
     }
 
+    /// 评估外部语义文档。成功应答含 `verdict`；判定为 `rejected` 也是成功。
+    pub async fn assess(&self, body: Vec<u8>) -> Result<Value, Failure> {
+        let request = self.post(format!("{}/v1/interop/assess", self.origin), body)?;
+        send(request, Endpoint::Assess).await
+    }
+
     pub async fn query(&self, id: &QueryId, body: Vec<u8>, token: &str) -> Result<Value, Failure> {
         let url = format!("{}/v1/query/local/{id}", self.origin);
         send(
@@ -113,6 +119,7 @@ impl Client {
 
 enum Endpoint<'a> {
     Compile,
+    Assess,
     Query(&'a QueryId),
     Catalog,
     Console,
@@ -128,14 +135,14 @@ impl Endpoint<'_> {
             let code = error["code"].as_str().ok_or(Failure::Service)?;
             let mut detail = json!({"code":code});
             match self {
-                Self::Compile if status < 500 => {
+                Self::Compile | Self::Assess if status < 500 => {
                     for field in ["stage", "path", "message"] {
                         if error[field].is_string() {
                             detail[field] = error[field].clone();
                         }
                     }
                 }
-                Self::Compile if code == "INTERNAL_ERROR" => {
+                Self::Compile | Self::Assess if code == "INTERNAL_ERROR" => {
                     detail = json!({"code":code,"stage":"internal","path":"","message":"编译器内部错误"});
                 }
                 Self::Query(id) => {
@@ -153,6 +160,9 @@ impl Endpoint<'_> {
         }
         let valid = match self {
             Self::Compile => status == 200 && body["output_schema"].is_array(),
+            Self::Assess => {
+                status == 200 && body["verdict"].is_string() && body["findings"].is_array()
+            }
             Self::Query(id) => {
                 status == 200
                     && body["query_id"] == id.to_string()
@@ -191,6 +201,37 @@ async fn send(request: RequestBuilder, endpoint: Endpoint<'_>) -> Result<Value, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// H6207 的 SDK 部分：评估应答按自己的外形校验，错误沿用编译入口的字段。
+    #[test]
+    fn assess_responses_are_validated() {
+        let body = json!({"verdict":"rejected","findings":[],"draft":null});
+        assert!(matches!(Endpoint::Assess.validate(200, body.clone()), Ok(value) if value == body));
+        for (status, body) in [
+            (200, json!({"output_schema":[]})),
+            (200, json!({"verdict":"rejected"})),
+            (200, json!({"verdict":"rejected","findings":[],"error":{}})),
+            (201, body),
+            (422, json!({"error":{"stage":"definition"}})),
+        ] {
+            assert!(matches!(
+                Endpoint::Assess.validate(status, body),
+                Err(Failure::Service)
+            ));
+        }
+        let body = json!({"error":{"code":"INVALID_DEFINITION","stage":"definition","path":"/document","message":"m","extra":1}});
+        let result = Endpoint::Assess.validate(422, body);
+        assert!(
+            matches!(result, Err(Failure::Rejected { status: 422, detail })
+            if detail == json!({"code":"INVALID_DEFINITION","stage":"definition","path":"/document","message":"m"}))
+        );
+        let body = json!({"error":{"code":"INTERNAL_ERROR","message":"/private/path"}});
+        let result = Endpoint::Assess.validate(500, body);
+        assert!(
+            matches!(result, Err(Failure::Rejected { status: 500, detail })
+            if detail == json!({"code":"INTERNAL_ERROR","stage":"internal","path":"","message":"编译器内部错误"}))
+        );
+    }
 
     #[test]
     fn internal_failure_hides_private_details() {

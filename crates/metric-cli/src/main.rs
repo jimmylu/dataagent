@@ -5,7 +5,7 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
-use input::{InputError, Inputs};
+use input::{Assess, InputError, Inputs};
 use metric_client::{Client, Failure, QueryId};
 use serde_json::{Value, json};
 
@@ -43,6 +43,8 @@ enum Command {
     Shell,
     #[command(about = "通过服务编译语义查询，输出 JSON")]
     Compile(Inputs),
+    #[command(about = "评估外部语义文档能否等价导入，输出 JSON")]
+    Assess(Assess),
     #[command(about = "在独立查询模式执行只读查询")]
     Query {
         #[arg(long, help = "数据源名称，目前仅支持 local")]
@@ -96,6 +98,10 @@ async fn run(command: Command, id: Option<&QueryId>) -> Result<Value, Error> {
         Command::Compile(inputs) => {
             let body = inputs.load()?;
             client()?.compile(body).await?
+        }
+        Command::Assess(inputs) => {
+            let body = inputs.load()?;
+            client()?.assess(body).await?
         }
         Command::Query { source, inputs } => {
             if source != "local" {

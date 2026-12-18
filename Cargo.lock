@@ -2327,6 +2327,8 @@ dependencies = [
  "metric-catalog",
  "metric-compiler",
  "metric-doris",
+ "metric-interop",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -2411,6 +2413,18 @@ dependencies = [
  "mysql",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "metric-interop"
+version = "0.1.0"
+dependencies = [
+ "datafusion",
+ "metric-compiler",
+ "serde",
+ "serde_json",
+ "tokio",
+ "yaml-rust2",
 ]
 
 [[package]]

@@ -1,0 +1,10 @@
+version: 0.1
+source: main.shop.orders
+filter:
+  - qty > 0
+dimensions: region
+measures:
+  - revenue
+  - name: units
+  - name: revenue
+    expr: SUM(amount)

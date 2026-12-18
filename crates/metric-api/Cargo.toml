@@ -9,6 +9,8 @@ axum.workspace = true
 metric-catalog = { path = "../metric-catalog" }
 metric-compiler = { path = "../metric-compiler" }
 metric-doris = { path = "../metric-doris" }
+metric-interop = { path = "../metric-interop" }
+serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.10.9"
 tokio = { workspace = true, features = ["sync", "time"] }

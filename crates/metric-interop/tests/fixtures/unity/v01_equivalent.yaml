@@ -1,0 +1,15 @@
+version: "0.1"
+source: SELECT region, qty, amount, day FROM main.shop.orders WHERE qty > 0
+filter: region <> 'a"b' AND day >= DATE '2024-01-01'
+dimensions:
+  - name: region
+    expr: UPPER(region)
+  - name: size
+    expr: |
+      CASE WHEN qty >= 10 THEN 'bulk'
+           ELSE 'unit' END
+measures:
+  - name: revenue
+    expr: "ROUND(SUM(amount), 1)"
+  - name: buyers
+    expr: COUNT(DISTINCT region)

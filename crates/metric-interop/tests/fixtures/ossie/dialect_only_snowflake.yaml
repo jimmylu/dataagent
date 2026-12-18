@@ -1,0 +1,17 @@
+version: "0.2.0.dev0"
+name: order_metrics
+datasets:
+  - name: orders
+    source: sales.mart.orders
+    fields:
+      - name: order_amount
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: order_amount
+metrics:
+  - name: total_revenue
+    expression:
+      dialects:
+        - dialect: SNOWFLAKE
+          expression: SUM(orders.order_amount)

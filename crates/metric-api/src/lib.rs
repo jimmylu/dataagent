@@ -15,6 +15,8 @@ use metric_compiler::{
         CompileRequest, CompileResponse, ErrorResponse, MAX_REQUEST_BYTES, SEMANTIC_PROFILE,
     },
 };
+use metric_interop::{AssessRequest, Assessment};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
@@ -45,6 +47,7 @@ fn router(slots: Arc<Semaphore>) -> Router {
         .route("/healthz", get(health))
         .route("/readyz", get(readiness))
         .route("/v1/compile", post(compile))
+        .route("/v1/interop/assess", post(assess))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(slots)
 }
@@ -74,53 +77,64 @@ fn is_json(headers: &HeaderMap) -> bool {
     media.is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
 }
 
+fn assess_json(bytes: &[u8]) -> Result<Assessment, CompileError> {
+    metric_interop::assess(&AssessRequest::from_json(bytes)?)
+}
+
+/// 取出 JSON 请求体；媒体类型不符、超限或读取失败时给出状态与错误。
+fn payload(
+    headers: &HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Bytes, (StatusCode, CompileError)> {
+    let invalid =
+        |message| CompileError::new(ErrorCode::InvalidRequest, Stage::Request, "", message);
+    if !is_json(headers) {
+        return Err((
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            invalid("需要application/json"),
+        ));
+    }
+    body.map_err(|error| {
+        if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            let limit = CompileError::new(
+                ErrorCode::ResourceLimit,
+                Stage::Request,
+                "",
+                "请求体超过256 KiB",
+            );
+            (error.status(), limit)
+        } else {
+            (StatusCode::BAD_REQUEST, invalid("无法读取请求体"))
+        }
+    })
+}
+
 async fn compile(
     State(slots): State<Arc<Semaphore>>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    if !is_json(&headers) {
-        return failure(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            CompileError::new(
-                ErrorCode::InvalidRequest,
-                Stage::Request,
-                "",
-                "需要application/json",
-            ),
-        );
+    match payload(&headers, body) {
+        Ok(bytes) => run(slots, move || compile_json(&bytes)).await,
+        Err((status, error)) => failure(status, error),
     }
-    let bytes = match body {
-        Ok(bytes) => bytes,
-        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return failure(
-                error.status(),
-                CompileError::new(
-                    ErrorCode::ResourceLimit,
-                    Stage::Request,
-                    "",
-                    "请求体超过256 KiB",
-                ),
-            );
-        }
-        Err(_) => {
-            return failure(
-                StatusCode::BAD_REQUEST,
-                CompileError::new(
-                    ErrorCode::InvalidRequest,
-                    Stage::Request,
-                    "",
-                    "无法读取请求体",
-                ),
-            );
-        }
-    };
-    run(slots, move || compile_json(&bytes)).await
 }
 
-async fn run(
+/// 外部语义文档的互操作评估。与编译共用请求体上限和并发名额，不访问任何后端。
+async fn assess(
+    State(slots): State<Arc<Semaphore>>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    match payload(&headers, body) {
+        Ok(bytes) => run(slots, move || assess_json(&bytes)).await,
+        Err((status, error)) => failure(status, error),
+    }
+}
+
+async fn run<T: Serialize + Send + 'static>(
     slots: Arc<Semaphore>,
-    job: impl FnOnce() -> Result<CompileResponse, CompileError> + Send + 'static,
+    job: impl FnOnce() -> Result<T, CompileError> + Send + 'static,
 ) -> Response {
     let Ok(permit) = slots.try_acquire_owned() else {
         return failure(

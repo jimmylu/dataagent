@@ -94,3 +94,67 @@ impl Inputs {
         check_size(serde_json::to_vec(&request).map_err(|_| InputError::Arguments)?)
     }
 }
+
+/// 外部语义文档的格式，取值与服务端 `format` 字段一致。
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum Dialect {
+    #[value(name = "unity_metric_view")]
+    UnityMetricView,
+    #[value(name = "ossie")]
+    Ossie,
+}
+
+#[derive(Args)]
+pub struct Assess {
+    #[arg(long, conflicts_with_all = ["format", "document", "catalog"], help = "完整 JSON 请求路径，- 表示 stdin")]
+    request: Option<PathBuf>,
+    #[arg(
+        long,
+        value_enum,
+        required_unless_present = "request",
+        help = "外部文档格式"
+    )]
+    format: Option<Dialect>,
+    #[arg(
+        long,
+        required_unless_present = "request",
+        help = "外部语义文档路径，- 表示 stdin"
+    )]
+    document: Option<PathBuf>,
+    #[arg(long, help = "来源表 catalog 的 JSON 路径；省略时不做本地校验")]
+    catalog: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct Assessment<'a> {
+    format: &'static str,
+    document: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    catalog: Option<&'a RawValue>,
+}
+
+impl Assess {
+    pub fn load(self) -> Result<Vec<u8>, InputError> {
+        if let Some(path) = self.request {
+            return read(&path);
+        }
+        let (Some(format), Some(document)) = (self.format, self.document) else {
+            return Err(InputError::Arguments);
+        };
+        let document = String::from_utf8(read(&document)?).map_err(|_| InputError::Io)?;
+        let catalog = self.catalog.as_deref().map(file).transpose()?;
+        let request = Assessment {
+            format: match format {
+                Dialect::UnityMetricView => "unity_metric_view",
+                Dialect::Ossie => "ossie",
+            },
+            document,
+            catalog: catalog
+                .as_deref()
+                .map(serde_json::from_slice)
+                .transpose()
+                .map_err(|_| InputError::Catalog)?,
+        };
+        check_size(serde_json::to_vec(&request).map_err(|_| InputError::Arguments)?)
+    }
+}

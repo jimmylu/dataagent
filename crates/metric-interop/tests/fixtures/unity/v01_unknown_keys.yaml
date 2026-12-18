@@ -1,0 +1,13 @@
+version: 0.1
+comment: Orders by region
+source: main.shop.orders
+joins:
+  - name: customers
+    source: main.shop.customers
+dimensions:
+  - name: region
+    expr: region
+    display_name: Region
+measures:
+  - name: revenue
+    expr: SUM(amount)

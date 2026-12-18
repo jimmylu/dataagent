@@ -1,0 +1,1386 @@
+{
+  "table": {
+    "name": "facts",
+    "columns": [
+      {
+        "name": "grp",
+        "type": "utf8",
+        "nullable": false
+      },
+      {
+        "name": "qty",
+        "type": "int64",
+        "nullable": false
+      },
+      {
+        "name": "den",
+        "type": "int64",
+        "nullable": false
+      },
+      {
+        "name": "opt",
+        "type": "int64",
+        "nullable": true
+      },
+      {
+        "name": "amount",
+        "type": "decimal(12,2)",
+        "nullable": false
+      },
+      {
+        "name": "cost",
+        "type": "decimal(12,2)",
+        "nullable": true
+      },
+      {
+        "name": "at",
+        "type": "timestamp",
+        "nullable": false
+      },
+      {
+        "name": "day",
+        "type": "date",
+        "nullable": false
+      },
+      {
+        "name": "label",
+        "type": "utf8",
+        "nullable": true
+      },
+      {
+        "name": "big",
+        "type": "int64",
+        "nullable": false
+      },
+      {
+        "name": "rate",
+        "type": "decimal(20,10)",
+        "nullable": false
+      },
+      {
+        "name": "wide",
+        "type": "decimal(30,2)",
+        "nullable": false
+      }
+    ],
+    "rows": [
+      [
+        "a",
+        "7",
+        "2",
+        "1",
+        "10.25",
+        "3.00",
+        "2024-03-10T23:30:00.000000Z",
+        "2024-03-10",
+        "Pro",
+        "9223372036854775807",
+        "1.2345678901",
+        "1234567890123456.12"
+      ],
+      [
+        "a",
+        "-7",
+        "2",
+        null,
+        "0.10",
+        null,
+        "2024-03-11T06:30:00.000000Z",
+        "2024-03-11",
+        "pro",
+        "1",
+        "0.0000000001",
+        "0.01"
+      ],
+      [
+        "a",
+        "1",
+        "3",
+        "1",
+        "5.05",
+        "3.00",
+        "2024-03-11T08:00:00.000000Z",
+        "2024-03-11",
+        null,
+        "0",
+        "2.5000000000",
+        "-99999999999.99"
+      ],
+      [
+        "b",
+        "1",
+        "0",
+        "2",
+        "0.15",
+        "0.00",
+        "2024-12-30T00:30:00.000000Z",
+        "2024-12-30",
+        "Lite",
+        "0",
+        "1.0000000000",
+        "1.00"
+      ],
+      [
+        "b",
+        "0",
+        "0",
+        "3",
+        "0.10",
+        "0.00",
+        "2025-01-01T07:59:59.999999Z",
+        "2025-01-01",
+        "lite",
+        "0",
+        "3.3333333333",
+        "2.50"
+      ],
+      [
+        "c",
+        "2",
+        "3",
+        null,
+        "-0.25",
+        null,
+        "2025-01-05T23:59:59.000000Z",
+        "2025-01-05",
+        "Pro",
+        "0",
+        "-1.5000000005",
+        "100.00"
+      ]
+    ]
+  },
+  "view": "mv",
+  "cases": [
+    {
+      "id": "sum_int64",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(qty)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_decimal",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_all_null",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(cost)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "count_rows",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "count_column",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(opt)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "count_distinct",
+      "topic": "distinct",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(DISTINCT opt)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "count_distinct_text",
+      "topic": "distinct",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(DISTINCT label)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "min_max_decimal",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: low\n    expr: MIN(amount)\n  - name: high\n    expr: MAX(amount)\n",
+      "query": "SELECT grp, MEASURE(low) AS low, MEASURE(high) AS high FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "avg_int64",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: AVG(qty)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "aggregate.avg"
+      ]
+    },
+    {
+      "id": "avg_decimal",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: AVG(amount)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_overflow",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(big)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "both_fail"
+      },
+      "rules": []
+    },
+    {
+      "id": "global_empty",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\nfilter: qty > 100\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: total\n    expr: SUM(qty)\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT MEASURE(total) AS total, MEASURE(n) AS n FROM mv",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "grouped_empty",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\nfilter: qty > 100\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: total\n    expr: SUM(qty)\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(total) AS total, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "global_grain",
+      "topic": "grain",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: total\n    expr: SUM(qty)\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT MEASURE(total) AS total, MEASURE(n) AS n FROM mv",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "ratio_int64",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\nfilter: grp <> 'b'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(qty) / SUM(den)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "ratio_int64_zero",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\nfilter: grp = 'b'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(qty) / SUM(den)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "reference_fails"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "ratio_decimal",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\nfilter: grp = 'a'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) / SUM(cost)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "ratio_decimal_zero",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\nfilter: grp = 'b'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) / SUM(cost)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "reference_fails"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "round_half",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: ROUND(SUM(amount), 1)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "measure_reference",
+      "topic": "composition",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: total\n    expr: SUM(amount)\n  - name: spend\n    expr: SUM(cost)\n  - name: net\n    expr: MEASURE(total) - MEASURE(spend)\n",
+      "query": "SELECT grp, MEASURE(net) AS net FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "reference_rejects"
+      },
+      "rules": [
+        "unity.measure_reference"
+      ]
+    },
+    {
+      "id": "scaled_decimal",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) * 100\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same_values"
+      },
+      "rules": []
+    },
+    {
+      "id": "coalesce_aggregate",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COALESCE(SUM(cost), 0)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "aggregate_filter_clause",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) FILTER (WHERE qty > 0)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "case_inside_sum",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(CASE WHEN qty > 0 THEN amount END)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_int_division",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\nfilter: den <> 0\ndimensions:\n  - name: half\n    expr: qty / den\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT half, MEASURE(n) AS n FROM mv GROUP BY half",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "dim_int_remainder",
+      "topic": "arithmetic",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: rest\n    expr: qty % 3\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT rest, MEASURE(n) AS n FROM mv GROUP BY rest",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_int_arithmetic",
+      "topic": "arithmetic",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: score\n    expr: qty * 2 - den\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT score, MEASURE(n) AS n FROM mv GROUP BY score",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_int_overflow",
+      "topic": "arithmetic",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: next\n    expr: big + 1\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT next, MEASURE(n) AS n FROM mv GROUP BY next",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "both_fail"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_case",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: sign\n    expr: CASE WHEN qty > 0 THEN 'pos' ELSE 'non' END\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT sign, MEASURE(n) AS n FROM mv GROUP BY sign",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_upper",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: tier\n    expr: UPPER(label)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT tier, MEASURE(n) AS n FROM mv GROUP BY tier",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_coalesce",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: tier\n    expr: COALESCE(label, 'none')\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT tier, MEASURE(n) AS n FROM mv GROUP BY tier",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_decimal_product",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: line\n    expr: amount * qty\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT line, MEASURE(n) AS n FROM mv GROUP BY line",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same_values"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_boolean",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: positive\n    expr: qty > 0\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT positive, MEASURE(n) AS n FROM mv GROUP BY positive",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_null",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: opt > 1\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_text_case",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: label = 'Pro'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_decimal",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: amount >= 0.10\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_boolean_logic",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: qty > 0 AND (label = 'Pro' OR opt IS NULL)\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_date",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\nfilter: day >= DATE '2024-12-30'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_timestamp",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\nfilter: at >= TIMESTAMP '2024-12-30 00:30:00'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "same",
+        "America/Los_Angeles": "differs"
+      },
+      "rules": [
+        "time.session_zone"
+      ]
+    },
+    {
+      "id": "time_cast_date",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: d\n    expr: CAST(at AS DATE)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT d, MEASURE(n) AS n FROM mv GROUP BY d",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "same",
+        "America/Los_Angeles": "differs"
+      },
+      "rules": [
+        "time.session_zone"
+      ]
+    },
+    {
+      "id": "time_week_timestamp",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: w\n    expr: DATE_TRUNC('week', at)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT w, MEASURE(n) AS n FROM mv GROUP BY w",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "same",
+        "America/Los_Angeles": "differs"
+      },
+      "rules": [
+        "time.date_trunc"
+      ]
+    },
+    {
+      "id": "time_week_date",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: w\n    expr: DATE_TRUNC('week', day)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT w, MEASURE(n) AS n FROM mv GROUP BY w",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "differs",
+        "America/Los_Angeles": "differs"
+      },
+      "rules": [
+        "time.date_trunc"
+      ]
+    },
+    {
+      "id": "time_month_date",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: w\n    expr: DATE_TRUNC('month', day)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT w, MEASURE(n) AS n FROM mv GROUP BY w",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "time.date_trunc"
+      ]
+    },
+    {
+      "id": "time_date_dimension",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: d\n    expr: day\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT d, MEASURE(n) AS n FROM mv GROUP BY d",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "same",
+        "America/Los_Angeles": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "time_timestamp_dimension",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: t\n    expr: at\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT t, MEASURE(n) AS n FROM mv GROUP BY t",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "same",
+        "America/Los_Angeles": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "fn_try_divide",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: try_divide(SUM(qty), SUM(den))\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "fn_count_if",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: count_if(qty > 0)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "fn_approx_distinct",
+      "topic": "distinct",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: approx_count_distinct(opt)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "fn_div_operator",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: half\n    expr: qty div 2\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT half, MEASURE(n) AS n FROM mv GROUP BY half",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unparsed",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "fn_trunc_week",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: w\n    expr: trunc(day, 'week')\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT w, MEASURE(n) AS n FROM mv GROUP BY w",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "decimal_difference",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) - SUM(cost)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_decimal_product",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount * qty)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "ratio_decimal_count",
+      "topic": "division",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(amount) / COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "division.operator"
+      ]
+    },
+    {
+      "id": "count_distinct_case",
+      "topic": "distinct",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(DISTINCT CASE WHEN qty > 0 THEN opt END)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "count_literal",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: COUNT(1)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "min_max_int64",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: low\n    expr: MIN(qty)\n  - name: high\n    expr: MAX(qty)\n",
+      "query": "SELECT grp, MEASURE(low) AS low, MEASURE(high) AS high FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "min_max_date",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: low\n    expr: MIN(day)\n  - name: high\n    expr: MAX(day)\n",
+      "query": "SELECT grp, MEASURE(low) AS low, MEASURE(high) AS high FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "min_text",
+      "topic": "aggregate",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: MIN(label)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "avg_decimal_wide",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: AVG(rate)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_decimal_wide",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(rate)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_lower",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: tier\n    expr: LOWER(label)\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT tier, MEASURE(n) AS n FROM mv GROUP BY tier",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_unary_minus",
+      "topic": "arithmetic",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: flipped\n    expr: -qty\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT flipped, MEASURE(n) AS n FROM mv GROUP BY flipped",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_decimal_scale",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: squared\n    expr: rate * rate\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT squared, MEASURE(n) AS n FROM mv GROUP BY squared",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "differs"
+      },
+      "rules": [
+        "decimal.scale"
+      ]
+    },
+    {
+      "id": "dim_decimal_sum",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: both\n    expr: amount + cost\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT both, MEASURE(n) AS n FROM mv GROUP BY both",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "dim_concat",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: tag\n    expr: grp || '-' || label\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT tag, MEASURE(n) AS n FROM mv GROUP BY tag",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "dim_simple_case",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: flag\n    expr: CASE grp WHEN 'a' THEN 1 ELSE 0 END\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT flag, MEASURE(n) AS n FROM mv GROUP BY flag",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "dim_upper_identifier",
+      "topic": "expression",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: score\n    expr: QTY * 2\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT score, MEASURE(n) AS n FROM mv GROUP BY score",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "two_dimensions",
+      "topic": "grain",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\n  - name: sign\n    expr: CASE WHEN qty > 0 THEN 'pos' ELSE 'non' END\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, sign, MEASURE(n) AS n FROM mv GROUP BY grp, sign",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_in_list",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: grp IN ('a', 'c')\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_between",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: qty BETWEEN 0 AND 2\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_not",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: NOT (qty > 0)\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_is_not_null",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\nfilter: label IS NOT NULL\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_not_equal_null",
+      "topic": "null",
+      "definition": "version: 0.1\nsource: facts\nfilter: label <> 'Pro'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_text_order",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: label < 'a'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "filter_like",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: label LIKE 'P%'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_int_decimal_literal",
+      "topic": "filter",
+      "definition": "version: 0.1\nsource: facts\nfilter: qty > 0.5\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_date_text",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\nfilter: day >= '2024-12-30'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "filter_timestamp_text",
+      "topic": "time",
+      "definition": "version: 0.1\nsource: facts\nfilter: at >= '2024-12-30 00:30:00'\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT grp, MEASURE(n) AS n FROM mv GROUP BY grp",
+      "zones": [
+        "UTC",
+        "America/Los_Angeles"
+      ],
+      "expect": {
+        "UTC": "local_rejects",
+        "America/Los_Angeles": "local_rejects"
+      },
+      "rules": [
+        "local.validation"
+      ]
+    },
+    {
+      "id": "dim_decimal_wide_product",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: squared\n    expr: wide * wide\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT squared, MEASURE(n) AS n FROM mv GROUP BY squared",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_decimal_wide_product",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(wide * amount)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "sum_decimal_30",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(wide)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "avg_decimal_30",
+      "topic": "decimal",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: AVG(wide)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "name_mixed_case",
+      "topic": "structure",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: Grp\n    expr: grp\nmeasures:\n  - name: Total\n    expr: SUM(qty)\n",
+      "query": "SELECT Grp, MEASURE(Total) AS Total FROM mv GROUP BY Grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "local_rejects"
+      },
+      "rules": [
+        "name.unsupported"
+      ]
+    },
+    {
+      "id": "sql_source",
+      "topic": "structure",
+      "definition": "version: 0.1\nsource: SELECT grp, qty FROM facts WHERE qty > 0\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(qty)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "same"
+      },
+      "rules": []
+    },
+    {
+      "id": "version_1_1",
+      "topic": "structure",
+      "definition": "version: 1.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\nmeasures:\n  - name: m\n    expr: SUM(qty)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "both_reject"
+      },
+      "rules": [
+        "unity.version_unexecuted"
+      ]
+    },
+    {
+      "id": "dimension_reference",
+      "topic": "composition",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: shifted\n    expr: qty + 1\n  - name: doubled\n    expr: shifted * 2\nmeasures:\n  - name: n\n    expr: COUNT(*)\n",
+      "query": "SELECT doubled, MEASURE(n) AS n FROM mv GROUP BY doubled",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "both_reject"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    },
+    {
+      "id": "measure_over_dimension",
+      "topic": "composition",
+      "definition": "version: 0.1\nsource: facts\ndimensions:\n  - name: grp\n    expr: grp\n  - name: positive\n    expr: CASE WHEN qty > 0 THEN 1 ELSE 0 END\nmeasures:\n  - name: m\n    expr: SUM(positive)\n",
+      "query": "SELECT grp, MEASURE(m) AS m FROM mv GROUP BY grp",
+      "zones": [
+        "UTC"
+      ],
+      "expect": {
+        "UTC": "both_reject"
+      },
+      "rules": [
+        "expression.unverified",
+        "local.validation"
+      ]
+    }
+  ]
+}
