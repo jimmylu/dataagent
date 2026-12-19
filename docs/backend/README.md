@@ -118,4 +118,4 @@ CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入
 
 ## 许可证
 
-尚未选定。仓库没有 LICENSE 文件，`Cargo.toml` 声明 `publish = false`。在 owner 决定许可证之前，请不要把本仓库当作可再分发的开源软件使用。
+本项目采用 [Apache License 2.0](LICENSE)。版权人署名尚未确定，`LICENSE` 目前是标准全文原样，附录里的版权人仍是占位符，署名确定后再补。`Cargo.toml` 声明 `publish = false`。
