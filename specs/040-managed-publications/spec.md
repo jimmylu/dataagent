@@ -17,7 +17,7 @@
 
 受管路径保留目录 10 秒总时限和 256 KiB 输入限制，查询成功响应另限 256 KiB。预检并发 2，执行并发 2，控制和终态写入完成前保留执行名额。错误只返回目录 `error.code`。`BINDING_MISMATCH` 表示缺失或漂移，`BREAKING_CHANGE` 拒绝普通发布，`REVIEW_REQUIRED` 需要复核，`POLICY_BLOCKED` 表示计划或物理合同不获许可。权限信息只读部署配置，线上撤权和按查询 ID 读取状态留给 041。
 
-库初始化、配置和命令见[部署示例](../../README.md#发布与固定版本查询)。运行证据见[本机验收](evidence.md)。
+库初始化、配置和命令见[部署示例](../../docs/guides/catalog.md#发布与固定版本查询)。运行证据见[本机验收](evidence.md)。
 
 ## 验收
 

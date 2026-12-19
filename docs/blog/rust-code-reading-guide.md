@@ -1,6 +1,6 @@
 # Rust 代码阅读指引 · 从指标定义到版本化 Doris 服务
 
-本文以 [046 远程 API](../../specs/046-remote-api-tls/spec.md) 的 `ca11b6f` 为基线，包含 [047 容器交付](../../specs/047-oci-compose/spec.md)。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
+本文以 [046 远程 API](../../specs/046-remote-api-tls/spec.md) 的 `ca11b6f` 为基线，包含 [047 容器交付](../../specs/047-oci-compose/spec.md)，并按 052—063 的代码补入后加入的两个 crate。第一次读代码可以先跑第 1 节，再按下表选择路径。维护指标语义读第 3—5 节，排查线上请求读第 6 节，提交改动前看第 7—8 节。命令从仓库根目录运行。
 
 这个 Rust 后端把 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构清单（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划。这里的“消费查询”指业务调用者对已定义指标发出的 `SELECT`。定义中的来源 SQL 负责从物理表组织明细，两者使用不同的名称作用域和语法子集。
 
@@ -50,7 +50,7 @@ Projection: CAST(METRIC_AGG_0 AS Int64) AS total
 2. **中间为什么有 `Decimal256`？** [`checked_sum`](../../crates/metric-compiler/src/lib.rs) 先扩宽再累加，最后转回目标类型，在转换时检查范围，避免整数累加静默回绕。空集或全 NULL 时 `SUM` 仍可返回 NULL。
 3. **谁保证 `total` 的声明可信？** `planner::output_columns` 将实际计划的列数、顺序、名字、类型和可空性与绑定预期逐项核对。调用者读取 `output_schema`，排错时再看计划文本。文本会随 DataFusion 或规划规则变化。
 
-## 2. 九个 crate 如何分工
+## 2. 十一个 crate 如何分工
 
 实线指向普通 Rust 依赖。虚线表示两个进程间的 HTTP 调用。CLI 和 SDK 一起编入 `metric`，服务端另行构建。
 
@@ -64,10 +64,16 @@ flowchart LR
     SERVER --> CATALOG["metric-catalog<br/>目录、发布与持久任务"]
     SERVER --> DORIS["metric-doris<br/>许可、连接与结果"]
     SERVER --> HOST["metric-db-host<br/>主机名与出站地址策略"]
+    SERVER --> PROVIDERS["metric-providers<br/>外部目录适配器"]
     DORIS --> HOST
     CATALOG --> HOST
     API --> CATALOG
+    API --> INTEROP["metric-interop<br/>语义互操作评估"]
+    PROVIDERS --> CATALOG
+    PROVIDERS --> HOST
+    PROVIDERS --> TLS
     CATALOG --> COMPILER["metric-compiler<br/>语义、规划与 SQL 生成"]
+    INTEROP --> COMPILER
     API --> DORIS
     API --> COMPILER
     DORIS --> COMPILER
@@ -84,6 +90,8 @@ flowchart LR
 | [`metric-compiler`](../../crates/metric-compiler/src/lib.rs) | 定义与查询绑定、类型化计划、能力评估、参数化 SQL | Doris 方言规则在这里，MySQL 客户端仅为该 crate 的测试依赖 |
 | [`metric-doris`](../../crates/metric-doris/src/lib.rs) | 执行许可、连接、会话核验、预算和结果编码 | 复用编译器的计划与 SQL，持有数据库连接和执行状态 |
 | [`metric-catalog`](../../crates/metric-catalog/src/lib.rs) | 工作区身份、不可变快照、血缘、变更判定、发布和任务事务 | 只依赖编译器与 PostgreSQL 等基础库。通过回调接收预检能力，执行时返回 `Ticket` |
+| [`metric-providers`](../../crates/metric-providers/src/lib.rs) | Gravitino 与 Unity Catalog 的只读适配器 | 只发 `GET`；凭据、TLS 信任根和允许的主机来自部署配置，不写回外部系统 |
+| [`metric-interop`](../../crates/metric-interop/src/lib.rs) | 外部语义文档的解析、规则判定和草稿 | 无状态，不访问目录或后端；差分参考结果由测试读取 |
 
 SQL 生成放在编译器中，可以直接使用计划的类型、聚合与血缘信息，离线测试也能检查改写。代价是编译器了解 Doris 方言与 DataFusion 节点形状。升级 DataFusion 时，绑定、计划遍历、SQL 生成和许可比较都要回归。当前没有通用多引擎执行器或自动本地补偿。
 
@@ -238,7 +246,7 @@ TableScan
 
 ## 6. HTTP 并发、超时与取消
 
-从 [独立服务入口](../../crates/metric-server/src/main.rs) 的 `main` 跟到 `routes`。启动时 `metric_api::app()` 运行离线探针。`--enable-query` 合并独立查询路由，要求配置好的 reader 和 `METRIC_QUERY_TOKEN`。另一条路径是 `--enable-catalog`，可叠加 `--enable-managed`。两种查询模式互斥。`/readyz` 在所有模式下只报告编译能力。示例见 [README 的查询 API](../../README.md#doris-查询-http-api)。
+从 [独立服务入口](../../crates/metric-server/src/main.rs) 的 `main` 跟到 `routes`。启动时 `metric_api::app()` 运行离线探针。`--enable-query` 合并独立查询路由，要求配置好的 reader 和 `METRIC_QUERY_TOKEN`。另一条路径是 `--enable-catalog`，可叠加 `--enable-managed`。两种查询模式互斥。`/readyz` 在所有模式下只报告编译能力。示例见 [Doris 指南的查询 API](../guides/doris.md#doris-查询-http-api)。
 
 请求未进入 handler 时，先看 SDK 的 `Client::new`、`Client::https` 与服务端 [`tls::configure` 和 `tls::serve`](../../crates/metric-server/src/tls.rs)。明文路径限制在回环。远程路径先在连接层完成双向 TLS，再将同一个 Axum Router 交给 Hyper。证书授权覆盖新增路由。请求进入查询或目录后，仍须按 Bearer 身份校验权限。两层的失败用例见[握手专项](../../scripts/check_tls.py)。
 
@@ -276,7 +284,7 @@ TableScan
 
 | 遇到的号码 | 在哪里核对 | 改动影响 |
 |---|---|---|
-| 目录库格式 2 或 4 | `Directory::check`、`check_managed` | 制约可用的表、路由和升级脚本 |
+| 目录库格式 2、4 或 5 | `Directory::check`、`check_managed` | 制约可用的表、路由和升级脚本 |
 | 快照 `format` 与 `compiler` | `snapshot.rs` | 制约旧定义的可重建性，升级须演练旧库恢复 |
 | `revision` 与来源 `version` | `revisions`、`source_versions` | 指定定义与逻辑表合同 |
 | `publication` 与 `binding_version` | `publications`、`bindings` | 指定发布时选中的定义和物理读取配置 |
@@ -341,7 +349,7 @@ cargo test --workspace --locked --all-features --lib -- \
 python3 scripts/check.py
 ```
 
-[`scripts/check.py`](../../scripts/check.py) 依次运行 Python 测试、规格映射检查、格式、Clippy、Rust 测试、文档构建。详细日志在 `.artifacts/check.log`。规格映射检查只确认文件和名称等结构。判断一项验收是否真的执行，要看测试输出和对应切片的 `evidence.md`。
+[`scripts/check.py`](../../scripts/check.py) 依次运行 Python 测试、规格映射检查、格式、Clippy、Rust 测试、文档构建，以及独立进程、双向 TLS 和 SQL 控制台三个进程检查。详细日志在 `.artifacts/check.log`。规格映射检查只确认文件和名称等结构。判断一项验收是否真的执行，要看测试输出和对应切片的 `evidence.md`。
 
 ### 需要真实 Doris 时
 

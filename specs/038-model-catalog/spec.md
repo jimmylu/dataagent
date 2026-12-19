@@ -1,6 +1,6 @@
 # 038 模型目录与不可变版本
 
-状态为 `implemented`，见[本机验收记录](evidence.md)和[配置示例](../../README.md#模型目录)。
+状态为 `implemented`，见[本机验收记录](evidence.md)和[配置示例](../../docs/guides/catalog.md#模型目录与受管发布)。
 
 按 [M7 设计](../../docs/plans/2026-12-15-m7-asset-governance-design/README.md) 交付工作区级模型目录。保存整个视图和逻辑来源快照，支持无查询校验及登记查询的离线重编译。无发布、物理绑定、DDL、依赖图或执行授权。现有离线接口、就绪检查与 Doris 模式保持原合同。
 
