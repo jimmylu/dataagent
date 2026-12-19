@@ -105,7 +105,7 @@ class HarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binaries = {}
-            for name in ['metric', 'metric-server']:
+            for name in ['metric', 'metric-server', 'catalog_upgrade']:
                 binary = root / name
                 binary.write_bytes(name.encode())
                 binary.chmod(0o755)
@@ -115,7 +115,7 @@ class HarnessTests(unittest.TestCase):
             package_service.package(binaries, archive, {'version': 'test'})
             with tarfile.open(archive) as bundle:
                 names = set(bundle.getnames())
-                self.assertEqual(names, {'bin/metric', 'bin/metric-server',
+                self.assertEqual(names, {'bin/metric', 'bin/metric-server', 'bin/catalog_upgrade',
                                          'SHA256SUMS', 'BUILD.json', *package_service.FILES})
                 for name in binaries:
                     self.assertTrue(bundle.getmember(f'bin/{name}').mode & 0o111)

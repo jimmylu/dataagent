@@ -45,7 +45,7 @@ SELECT region, warehouse FROM inventory_metrics GROUP BY region, warehouse;
 
 **生产验收仍有阻塞。** Linux 容器内已验证 systemd 托管、异常重启、样例备份恢复和百万行查询。严格依赖审查仍有 3 项停维。目标主机、业务峰值、跨日长稳及生产规模恢复尚待验证。复验步骤见[隔离恢复演练](CONTRIBUTING.md#隔离恢复演练)与[运维手册](docs/operations.md)。
 
-在目标平台的干净工作区构建。打包脚本调用 `cargo build --release --locked`，只收录二进制、建库和升级 SQL、样例、服务模板、运维与集成手册、构建信息和校验清单。
+在目标平台的干净工作区构建。打包脚本调用 `cargo build --release --locked`，只收录二进制（含格式 5 升级工具 `bin/catalog_upgrade`）、建库和升级 SQL、样例、服务模板、运维与集成手册、构建信息和校验清单。
 
 ```sh
 archive=$(python3 scripts/package_service.py) || exit 1

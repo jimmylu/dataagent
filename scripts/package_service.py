@@ -12,6 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARIES = ('metric', 'metric-server')
+# 格式 5 升级工具是 metric-catalog 的示例程序，不在 --bins 里，需要单独构建。
+UPGRADE = 'catalog_upgrade'
 CLIENT_FILES = {
     'integration.md': 'docs/integration.md',
     'examples/request.json': 'crates/metric-cli/tests/fixtures/request.json',
@@ -38,7 +40,7 @@ def package(binaries, archive, build, *, client_only=False):
             bundle.addfile(entry, io.BytesIO(content))
             checksums.append(f'{hashlib.sha256(content).hexdigest()}  {name}\n')
 
-        for name in (('metric',) if client_only else BINARIES):
+        for name in (('metric',) if client_only else (*BINARIES, UPGRADE)):
             add(f'bin/{name}', binaries[name].read_bytes(), executable=True)
         add('BUILD.json', (json.dumps(build, indent=2) + '\n').encode())
         for name, source in (CLIENT_FILES if client_only else FILES).items():
@@ -60,10 +62,16 @@ def main():
     binaries = {item['target']['name']: Path(item['executable'])
                 for item in map(json.loads, messages.splitlines())
                 if item.get('executable') and item['target']['name'] in BINARIES}
+    if not options.client_only:
+        messages = output('cargo', 'build', '--release', '--locked', '-p', 'metric-catalog',
+                          '--example', UPGRADE, '--message-format=json-render-diagnostics')
+        binaries.update({item['target']['name']: Path(item['executable'])
+                         for item in map(json.loads, messages.splitlines())
+                         if item.get('executable') and item['target']['name'] == UPGRADE})
     host = f'{platform.system().lower()}-{platform.machine()}'
     build = {
         'version': output(binaries['metric'], '--version'),
-        'programs': {name: output(binary, '--version') for name, binary in binaries.items()},
+        'programs': {name: output(binaries[name], '--version') for name in BINARIES},
         'host': host,
         'base_commit': output('git', 'rev-parse', 'HEAD'),
         'dirty': bool(output('git', 'status', '--porcelain')),

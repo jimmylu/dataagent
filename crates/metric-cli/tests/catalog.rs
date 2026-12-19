@@ -4,6 +4,8 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
+#[path = "catalog/acceptance.rs"]
+mod acceptance;
 #[path = "../../test-support/doris.rs"]
 pub mod cluster;
 #[path = "catalog/governance.rs"]

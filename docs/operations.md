@@ -46,7 +46,7 @@ bin/metric-server --version
 bin/metric --version
 ```
 
-`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。包内 `bin/catalog_upgrade` 是格式 5 升级工具，见"可选升级到格式 5"；旧服务包没有该文件，需要升级时改用源码构建。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
 
 业务调用方只分发与平台匹配的 `bin/metric`。从 043 升级时，先摘流停服，再将旧 `bin/metric serve` 改为 `bin/metric-server`，保留回环启动选项并更新 systemd unit。客户端改用 `METRIC_CATALOG_ADDR` 和相应令牌，移除数据库环境变量。回退时同时恢复旧 unit 和程序。两者不能并行托管同一目录。044 没有目录迁移，仍要求数据库与服务使用同一回环网络。
 
@@ -128,17 +128,18 @@ GRANT SELECT ON metric.query_state TO metric_service;
 
 ### 可选升级到格式 5
 
-格式 4 可以继续使用。需要统一登记表、模型、字段和依赖时，再安排升级。先在隔离的格式 4 备份副本演练。工具随源码提供，从仓库根目录构建，SQL 已嵌入工具，勿单独运行 `registry*.sql`。
+格式 4 可以继续使用。需要统一登记表、模型、字段和依赖时，再安排升级。先在隔离的格式 4 备份副本演练。工具随服务包交付为 `bin/catalog_upgrade`，SQL 已嵌入工具，勿单独运行 `registry*.sql`。只有源码时用 `cargo build --locked -p metric-catalog --example catalog_upgrade` 构建，产物是 `target/debug/examples/catalog_upgrade`。
 
 1. 记录现有发布、已撤销发布、历史版本和使用各身份可见的模型。排空查询并处理待核查任务，停止服务，备份数据库和配套配置。保留旧程序。确认备份能恢复到空库。
 2. 在可通过回环访问该 PostgreSQL 实例的机器上，制作权限为 `0600` 的配置副本 `upgrade.json`。使用原来的 `sources` 和 `identities`。把 `database.host` 改为 `127.0.0.1`，核对端口和库名，把 `database.user` 改为拥有 `metric` 模式和表的角色。用独立的文件 `owner.password` 保存该角色的密码。不要将两个文件放进仓库。
 3. 在单独的 shell 中执行。将 `private_dir` 设为这两个文件所在的绝对目录。先核实连接的是演练副本。
 
 ```sh
-cargo build --locked -p metric-catalog --example catalog_upgrade || exit 1
+tool=bin/catalog_upgrade
+# 只有源码时：cargo build --locked -p metric-catalog --example catalog_upgrade || exit 1; tool=target/debug/examples/catalog_upgrade
 export METRIC_CATALOG_CONFIG="$(cat "$private_dir/upgrade.json")"
 export METRIC_CATALOG_PASSWORD="$(cat "$private_dir/owner.password")"
-target/debug/examples/catalog_upgrade --check
+"$tool" --check
 ```
 
 `checked` 表示完整事务已试跑并回滚。`rejected` 表示未通过。检查是否仍有受管服务或未结任务，核对同工作区的逻辑表名是否与模型重名，同一个来源 ID 是否改名，同一个版本的表结构是否改变。逻辑表名必须是单段。遇到快照校验失败应先从可信备份核对，切勿直接改摘要。
@@ -146,7 +147,7 @@ target/debug/examples/catalog_upgrade --check
 4. 检查通过后在同一 shell 执行升级，随后清除管理员凭据。工具会将配置中尚未使用的来源一同登记，不会新增执行绑定。`upgraded` 表示成功，`already upgraded` 表示已经是格式 5，不会重新导入。
 
 ```sh
-target/debug/examples/catalog_upgrade --apply
+"$tool" --apply
 unset METRIC_CATALOG_CONFIG METRIC_CATALOG_PASSWORD
 ```
 
@@ -626,3 +627,17 @@ python3 scripts/managed_load.py --port 8080 --expected expected.json --clients 2
 仓库 `scripts/systemd_drill.py` 仅用于可销毁的无网络 Docker 容器，会建库、修改测试角色权限、终止实验进程和改名隔离样例表。禁止在业务主机或挂载生产数据卷时运行。演练恢复 PostgreSQL 目录和三行 Doris 样例，并核对恢复点之后的差异。样例导出只适用于手册中的固定字段和数据，不支持生产数据的备份与恢复。
 
 目标环境演练应从独立保存的备份恢复主机配置、密钥引用、角色、目录和 Doris 明细，记录各自的恢复点。先在隔离网络核对明细水位、行数、去重键数、分区校验值、发布与绑定指纹，再用受限账号对照核准的业务结果。单独核实备份后发生的撤销、授权、退役和未决任务。任一核对失败时维持摘流并保留原库。以故障发生至恢复对外服务的时间和实际丢失的业务时间窗口分别对照 RTO、RPO。
+
+## 9. 目录验收（063）
+
+`crates/metric-cli/tests/catalog/acceptance/` 下的验收需要外部环境，默认忽略，不在门禁内运行；每条命令都从仓库根执行。门禁只运行 `external_integrations_stay_optional`，它核对验收模块不引用真实外部系统的镜像与客户端、只有三份文件启动后端容器、其余测试都写明依赖。
+
+| 验收 | 额外依赖 | 命令 |
+|---|---|---|
+| 独立部署升级恢复 | `pg_dump`、`pg_restore`、`shasum` | `cargo test --locked -p metric-cli --test catalog packaged_upgrade_and_restore -- --ignored --nocapture` |
+| 目录规模 | 语句日志（测试自行开启） | `cargo test --locked -p metric-cli --test catalog catalog_scale -- --ignored --nocapture` |
+| 故障隔离与恢复 | Docker 与 `apache/doris:all-in-one-4.1.3` | `cargo test --locked -p metric-cli --test catalog fault_isolation -- --ignored --nocapture` |
+| 审计与运行观测 | Docker 与 `apache/doris:all-in-one-4.1.3` | `cargo test --locked -p metric-cli --test catalog audit_and_status -- --ignored --nocapture` |
+| 端到端正确性 | Docker 与 `apache/doris:all-in-one-4.1.3` | `cargo test --locked -p metric-cli --test catalog stock_detail_end_to_end -- --ignored --nocapture` |
+
+所有验收都需要本机的 `initdb`、`pg_ctl`、`psql`，并在临时目录里建库；不触碰现有数据库与运行中的容器。升级恢复验收把工具与四个 SQL 组装成服务包布局并校验 `SHA256SUMS`；给出 `METRIC_TEST_SERVICE_PACKAGE` 时改用解包后的服务包目录，`METRIC_TEST_UPGRADE_BIN` 可指定已有的升级工具。规模验收不设性能阈值，只打印冷暖 p50/p95/p99、每次请求的数据库语句数和服务进程内存峰值；结构性断言是列表的语句数与页长无关、少量资产账号只看到授权对象、目录读取不连接后端。实测值与已知限制见 [063 证据](../specs/063-catalog-acceptance/evidence.md)。
