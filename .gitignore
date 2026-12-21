@@ -11,3 +11,6 @@ embabel-agent-api/src/main/resources/mcp/**
 .claude
 
 **/*.log
+
+# Local secrets (API keys)
+src/main/resources/secrets.properties
