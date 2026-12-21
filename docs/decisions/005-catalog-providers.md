@@ -1,6 +1,6 @@
 # ADR-005 外部目录只读同步与本地快照
 
-已接受 · 2026-12-22 · 接受人：owner · 提出于 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 059—062
+已接受 · 2026-12-22 · 接受人：owner（jimmylu） · 提出于 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 059—062
 
 ## 背景
 
