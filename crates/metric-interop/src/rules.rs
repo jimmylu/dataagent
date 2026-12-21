@@ -100,7 +100,7 @@ rules! {
     VERSION_UNKNOWN = "unity.version_unknown", Unsupported, Unity, [],
         "不认识的版本";
     JOINS = "unity.joins", Unsupported, Unity, [],
-        "本地模型只有单一来源，没有连接";
+        "1.1 的 joins 没有自动映射，草稿是 0.1 的单一 source 结构";
     WINDOW = "unity.window", Unsupported, Unity, [],
         "窗口度量没有自动映射";
     PARAMETERS = "unity.parameters", Unsupported, Unity, [],
@@ -118,7 +118,7 @@ rules! {
     OSSIE_DATASETS = "ossie.datasets", Unsupported, Ossie, [],
         "本地模型只有单一来源，文档必须恰有一个数据集";
     OSSIE_RELATIONSHIPS = "ossie.relationships", Unsupported, Ossie, [],
-        "本地模型没有关系与连接";
+        "数据集间关系在草稿的单一 source 里没有对应位置";
     OSSIE_SOURCE = "ossie.source", Unsupported, Ossie, [],
         "来源不是三段的小写标识符";
     OSSIE_DIALECT_MISSING = "ossie.dialect_missing", Unsupported, Ossie, [],

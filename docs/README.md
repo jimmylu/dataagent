@@ -44,7 +44,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，状态为提案 |
+| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，owner 于 2026-12-22 接受 |
 | [plans/](plans/) | 设计与迭代计划、M6 架构复盘、M7 资产治理、M9 统一目录 |
 | [research/](research/) | 选型与调研记录 |
 | [blog/](blog/) | [Rust 代码阅读指引](blog/rust-code-reading-guide.md)、[对象校验说明](blog/serde-object-only.md) |

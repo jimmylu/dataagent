@@ -79,7 +79,7 @@ CLI 把应答写到标准输出并以 0 退出，判定为 `rejected` 也是一�
 | `local.unvalidated` | unverified | unity_metric_view | 没有提供 catalog，草稿未经本地模型校验 | — |
 | `unity.version_unexecuted` | unverified | unity_metric_view | 该版本没有可执行的参考：Apache Spark 4.3.0 只接受 0.1 | version_1_1 |
 | `unity.version_unknown` | unsupported | unity_metric_view | 不认识的版本 | — |
-| `unity.joins` | unsupported | unity_metric_view | 本地模型只有单一来源，没有连接 | — |
+| `unity.joins` | unsupported | unity_metric_view | 1.1 的 joins 没有自动映射，草稿是 0.1 的单一 source 结构 | — |
 | `unity.window` | unsupported | unity_metric_view | 窗口度量没有自动映射 | — |
 | `unity.parameters` | unsupported | unity_metric_view | 本地模型没有参数 | — |
 | `unity.materialization` | dropped | unity_metric_view | 物化配置在本地没有对应位置 | — |
@@ -88,7 +88,7 @@ CLI 把应答写到标准输出并以 0 退出，判定为 `rejected` 也是一�
 | `ossie.unexecuted` | unverified | ossie | Ossie 没有可执行的参考：Gravitino 2.0.0 保存定义但不计算指标 | — |
 | `ossie.version` | unverified | ossie | 版本不是 Gravitino 2.0.0 导出的 0.2.0.dev0 | — |
 | `ossie.datasets` | unsupported | ossie | 本地模型只有单一来源，文档必须恰有一个数据集 | — |
-| `ossie.relationships` | unsupported | ossie | 本地模型没有关系与连接 | — |
+| `ossie.relationships` | unsupported | ossie | 数据集间关系在草稿的单一 source 里没有对应位置 | — |
 | `ossie.source` | unsupported | ossie | 来源不是三段的小写标识符 | — |
 | `ossie.dialect_missing` | unsupported | ossie | 表达式没有 ANSI_SQL 方言 | — |
 | `ossie.dialect_ignored` | dropped | ossie | 其他方言的表达式不参与评估 | — |

@@ -1,6 +1,6 @@
 # ADR-004 按来源版本选择 Doris 绑定，独立核验执行许可
 
-提案 · 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 054、057
+已接受 · 2026-12-22 · 接受人：owner · 提出于 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 054、057
 
 ## 背景
 

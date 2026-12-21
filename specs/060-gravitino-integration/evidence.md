@@ -186,3 +186,9 @@ run as non-member: {"bytes":0,"category":"permission_denied","details":0,"duplic
 - 大规模目录：单个 Schema 内上万张表时的列表大小、同步时长与预算。H6005、H6006 的表数都是个位数。
 - 多实例并发同步、长时间运行与进程重启后遗留作业的接管，在 HTTP 入口上未单独验证（引擎层由 059 覆盖）。
 - 远端 CI：未在本机运行，推送后由仓库工作流执行。
+
+## 2026-12-22 决策落地
+
+- owner 于 2026-12-22 按推荐批准 G1—G11；`spec.toml` 状态由 `draft` 改为 `implemented`。状态核对的依据是以上各节记录的实际命令与结果，本次没有重跑 H6001—H6006。
+- 命令：`python3 scripts/check_specs.py`（Python 3.12.5），结果：`规格检查: 69个切片，0个错误`，退出码 0。
+- 未运行：完整门禁 `python3 scripts/check.py` 由验收官统一运行，本次没有运行。

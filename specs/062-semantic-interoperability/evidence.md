@@ -206,3 +206,11 @@
 - `ROUND` 只探测了小数位为 1 的情形；`MEASURE(x)` 引用其他度量时没有推算结果的标度。
 - 性能没有测量：评估是纯内存计算，请求体上限 256 KiB，没有做并发或大文档的耗时记录。
 - 待 owner 确认的决定 S1—S8 仍为推荐项，状态保持 `draft`。
+
+## 2026-12-22 决策落地
+
+- owner 于 2026-12-22 按推荐批准 S1—S8；`spec.toml` 状态由 `draft` 改为 `implemented`。状态核对的依据是以上各节记录的实际命令与结果。
+- 更正 `docs/semantic-interop.md` 中 `unity.joins` 与 `ossie.relationships` 两条理由：原写“本地没有连接”，与 `docs/PROJECT.md` 第 24 行（`source` 接受表名或受限 SELECT，可带一次 INNER 或 LEFT 等值 JOIN）矛盾。两条 summary 同时在 `crates/metric-interop/src/rules.rs` 改为相同文案；规则标识、种类、适用格式、用例与评估逻辑未改。summary 会进入 `assess` 应答差异条目的 `message`，属用户可见文案。
+- 命令：`cargo test --locked -p metric-interop`，结果：退出码 0。单元测试 4 项、`tests/catalog.rs` 1 项（`rule_catalog`，H6205）、`tests/differential.rs` 2 项（H6201、H6202）、`tests/samples.rs` 2 项（H6203、H6204）全部通过，0 失败；编译耗时 20 分 33 秒。
+- 命令：`python3 scripts/check_specs.py`（Python 3.12.5），结果：`规格检查: 69个切片，0个错误`，退出码 0。
+- 未运行：完整门禁 `python3 scripts/check.py` 由验收官统一运行，本次没有运行；H6206、H6207（`metric-api`、`metric-cli`）本次没有重跑。
