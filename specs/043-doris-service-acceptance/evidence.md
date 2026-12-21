@@ -149,3 +149,121 @@ Docker Desktop 内以 Doris 4.1.3 镜像为基础，临时安装 Ubuntu 22.04 �
 2. 从审查通过的干净提交构建目标平台包，核实来源与摘要，在交付机器上复跑专项和 systemd 演练，核实隔离、最小权限、凭据轮换、告警与开机恢复。
 3. 按[运维手册](../../docs/operations.md)复核真实分布下的混合负载、峰值和突发流量。未运行 24 小时或更长期的测试。核实尾延迟、审计表和磁盘增长、数据库连接和进程资源趋势。`/readyz` 只声明编译能力。
 4. 按目标规模在独立环境实测整机、密钥、角色、时间点恢复与明细恢复，逐项核实备份后的撤销和权限变化，再对照业务 RTO、RPO。未验证跨机高可用、真实业务库迁移或生产部署。单 FE、单 BE、单受管进程和回环访问均为当前约束。
+
+## 风险例外与闸门调整（2026-12-22）
+
+Owner 于 2026-12-22 批准发布前的书面风险例外，见 [ADR-006](../../docs/decisions/006-unmaintained-dependency-exception.md)。范围是 `RUSTSEC-2026-0543`（chrono 0.4.45）、`RUSTSEC-2026-0555`（chrono-tz 0.10.4）、`RUSTSEC-2026-0542`（humantime 2.4.0），依据为 `docs/research/2026-12-22-unmaintained-deps-recheck.md` 第 7 节 (c)（分支 `jimmylu/deps-recheck`，提交 `255c655`，尚未合并）。`.github/workflows/security.yml` 的审查命令从 `cargo audit --file Cargo.lock --deny warnings` 改为 `cargo audit --file Cargo.lock --deny unsound`，cargo-audit 仍固定 0.22.1，未加忽略项。本节是本机实测；CI 上的结论要等改动合并并推送后由 workflow 给出。
+
+本机实测。cargo-audit 0.22.1 装在仓库外的 `/tmp` 独立目录，不作为项目依赖。公告库用本机已有检出 `~/.cargo/advisory-dbs/advisory-db-3157b0e258782691`，提交 `52ec8d597d85924860284d81c7d210cffe204b07`（2026-12-21），`--no-fetch` 不联网刷新。含依赖树的完整输出见 `.artifacts/043-exception-deny-{warnings,unsound,unmaintained}.log`，每份 715 行；三条命令的前 714 行逐字节相同，只有末行不同。下方逐条列出省略依赖树段落的输出。
+
+```sh
+cargo install cargo-audit --version 0.22.1 --locked --root /tmp/cargo-audit-risk-exception
+db="$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691"
+/tmp/cargo-audit-risk-exception/bin/cargo-audit audit --db "$db" --no-fetch --file Cargo.lock --deny warnings
+/tmp/cargo-audit-risk-exception/bin/cargo-audit audit --db "$db" --no-fetch --file Cargo.lock --deny unsound
+/tmp/cargo-audit-risk-exception/bin/cargo-audit audit --db "$db" --no-fetch --file Cargo.lock --deny unmaintained
+```
+
+| 命令 | 退出码 | 停维警告 | 末行 |
+|---|---|---|---|
+| (a) `--deny warnings`，改动前 | 1 | 3 条：chrono、chrono-tz、humantime | `error: 3 denied warnings found!` |
+| (b) `--deny unsound`，改动后 | 0 | 3 条仍逐条打印 | `warning: 3 allowed warnings found` |
+| (c) `--deny unmaintained` | 1 | 3 条 | `error: 3 denied warnings found!` |
+
+(a) `--deny warnings`，退出码 1：
+
+```
+      Loaded 1667 security advisories (from /Users/jimmylu/.cargo/advisory-dbs/advisory-db-3157b0e258782691)
+    Scanning Cargo.lock for vulnerabilities (401 crate dependencies)
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Crate:     chrono-tz
+Version:   0.10.4
+Warning:   unmaintained
+Title:     chrono-tz is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0555
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0555
+Crate:     humantime
+Version:   2.4.0
+Warning:   unmaintained
+Title:     humantime is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0542
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0542
+error: 3 denied warnings found!
+```
+
+(b) `--deny unsound`，退出码 0：
+
+```
+      Loaded 1667 security advisories (from /Users/jimmylu/.cargo/advisory-dbs/advisory-db-3157b0e258782691)
+    Scanning Cargo.lock for vulnerabilities (401 crate dependencies)
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Crate:     chrono-tz
+Version:   0.10.4
+Warning:   unmaintained
+Title:     chrono-tz is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0555
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0555
+Crate:     humantime
+Version:   2.4.0
+Warning:   unmaintained
+Title:     humantime is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0542
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0542
+warning: 3 allowed warnings found
+```
+
+(c) `--deny unmaintained`，退出码 1：
+
+```
+      Loaded 1667 security advisories (from /Users/jimmylu/.cargo/advisory-dbs/advisory-db-3157b0e258782691)
+    Scanning Cargo.lock for vulnerabilities (401 crate dependencies)
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Crate:     chrono-tz
+Version:   0.10.4
+Warning:   unmaintained
+Title:     chrono-tz is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0555
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0555
+Crate:     humantime
+Version:   2.4.0
+Warning:   unmaintained
+Title:     humantime is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0542
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0542
+error: 3 denied warnings found!
+```
+
+三条命令都对照 1,667 条公告和 401 个依赖，0 条已知漏洞。(b) 证明停维警告放行但仍逐条可见，(c) 证明闸门没有失效。
+
+限制：
+
+- 本机实测；CI 上的结论要等改动合并并推送后由 workflow 给出。工作流命令不带 `--db` 与 `--no-fetch`，在 runner 上自行拉取公告库，本机结果用的是 2026-12-21 的本机检出。
+- 0.22.1 的 `--deny` 没有单独的 notice 项，`cargo-audit audit --help` 写的是 `exit with an error on: warnings (any), unmaintained, unsound, yanked`。`--deny unsound` 下 notice 与 yanked 警告也不导致失败。
+- 未修改 `Cargo.toml`、`Cargo.lock`、`crates/`，未升级依赖，未打标签、未推送、未合并。`specs/043-doris-service-acceptance/spec.md` H4306 仍写"停维项仍须导致严格审查失败"，本轮未改 spec。
+- `.artifacts/043-exception-deny-*.log` 是本机日志，未随仓库提交。
+
+`python3 scripts/check.py` 九个阶段全部退出 0：Python harness 15 项通过，规格检查 69 个切片 0 错误，格式、严格 Clippy、rustdoc 通过，Rust 测试 308 通过、0 失败、51 跳过，三个进程检查通过。日志见 `.artifacts/check.log`。该命令在本节追加前运行；追加后重跑 `python3 scripts/check_specs.py` 仍为 0 错误，`git diff --check` 通过。
