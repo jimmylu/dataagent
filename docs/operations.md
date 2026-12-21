@@ -46,7 +46,7 @@ bin/metric-server --version
 bin/metric --version
 ```
 
-`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。包内 `bin/catalog_upgrade` 是格式 5 升级工具，见"可选升级到格式 5"；旧服务包没有该文件，需要升级时改用源码构建。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。包内 `bin/catalog_upgrade` 是格式 5 升级工具，见"可选升级到格式 5"；包内 `sql/` 另含 `namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 四个可选 SQL，由库所有者按需安装，见下文各节。旧服务包没有这些文件，需要时改用源码构建。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
 
 业务调用方只分发与平台匹配的 `bin/metric`。从 043 升级时，先摘流停服，再将旧 `bin/metric serve` 改为 `bin/metric-server`，保留回环启动选项并更新 systemd unit。客户端改用 `METRIC_CATALOG_ADDR` 和相应令牌，移除数据库环境变量。回退时同时恢复旧 unit 和程序。两者不能并行托管同一目录。044 没有目录迁移，仍要求数据库与服务使用同一回环网络。
 
@@ -166,11 +166,11 @@ GRANT SELECT, INSERT ON metric.catalogs, metric.schemas, metric.objects,
 
 ### 可选开启 Doris 表注册
 
-先完成格式 5 升级。用库所有者在仓库根目录启动连接目录库的 `psql`，执行以下命令。安装脚本可重跑，服务启动时只检查表结构。将 `metric_service` 换成实际服务账号。
+先完成格式 5 升级。用库所有者在解压后的服务包根目录启动连接目录库的 `psql`，执行以下命令；只有源码时把 `sql/discovery.sql` 换成 `crates/metric-catalog/discovery.sql`。安装脚本可重跑，服务启动时只检查表结构。将 `metric_service` 换成实际服务账号。
 
 ```sql
 \set ON_ERROR_STOP on
-\i crates/metric-catalog/discovery.sql
+\i sql/discovery.sql
 GRANT SELECT, INSERT ON metric.table_observations TO metric_service;
 ```
 
@@ -217,11 +217,11 @@ ORDER BY local_name;
 
 ### 配置业务命名空间
 
-受管格式 5 自带 `local.default`。如需按部门分别展示同名模型，先备份目录库并停服。用库所有者在仓库根目录启动 `psql`，连接目标目录库，执行下列操作。将服务角色、工作区和模型名改为实际值。`namespaces.sql` 可重复安装。
+受管格式 5 自带 `local.default`。如需按部门分别展示同名模型，先备份目录库并停服。用库所有者在解压后的服务包根目录启动 `psql`，连接目标目录库，执行下列操作；只有源码时把 `sql/namespaces.sql` 换成 `crates/metric-catalog/namespaces.sql`。将服务角色、工作区和模型名改为实际值。`namespaces.sql` 可重复安装。
 
 ```sql
 \set ON_ERROR_STOP on
-\i crates/metric-catalog/namespaces.sql
+\i sql/namespaces.sql
 GRANT SELECT ON metric.named_objects TO metric_service;
 BEGIN;
 INSERT INTO metric.catalogs VALUES ('shop','prod') ON CONFLICT DO NOTHING;
@@ -242,11 +242,11 @@ COMMIT;
 
 [059](../specs/059-catalog-provider/spec.md) 交付目录层的适配接口与同步引擎，入口和第一个真实适配器由 [060](#可选接入-gravitino060) 提供。安装这些表本身不改变现有行为：没有登记实例时服务不探测这些表，未安装也能照常启动。
 
-先核对目录库为格式 5，备份并停服。用库所有者在仓库根目录启动 `psql`，连接目标目录库。脚本可重复执行，已有数据不变；标记版本不是 1 时脚本中止，不会覆盖。
+先核对目录库为格式 5，备份并停服。用库所有者在解压后的服务包根目录启动 `psql`，连接目标目录库；只有源码时把 `sql/external.sql` 换成 `crates/metric-catalog/external.sql`。脚本可重复执行，已有数据不变；标记版本不是 1 时脚本中止，不会覆盖。
 
 ```sql
 \set ON_ERROR_STOP on
-\i crates/metric-catalog/external.sql
+\i sql/external.sql
 GRANT SELECT ON metric.sync_format TO metric_service;
 GRANT SELECT, INSERT ON metric.sync_events, metric.sync_blocks TO metric_service;
 GRANT SELECT, INSERT, UPDATE ON metric.provider_instances, metric.sync_runs,
@@ -259,11 +259,11 @@ GRANT SELECT, INSERT, UPDATE ON metric.provider_instances, metric.sync_runs,
 
 **回退。** 先停止发起新同步，等运行中的作业结束或取消，停用已登记的实例，再从配置中删除 `managed.sync`（旧版本拒绝未知字段，写成 `false` 也不行）。附加表和格式 5 留在库里，旧版本不读取它们。需要撤回数据库权限时对上面三条 `GRANT` 逐条 `REVOKE`。
 
-**清理。** 同步服务停止后，由库所有者执行离线清理，可重复执行：
+**清理。** 同步服务停止后，由库所有者执行离线清理，可重复执行；只有源码时把 `sql/external-cleanup.sql` 换成 `crates/metric-catalog/external-cleanup.sql`：
 
 ```sql
 \set ON_ERROR_STOP on
-\i crates/metric-catalog/external-cleanup.sql
+\i sql/external-cleanup.sql
 ```
 
 脚本每批最多 500 行、逐批提交，不能放在事务块里，输出每张表的批次与合计。它只处理终态已满 7 天的作业（任务队列、未被选中的暂存观测、未成为提交快照的候选索引、检查点内容）和满 90 天的审计事件。作业行及其幂等键与终态、每个成功作业的最终快照及其指向的观测、全部隔离记录、实例行、运行中的作业都保留。脚本运行期间临时建立并在结束时删除索引 `external_refs_cleanup`；中途中断后重跑即可，重跑会删除残留的索引。已提交的观测历史不随清理回收，占用会随同步次数增长。
