@@ -4,7 +4,7 @@ Metric View 是一个 Rust 实现的语义层后端。它接收 Spark metric vie
 
 编译路径不扫描数据，也不持久化模型。模型目录、发布和只读执行是可按需启用的受管能力：目录用 PostgreSQL 保存不可变版本、发布记录和审计，查询在部署方核验过的 Doris 明细表上按固定许可计划执行。唯一执行引擎是 Doris。
 
-**当前状态。** 交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证，严格依赖审查仍有 3 项传递依赖停维。上线前先读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。产品边界见 [docs/PROJECT.md](docs/PROJECT.md)。
+**当前状态。** 交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。产品边界见 [docs/PROJECT.md](docs/PROJECT.md)。
 
 ## 特性
 
@@ -61,7 +61,7 @@ cargo run --locked -p metric-cli -- compile --name sales_metrics \
 
 本地门禁通过不等于远端 CI 已通过：合并前要核实远端 CI 对应具体 SHA。
 
-CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入口就是 `python3 scripts/check.py`。`dependency-security` 每周一和手动触发，运行 `cargo audit --file Cargo.lock --deny warnings`。需要 Docker、PostgreSQL、Doris 或容器的集成专项见[贡献指南](CONTRIBUTING.md#运行验证)。
+CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入口就是 `python3 scripts/check.py`。`dependency-security` 每周一和手动触发，运行 `cargo audit --file Cargo.lock --deny unsound`：停维、提示和撤回警告逐条打印但不导致失败，不健全（unsound）警告仍导致失败，见 [ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)。需要 Docker、PostgreSQL、Doris 或容器的集成专项见[贡献指南](CONTRIBUTING.md#运行验证)。
 
 ## 配置
 
@@ -118,4 +118,4 @@ CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入
 
 ## 许可证
 
-本项目采用 [Apache License 2.0](LICENSE)，版权人 jimmylu。`Cargo.toml` 声明 `publish = false`。
+本项目采用 [Apache License 2.0](LICENSE)，版权人 jimmylu。`Cargo.toml` 声明 `license = "Apache-2.0"` 与 `publish = false`。第三方许可清单见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，随服务包、客户端包和镜像分发。

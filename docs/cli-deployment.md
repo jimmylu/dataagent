@@ -54,7 +54,7 @@ docker network ls --filter name=metric-lab
 
 ## 2. 编译客户端和服务端
 
-先编译你在终端用的客户端。结束时会显示 `metric 0.1.0`。
+先编译你在终端用的客户端。结束时会显示 `metric 0.2.0`。
 
 ```bash
 cargo build --locked --release -p metric-cli &&
@@ -103,7 +103,7 @@ docker image save -o "$LAB/metric-server.tar" metric-server:local-lab &&
 docker run --rm --network none metric-server:local-lab --version
 ```
 
-看到 `metric-server 0.1.0` 就可以继续。以后若本机镜像被清理，可以用 `docker image load -i "$LAB/metric-server.tar"` 恢复。
+看到 `metric-server 0.2.0` 就可以继续。以后若本机镜像被清理，可以用 `docker image load -i "$LAB/metric-server.tar"` 恢复。
 
 ## 4. 准备网络和密码
 

@@ -283,3 +283,9 @@ error: 3 denied warnings found!
 | `python3 scripts/check_console.py` | 0 | 9 项通过 |
 
 本段追加后重跑 `python3 scripts/test_harness.py` 与 `python3 scripts/check_specs.py`，退出码均为 0；`git diff --check` 通过。
+
+## 规格文字对齐（2026-12-22）
+
+上一节末尾写"`spec.md` H4306 仍写'停维项仍须导致严格审查失败'，本轮未改 spec"。发布定稿时按 owner 已批准的 ADR-006 对齐：H4306 保留"停维项仍须导致严格审查失败，禁止忽略或自行批准风险"，并补上例外期间的执行方式；`tasks.md` 的"消除停维风险并通过严格审查"补注发布前由书面风险例外替代。上一节其余历史记录不改。
+
+上一节引用的 `docs/research/2026-12-22-unmaintained-deps-recheck.md` 当时在分支 `jimmylu/deps-recheck`（提交 `255c655`），现已合入 `main`，路径不变。
