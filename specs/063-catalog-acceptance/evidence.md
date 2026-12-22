@@ -164,3 +164,72 @@ FAILED (failures=1)
 - H6302 的 Rust 验收测试 `packaged_upgrade_and_restore` 没有改（约束是不改 `crates/`）。它自建的包布局仍只有 `schema`、`managed`、`governance`、`upgrade-042` 四个 SQL，不核对四个可选 SQL；上文 H6302 实测行为里"四个 SQL"指的就是这四个。"服务包清单含四个可选 SQL 且校验和一致"由 `scripts/test_harness.py` 的 `test_service_package` 和上面的端到端打包验证，没有用真实包重跑 H6302。
 - 四个可选 SQL 在真实 PostgreSQL 上的安装没有重新演练；文件内容未改。
 - 远端 CI 没有运行。
+
+## 追加：H6302 映射测试覆盖四个可选 SQL（2026-12-22）
+
+评审指出 `packaged_upgrade_and_restore` 里对 `SHA256SUMS` 的计数断言（`== 5`）在真实包模式（`METRIC_TEST_SERVICE_PACKAGE`）下必然失败：真实包在四个可选 SQL 入包前是 16 项、入包后是 20 项。本次按评审把计数断言改成逐项断言。上一节"未验证与限制"里"H6302 的 Rust 验收测试不核对四个可选 SQL"一条已被本次改动取代，H6302 的验收文字与映射测试现在一致；`scripts/test_harness.py` 的断言保留。
+
+### 改动
+
+`crates/metric-cli/tests/catalog/acceptance/upgrade.rs` 的 `Package::prepare`：
+
+- 两种模式都断言 `bin/catalog_upgrade` 与 `sql/schema.sql`、`sql/managed.sql`、`sql/governance.sql`、`sql/upgrade-042.sql` 各有一行 `: OK`。
+- 真实包模式下再断言 `sql/namespaces.sql`、`sql/discovery.sql`、`sql/external.sql`、`sql/external-cleanup.sql` 各有一行 `: OK`。
+- 两种模式都断言 `: OK` 的行数等于 `SHA256SUMS` 的行数。
+
+### 命令与结果
+
+环境同上一节。真实包是上一节生成的 `.artifacts/metric-darwin-x86_64.tar.gz`（基线 `4d42c1c`，`dirty` 为 `false`），解包到临时目录后传入；本次没有重新打包。
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 改动前，真实包模式 | `METRIC_TEST_SERVICE_PACKAGE=<解包目录> cargo test --locked -p metric-cli --test catalog packaged_upgrade_and_restore -- --ignored --nocapture` | 失败，退出码 101，1.72 s |
+| 改动后，真实包模式 | 同上 | 通过，1 项，36.52 s，退出码 0 |
+| 改动后，自组装模式 | `cargo test --locked -p metric-cli --test catalog packaged_upgrade_and_restore -- --ignored --nocapture` | 通过，1 项，1191.80 s，退出码 0；其中 19 分 21 秒是从工作区构建 debug 版 `catalog_upgrade` |
+| 打包测试 | `python3 scripts/test_harness.py` | 通过，15 项，0.502 s，退出码 0 |
+| 规格检查 | `python3 scripts/check_specs.py` | `规格检查: 69个切片，0个错误`，退出码 0 |
+| 格式 | `cargo fmt --all --check` | 退出码 0 |
+
+改动前真实包模式的失败输出：
+
+```
+running 1 test
+
+thread 'acceptance::upgrade::packaged_upgrade_and_restore' (24416795) panicked at crates/metric-cli/tests/catalog/acceptance/upgrade.rs:59:9:
+assertion `left == right` failed
+  left: 20
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test acceptance::upgrade::packaged_upgrade_and_restore ... FAILED
+
+failures:
+
+failures:
+    acceptance::upgrade::packaged_upgrade_and_restore
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 1.72s
+
+error: test failed, to rerun pass `-p metric-cli --test catalog`
+```
+
+改动后真实包模式的输出：
+
+```
+test acceptance::upgrade::packaged_upgrade_and_restore ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 36.52s
+```
+
+改动后自组装模式的输出：
+
+```
+test acceptance::upgrade::packaged_upgrade_and_restore ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 1191.80s
+```
+
+### 未验证与限制
+
+- 完整门禁 `python3 scripts/check.py` 与 `cargo clippy` 没有运行，由验收官统一跑。
+- 真实包模式验证的是清单与校验和；升级与恢复流程在两种模式下都通过，真实包里的升级工具是 Release 二进制，自组装模式用的是 debug 二进制。
+- 远端 CI 没有运行。
