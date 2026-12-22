@@ -1,6 +1,6 @@
 # ADR-006 发布前停维传递依赖的书面风险例外
 
-已接受 · 2026-12-22 · 决定人 owner · 依据 `docs/research/2026-12-22-unmaintained-deps-recheck.md` 第 7 节 (c)（本地分支 `jimmylu/deps-recheck`，提交 `255c655`，尚未合并）
+已接受 · 2026-12-22 · 决定人 owner · 依据 `docs/research/2026-12-22-unmaintained-deps-recheck.md` 第 7 节 (c)（本地分支 `jimmylu/deps-recheck`，提交 `255c655`，已合入 `main`）
 
 ## 背景
 

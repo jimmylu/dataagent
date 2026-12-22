@@ -46,3 +46,41 @@ python3 scripts/test_harness.py
 ```
 
 实现前第一条失败：`AssertionError: False is not true : 仓库应包含 THIRD_PARTY_LICENSES.md`。实现后两条都通过，harness 共 16 项通过、0 项失败。`test_client_package` 和 `test_service_package` 的清单集合与校验和断言已同步包含两份许可文件。真实打包 `python3 scripts/package_service.py` 和 `--client-only` 未运行，本轮没有重新解包核对归档。镜像侧的构建命令变化和 Debian 版权文件核实见 [047 证据](../047-oci-compose/evidence.md)。
+
+## 2026-12-22 客户端包回归修复（`--client-only`）
+
+上一节记的"`--client-only` 未运行"在 T7 发布前验收时暴露为阻断项：命令退出码 1，客户端包无法生成。本节记录修复与复验。
+
+**缺陷来源。** `e43e3bc`（063，即 `v0.1.0` 标签提交）把 `main()` 里 `BUILD.json` 的 `programs` 构造改回 `for name in BINARIES`；`--client-only` 只构建 `metric`，取 `binaries['metric-server']` 时抛 `KeyError: 'metric-server'`。历史：`d86ac2b`（044）引入时就有这个问题，`13bee4c`（047）改成 `binaries.items()` 后 `--client-only` 可用，`e43e3bc` 改回后从 `v0.1.0` 起一直失败。
+
+**为何门禁没覆盖。** `scripts/test_harness.py` 的打包测试直接调用 `package()`，不经过 `main()`；`scripts/check.py` 的九步里没有 `--client-only`。
+
+**失败证据。** T7：`python3 scripts/package_service.py --client-only` 退出码 1，`KeyError: 'metric-server'`（`scripts/package_service.py:78`），没有生成归档，见 [T7 验收记录](../../docs/plans/2026-12-22-release-readiness/evidence.md) 第 2 项。
+
+**失败测试先行。** `scripts/test_harness.py` 新增 `HarnessTests.test_build_info_lists_only_present_programs`（既有断言未动）：用三个临时可执行文件构造 `binaries`，断言只有 `metric` 时 `programs` 只含 `metric` 且不抛 `KeyError`；三个程序都在时 `programs` 仍是 `metric` 与 `metric-server`；两种情况下字段集合、`base_commit`、`dirty`、`rustc` 的断言相同。
+
+| 步骤 | 命令 | 结果 | 日志 |
+|---|---|---|---|
+| 1 写测试（未改实现） | `python3 scripts/test_harness.py HarnessTests.test_build_info_lists_only_present_programs` | 失败：`AttributeError: module 'package_service' has no attribute 'build_info'` | `.artifacts/t7b/step1-test-fails.log` |
+| 2 提取 `build_info`、逻辑未改 | 同上 | 失败：`KeyError: 'metric-server'`（复现缺陷） | `.artifacts/t7b/step2-extracted-still-fails.log` |
+| 3 修复 | 同上 | 通过，1 项 | `.artifacts/t7b/step3-fixed.log` |
+| 4 全部 harness | `python3 scripts/test_harness.py` | 18 项通过、0 失败，1.795 s | `.artifacts/t7b/harness-after-fix.log` |
+
+**修复。** `scripts/package_service.py` 把 `main()` 构造 `BUILD.json` 的那段提取为 `build_info(binaries, host)`；`programs` 改为 `{name: output(binaries[name], '--version') for name in BINARIES if name in binaries}`，只列实际构建出的程序。`version`、`host`、`base_commit`、`dirty`、`rustc` 与 `package()` 均未改；服务包的 `BUILD.json` 不变（仍含 `metric` 与 `metric-server`）。`crates/` 未动，合同与门禁未动。`CHANGELOG.md` 的 `[0.2.0]` 段记了这条修复，版本号不变。
+
+**真实重跑与解包核验。** 工作区干净（`git status --porcelain` 为空）时执行：
+
+```sh
+python3 scripts/package_service.py --client-only
+```
+
+退出码 0，4 s，得到 `.artifacts/metric-cli-darwin-x86_64.tar.gz`，3,249,308 字节，SHA-256 `20e7078a2f738ab9fdb228fda2d4dcfcf7a5eaa290784f26cb1f28572edeb2af`（日志 `.artifacts/t7b/package-client-fixed.log`）。解包到新的空目录 `/tmp/t7b-verify-client.uvn2kI`（用完已删除）：
+
+- `shasum -a 256 -c SHA256SUMS`：退出码 0，8 项全部 `OK`；包内共 9 个文件。
+- `BUILD.json`：`version` 为 `metric 0.2.0`；`programs` 为 `{"metric": "metric 0.2.0"}`；`base_commit` 为 `2683346e68675216cf27359f16f8f7b8c0420b84`（等于当时的 HEAD）；`dirty` 为 `false`；`host` 为 `darwin-x86_64`。
+- `bin/metric --version` 输出 `metric 0.2.0`，退出码 0。
+- 包内 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 的 SHA-256 分别为 `14f7aed0…` 与 `a7fbde17…`，与仓库根目录的两份文件一致。
+
+**门禁。** `python3 scripts/check_specs.py` 退出码 0（69 个切片，0 个错误）；`python3 scripts/check.py` 退出码 0，80 s（13:40:29—13:41:50；harness 18 项；`cargo test` 309 通过、0 失败、51 忽略；check_split 6 项、check_tls 6 项、check_console 9 项）。日志 `.artifacts/t7b/check-specs.log`、`.artifacts/t7b/check-wrapper.log`、`.artifacts/t7b/check-timeline.log`、`.artifacts/t7b/check-stdout.log`。
+
+**限制。** 服务包的真实打包没有重跑，`build_info` 对服务包的行为由单元测试覆盖（T7 的服务包在修复前生成，`BUILD.json` 与修复后一致）。上述重跑与门禁都在提交 `2683346` 上执行；该提交随后 rebase 到当时的 `main`，内容未变，修复提交现为 `77b74b5`。归档的 `base_commit` 因此是 rebase 前的提交号，正式发布时在合并提交上重新打包即可。

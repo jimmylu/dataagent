@@ -54,7 +54,7 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
 | `humantime` | 2.4.0 | RUSTSEC-2026-0542 | `object_store 0.13.2` |
 
 - 停维（unmaintained）警告逐条可见但不导致失败；不健全（unsound）警告仍导致失败。
-- cargo-audit 0.22.1 没有单独的 `--deny notice`，notice 类警告随之放行；cargo-audit / rustsec 自身的公告降级为警告（当前上游没有此类公告）。
+- cargo-audit 0.22.1 没有单独的 `--deny notice`，notice 类警告随之放行；cargo-audit / rustsec 自身的公告降级为警告（2026-12-21 的公告库里有 `rustsec` 的 RUSTSEC-2020-0051，notice 类，`unaffected >= 0.19.0`；没有 `cargo-audit` 的公告；本仓库的锁文件不含这两个包，所以不触发）。
 - 本机实测（cargo-audit 0.22.1，2026-12-21 的公告库）：`--deny unsound` 退出码 0，3 条停维警告仍打印；`--deny warnings` 与 `--deny unmaintained` 退出码 1；0 条已知漏洞（`specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整"）。远端 CI 的结论要等推送后由 workflow 给出。
 - 三项都没有公告认可的直接修复版本。升级 DataFusion 56 的探针仍有 5 项失败（`evidence.md:98-100`），排为发布后独立切片。
 
@@ -84,7 +84,7 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
 - 数据库连接未加密。
 - 外部目录只读：外部描述不能被引用、发布或查询；每次同步都是全量。
 - 登记来源的 `bigint_v1` 许可不接受模型 `filter`、查询 `WHERE` 与 `ORDER BY`（`specs/063-catalog-acceptance/evidence.md:92`）。
-- 受管路径的行数、字节超限现在返回 413 `RESOURCE_LIMIT`、CLI 退出 2。独立查询路径同样的超限仍返回 502 `ROW_LIMIT` / `BYTE_LIMIT`、CLI 退出 1（`specs/030-doris-query-api/spec.md`）；查询路径是否也改为 413 待 owner 决定。
+- 受管路径的行数、字节超限现在返回 413 `RESOURCE_LIMIT`、CLI 退出 2。独立查询路径同样的超限仍返回 502 `ROW_LIMIT` / `BYTE_LIMIT`、CLI 退出 1（`crates/metric-api/src/query.rs` 的 `execution_error` 与 `crates/metric-cli/tests/query/http.rs`；`specs/030-doris-query-api/spec.md` 只写"连接、结果和预算错误 502"）；查询路径是否也改为 413 待 owner 决定。
 - 回滚到已撤销的发布返回 `FORBIDDEN`（`specs/063-catalog-acceptance/evidence.md:94`）。owner 决定不改，记为已知限制。
 - H4004 的字节超限只有单元测试覆盖；HTTP 级别的受管验收只覆盖行数超限（`specs/040-managed-publications/evidence.md`）。
 - 057 仍是 `draft`；058—063 已转 `implemented`。
@@ -110,9 +110,9 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
 
 1. 在目标平台从已审查的干净提交执行 `python3 scripts/package_service.py`，得到 `.artifacts/metric-<系统>-<架构>.tar.gz`。经可信渠道保存归档的 SHA-256。
 2. 解包到新的空目录，执行 `sha256sum -c SHA256SUMS`（macOS 用 `shasum -a 256 -c SHA256SUMS`）。
-3. 核对 `BUILD.json` 的 `version` 为 `0.2.0`、`base_commit` 等于已审查的提交，确认 `dirty` 为 `false`。
+3. 核对 `BUILD.json` 的 `version` 为 `metric 0.2.0`、`base_commit` 等于已审查的提交，确认 `dirty` 为 `false`。
 4. 执行 `bin/metric-server --version` 与 `bin/metric --version`，应分别输出 `metric-server 0.2.0` 与 `metric 0.2.0`。
-5. 执行 `bin/metric compile --request examples/request.json`，确认 `output_schema` 只有可空 `int64` 列 `total`。
+5. 启动包内 `bin/metric-server`（监听 127.0.0.1:8080），设 `METRIC_CATALOG_ADDR=127.0.0.1:8080`（不带 scheme），再执行 `bin/metric compile --request examples/request.json`，确认 `output_schema` 只有可空 `int64` 列 `total`。（`metric compile` 经服务端编译；服务未启动或地址未设时返回 `SERVICE_UNAVAILABLE`、退出码 1。）
 6. 初始化目录库：`sql/schema.sql` → `sql/managed.sql` → `sql/governance.sql` → `sql/upgrade-042.sql`。格式 4 升格式 5 用 `bin/catalog_upgrade --check` 与 `--apply`，先在备份副本演练。
 7. 包内 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 随包分发；四个可选 SQL 在 `sql/` 下，由库所有者按需安装。
 

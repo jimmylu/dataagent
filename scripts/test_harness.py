@@ -149,6 +149,33 @@ class HarnessTests(unittest.TestCase):
                     self.assertIn(entry, names)
                     self.assertIn(f'{digest}  {entry}', manifest)
 
+    def test_build_info_lists_only_present_programs(self):
+        import package_service
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binaries = {}
+            for name in ['metric', 'metric-server', 'catalog_upgrade']:
+                binary = root / name
+                binary.write_text(f'#!/bin/sh\necho "{name} 0.2.0"\n')
+                binary.chmod(0o755)
+                binaries[name] = binary
+            # 客户端包只构建 metric：programs 不能要求 metric-server。
+            client = package_service.build_info({'metric': binaries['metric']}, 'test-host')
+            self.assertEqual(client['version'], 'metric 0.2.0')
+            self.assertEqual(client['programs'], {'metric': 'metric 0.2.0'})
+            self.assertEqual(client['host'], 'test-host')
+            # 服务包三个程序都在，programs 仍是两个主程序。
+            service = package_service.build_info(binaries, 'test-host')
+            self.assertEqual(service['version'], 'metric 0.2.0')
+            self.assertEqual(service['programs'], {'metric': 'metric 0.2.0',
+                                                   'metric-server': 'metric-server 0.2.0'})
+            for build in (client, service):
+                self.assertEqual(set(build), {'version', 'programs', 'host', 'base_commit', 'dirty', 'rustc'})
+                self.assertRegex(build['base_commit'], r'^[0-9a-f]{40}$')
+                self.assertIsInstance(build['dirty'], bool)
+                self.assertTrue(build['rustc'].startswith('rustc '))
+
     def test_package_licenses(self):
         import hashlib
         import tarfile
