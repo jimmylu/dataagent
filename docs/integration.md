@@ -254,5 +254,5 @@ printf '%s\n' '{"publication":1,"expected_publication":2,"reason":"incident"}' |
 - 写入响应丢失时，使用原身份、操作、幂等键和相同请求重试。`409 CONFLICT` 时重读版本与发布，合并后再用新键提交。
 - 执行 ID 用于关联，重复提交同一已准入 ID 返回 409。超时或断连后先查 `GET /queries/{id}`，不要自动重放。404 还可能表示权限不足或请求尚未准入。状态有 `admitted`、`running`、`cancelling`、`success`、`failed`、`cancelled`、`pending_review`、`reviewed`。
 - 取消可调用 `bin/metric model cancel "$id"`。202 表示已受理。继续查状态，`cancelled` 表示取消完成。未确认、待核查或终态写入失败时联系运维。
-- 目录失败读取 `error.code`。400/413/415 检查 JSON、大小和媒体类型，401/403/404 检查凭据与可见范围，422 检查模型、许可、变更和绑定，502/503/504 分别检查后端、服务容量与超时。`INVALID_DDL` 附零基字节 `offset`，`RETIREMENT_BLOCKED` 附 `publication`、`dependency`、`query` 中命中的类别。错误无部分结果。
+- 目录失败读取 `error.code`。400/413/415 检查 JSON、大小和媒体类型，401/403/404 检查凭据与可见范围，422 检查模型、许可、变更和绑定，502/503/504 分别检查后端、服务容量与超时。受管查询的读取器行数或字节超限返回 413 `RESOURCE_LIMIT`，CLI 按 4xx 退出 2，不归入 502。`INVALID_DDL` 附零基字节 `offset`，`RETIREMENT_BLOCKED` 附 `publication`、`dependency`、`query` 中命中的类别。错误无部分结果。
 - 独立查询使用 `METRIC_QUERY_TOKEN`，成功只返回 `query_id`、`schema` 和 `rows`，失败另含 `error.stage`。只支持对活动 ID 发 DELETE，没有持久状态查询。受管查询使用目录令牌，目录 CLI 成功写 stdout，调用错误退出 2，系统错误退出 1，失败 JSON 写 stderr。

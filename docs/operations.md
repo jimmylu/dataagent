@@ -571,6 +571,7 @@ systemctl status metric.service
 | 启动失败 | 查 HTTP 回环监听、数据库私网选项、DNS 的 IPv4 结果、JSON、密码来源冲突和文件权限。再查目录格式、表权限、已有进程及未决任务是否有恢复身份。禁止删除锁表或改版本号绕过检查 |
 | `POLICY_BLOCKED` 或 `BINDING_MISMATCH` | 核对完整计划、日期常量、保真、绑定指纹、节点版本、物理列顺序和会话限制。恢复原绑定或更正数据后走新版本发布 |
 | `CATALOG_UNAVAILABLE` | 检查 PostgreSQL、配额、独占租约、事件写权限及 `runtime`。租约断开后先停旧进程，核对任务再重启 |
+| `RESOURCE_LIMIT`（413） | 受管查询的读取器行数或字节超限，不是后端故障。收紧查询，或用 `max_rows`、`max_bytes` 更高的新绑定版本重新发布；不要原样重试 |
 | 502、504 或取消未确认 | 保留请求 ID，停止重试。检查 Doris 会话和 PostgreSQL 终态。独立查询阻断后需核实后端已终止再重启 |
 | 口径错误 | 使用集成手册的 `rollback`，追加发布并核对新查询。安全事件用 `revoke`，不会自动切回旧版 |
 

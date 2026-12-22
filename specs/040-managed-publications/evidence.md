@@ -28,3 +28,67 @@
 ## 范围
 
 未运行远端 CI、跨库版本矩阵、压测或生产部署。仅对库存模型运行受管路径。全部内置许可仍由已有离线测试覆盖。未做并发 DDL 的原子性保证。主动取消、状态查询、细粒度模型授权、拒绝事件和运维恢复流程留给 041。
+
+## H4004 受管路径超限返回 413（2026-12-22）
+
+基线 `7d78496`。macOS 15.7.7 x86_64、Rust 1.98.1、本机临时 PostgreSQL 14.17、Docker 29.9.3、镜像 `apache/doris:all-in-one-4.1.3`，实测 `doris-4.1.3-rc02-7126cf65d96`。未增加依赖。
+
+[063 目录验收](../063-catalog-acceptance/evidence.md) 的"发现"第 2 条记录：受管查询路径的读取器行数、字节超限被归为后端失败（502 `BACKEND_FAILED`，CLI 退出 1），独立查询路径同样的超限返回 413。owner 决定修复。`classify` 原先把 `DorisError::RowLimit` 和 `DorisError::ByteLimit` 落入 `_ => Error::Backend`；登记路径已把这两类映射为 `Error::TooLarge`，`Error::TooLarge` 映射为 413 `RESOURCE_LIMIT`。
+
+### 失败证据
+
+改动前基线：`cargo test --locked -p metric-api` 通过 12 项。
+
+单元测试（实现前）：
+
+```text
+$ cargo test --locked -p metric-api --lib reader_limits_map_to_resource_limit
+test catalog::managed::tests::reader_limits_map_to_resource_limit ... FAILED
+thread '...' panicked at crates/metric-api/src/catalog/managed.rs:463:13:
+assertion `left == right` failed
+  left: Backend
+ right: TooLarge
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out
+```
+
+受管验收测试 `audit_and_status`（`#[ignore]`，需要 PostgreSQL 和 Doris；期望已先改为退出 2、`RESOURCE_LIMIT`）：
+
+- 第一次尝试在 30 分钟限时到点时仍在编译依赖（当时机器负载约 130），后台任务被终止；`cargo` 进程继续完成编译并进入测试，在夹具阶段失败：`Error: "Doris readiness deadline exceeded"`，151.51 s。这是环境问题，不是有效红灯。
+- 负载回落后重试，得到有效红灯：
+
+```text
+$ cargo test --locked -p metric-cli --test catalog audit_and_status -- --ignored --nocapture
+thread 'acceptance::observability::audit_and_status' panicked at crates/metric-cli/tests/catalog.rs:260:5:
+assertion `left == right` failed
+  left: Some(1)
+ right: Some(2)
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 749.46s
+```
+
+749.46 s 中约 10 分 45 秒是测试内首次构建 `metric-server` 和 `metric`。读取器 `max_rows` 为 1：单行查询成功，多行查询失败并留下失败事件。
+
+### 实现
+
+`crates/metric-api/src/catalog/managed.rs` 的 `classify` 增加一行 `DorisError::RowLimit | DorisError::ByteLimit => Error::TooLarge`。其他错误映射、权限规则、回滚逻辑和独立查询路径的 413 `ROW_LIMIT` 均未改。
+
+### 修复后结果
+
+| 项目 | 命令（仓库根目录，默认特性） | 结果 |
+|---|---|---|
+| H4004 单元 | `cargo test --locked -p metric-api --lib reader_limits_map_to_resource_limit` | 通过 1 项 |
+| metric-api 全量 | `cargo test --locked -p metric-api` | 通过 13 项，失败 0 项 |
+| H4001 | `cargo test --locked -p metric-cli --test catalog managed_mode` | 通过 1 项，32.69 s |
+| H4002 | `cargo test --locked -p metric-doris --lib preflight_all_queries` | 通过 1 项，0.05 s |
+| H4003 | `cargo test --locked -p metric-cli --test catalog managed_inventory -- --ignored --nocapture` | 通过 1 项，66.86 s |
+| 受管验收 | `cargo test --locked -p metric-cli --test catalog audit_and_status -- --ignored --nocapture` | 通过 1 项，121.04 s |
+
+- 规格检查：`python3 scripts/check_specs.py` 报 69 个切片、0 个错误（实现前运行）。
+- 格式与静态检查：`cargo fmt --all -- --check`、`git diff --check` 通过；`cargo clippy --locked -p metric-api --all-targets -- -D warnings` 无告警。
+- 行为变化：受管路径的读取器行数或字节超限返回 413 `RESOURCE_LIMIT`，CLI 按 4xx 退出 2（原先 502、退出 1）。成功响应体超过 256 KiB 时 `execute` 产生的 `ByteLimit` 同样返回 413。连接、会话和结果校验等后端失败仍返回 502。
+
+### 范围与限制
+
+- 完整门禁 `python3 scripts/check.py` 未运行，由验收官统一执行；远端 CI 未运行。
+- 字节超限只有单元测试覆盖，HTTP 级别的受管验收只覆盖行数超限。
+- `audit_and_status` 的期望由 502 `BACKEND_FAILED`（退出 1）改为 413 `RESOURCE_LIMIT`（退出 2），断言数量和严格程度不变；`specs/063-catalog-acceptance/` 下的文件未改。
+- 机器高负载期间编译缓慢，第一次尝试因此在夹具阶段失败，已如实记录。

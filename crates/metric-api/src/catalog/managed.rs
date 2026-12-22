@@ -154,6 +154,7 @@ fn classify(error: DorisError) -> Error {
         DorisError::InvalidRequest | DorisError::Rejected(_) | DorisError::Schema => Error::Policy,
         DorisError::Timeout => Error::Timeout,
         DorisError::Cancelled => Error::Cancelled,
+        DorisError::RowLimit | DorisError::ByteLimit => Error::TooLarge,
         _ => Error::Backend,
     }
 }
@@ -448,5 +449,25 @@ impl Managed {
             bytes,
         )
             .into_response())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    /// H4004：受管路径的读取器行数、字节超限返回 413 `RESOURCE_LIMIT`，不归为 502 后端失败。
+    #[test]
+    fn reader_limits_map_to_resource_limit() {
+        for error in [DorisError::RowLimit, DorisError::ByteLimit] {
+            assert_eq!(classify(error), Error::TooLarge);
+        }
+        assert_eq!(
+            crate::catalog::classification(Error::TooLarge),
+            (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT")
+        );
+        // 真正的后端失败仍是 502。
+        assert_eq!(classify(DorisError::Connection), Error::Backend);
     }
 }
