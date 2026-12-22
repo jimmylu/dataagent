@@ -87,6 +87,7 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
 - 受管路径的行数、字节超限现在返回 413 `RESOURCE_LIMIT`、CLI 退出 2。独立查询路径同样的超限仍返回 502 `ROW_LIMIT` / `BYTE_LIMIT`、CLI 退出 1（`crates/metric-api/src/query.rs` 的 `execution_error` 与 `crates/metric-cli/tests/query/http.rs`；`specs/030-doris-query-api/spec.md` 只写"连接、结果和预算错误 502"）；查询路径是否也改为 413 待 owner 决定。
 - 回滚到已撤销的发布返回 `FORBIDDEN`（`specs/063-catalog-acceptance/evidence.md:94`）。owner 决定不改，记为已知限制。
 - H4004 的字节超限只有单元测试覆盖；HTTP 级别的受管验收只覆盖行数超限（`specs/040-managed-publications/evidence.md`）。
+- 受管查询的并发配额上限为每进程 2（`crates/metric-api/src/query/registry.rs` 的硬编码常量 `CAPACITY = 2`，部署配置的 `quota` 只能在 1 到 2 之间），超出时立即返回 503 `CATALOG_UNAVAILABLE` 而不排队。本机 1/10 规模实测两个进程在 4.5 QPS 无拒绝、6 QPS 拒绝 1.11%、9 QPS 拒绝 30.56%；owner 决定不改代码、不加进程，容量按每进程约 2.25 QPS 估算，等目标主机的实际业务峰值出来再定。完整 80/15/5 混合负载要按来源拆成多个受管进程，每个进程用独立目录库。
 - 057 仍是 `draft`；058—063 已转 `implemented`。
 
 ### 交付物

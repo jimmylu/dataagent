@@ -16,8 +16,8 @@
 
 | # | 条件 | 现状 |
 |---|---|---|
-| 0.1 | 发布定稿分支合入 `main` | 已合入本地 `main`（合并提交 `fbb62f1`），未推送。`jimmylu/release-prep` 含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐 |
-| 0.2 | 合并提交上 `python3 scripts/check.py` 通过 | 由 T7 验收在合并后执行 |
+| 0.1 | 发布定稿分支合入 `main` | 已合入本地 `main`，未推送。`jimmylu/release-prep`（合并提交 `fbb62f1`）含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐；之后 T7 验收记录（`14a55fb`）、T7b 客户端包修复与文档出入修正（`dea5944`）、P1 的 owner 决定（`3ef447b`）也已合入。下文的"合并提交"指发布时 `main` 的头 |
+| 0.2 | 合并提交上 `python3 scripts/check.py` 通过 | T7 在 `cd89963` 上、T7b 在修复后的工作树上各通过一次；协调者在合入 T7b 之后的 `main` 上再跑一次，九步退出码均为 0（`cargo test` 309 通过、0 失败、51 忽略）。之后只改了发布说明与本文件两处文档，不涉及代码与脚本 |
 | 0.3 | 远端 `quality` 对合并提交通过 | 未运行（分支未推送） |
 | 0.4 | 远端 `dependency-security` 的结论 | 未运行；本机实测见 `specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整" |
 | 0.5 | `crates/metric-cli/tests/cli.rs:7` 的版本断言 | 已改为 `metric 0.2.0`（只改版本字符串，断言强度不变，产品代码不动；协调者批准的对"不改 `crates/`"约束的例外，仅此一行）。改后重跑该测试通过，见 [evidence.md](evidence.md) |
@@ -65,7 +65,7 @@
 1. `python3 scripts/check.py`（T7）。
 2. `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v`（目录参数是必需的，缺了会在读取参数时退出 1）。
 3. 解包后 `sha256sum -c SHA256SUMS`；`bin/metric-server --version` 与 `bin/metric --version` 输出 `0.2.0`。
-4. `bin/metric compile --request examples/request.json`，确认 `output_schema` 只有可空 `int64` 列 `total`。
+4. 启动包内 `bin/metric-server`（监听 127.0.0.1:8080）并设 `METRIC_CATALOG_ADDR=127.0.0.1:8080`（不带 scheme），再执行 `bin/metric compile --request examples/request.json`，确认 `output_schema` 只有可空 `int64` 列 `total`。
 5. 063 的五个验收（`docs/operations.md:634-644`），需要外部环境。
 
 ## 6. 打注释标签 【外部写 · 需 owner 单独授权】
