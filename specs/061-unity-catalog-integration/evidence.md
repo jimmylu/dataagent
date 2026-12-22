@@ -191,3 +191,9 @@ run with Unity Catalog paused: {"bytes":0,"category":"transient","details":0,"du
 - owner 于 2026-12-22 按推荐批准 U1—U8；`spec.toml` 状态由 `draft` 改为 `implemented`。状态核对的依据是以上各节记录的实际命令与结果，本次没有重跑 H6101—H6106。
 - 命令：`python3 scripts/check_specs.py`（Python 3.12.5），结果：`规格检查: 69个切片，0个错误`，退出码 0。
 - 未运行：完整门禁 `python3 scripts/check.py` 由验收官统一运行，本次没有运行。
+
+## 2026-12-22 合同文字更正
+
+- `spec.md` 第 179 行原写 `metric catalog list`，该命令不存在：CLI 的 `catalog` 子命令只有 `register`、`dependents`、`sync`、`external`（`crates/metric-cli/src/model.rs` 的 `Catalog`），列出可见模型的命令是 `metric model list`（同文件 `Model::List`）。已改为 `metric model list`，只更正命令名，行为与判定不变。
+- 同一处文字在 `docs/operations.md` 第 318 行已由 T5 更正；本文件此前的历史记录不改写。
+- 命令：`python3 scripts/check_specs.py`，结果：`规格检查: 69个切片，0个错误`，退出码 0。未运行：完整门禁、H6101—H6106。

@@ -176,7 +176,7 @@
 
 `unknown` 照旧列出未知的部分。授权、分页、预算与 `oversized` 规则不变。SDK 与 CLI 透传服务端 JSON，没有新增参数。
 
-外部 `metric_view` 只出现在这个入口。`metric catalog list`、`SHOW METRIC VIEWS`、`DESCRIBE` 与查询准入不读取外部索引。
+外部 `metric_view` 只出现在这个入口。`metric model list`、`SHOW METRIC VIEWS`、`DESCRIBE` 与查询准入不读取外部索引。
 
 ## 验收
 
