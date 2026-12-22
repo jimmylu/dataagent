@@ -251,3 +251,76 @@
 | `python3 scripts/check.py` | 0 | 63 s（13:46:07—13:47:10）；harness 18 项；规格检查 69 个切片、0 个错误；`cargo test` 309 通过、0 失败、51 忽略；check_split 6 项、check_tls 6 项、check_console 9 项 | `.artifacts/t7b/check-stdout-final.log`、`.artifacts/t7b/check-wrapper-final.log` |
 
 没有重新打包：第 1 项的客户端包归档与解包核验在修复提交上完成，本节只改文档与验收记录。
+
+## 发布执行记录（2026-12-22）
+
+owner 于 2026-12-22 授权"按照建议顺序全部实施"。本节记录发布流程第 1—9 步的实际命令、结果与限制；第 10 步的文档更新在本次提交里。
+
+### 推送与远端 CI
+
+| 提交 | 内容 | 远端 `quality` |
+|---|---|---|
+| `c2c691e` | 发布说明补配额已知限制，发布流程更新验收状态 | 运行 50987822613，成功（6 分 42 秒） |
+| `4da34ee` | 记录远端 CI 结论与 `main` 已推送的状态；**`v0.2.0` 标签指向这个提交** | 运行 50990580221，成功（11 分 54 秒） |
+
+`dependency-security` 手动触发一次：运行 50987883972，成功（扫描 401 个依赖，3 条停维警告，0 条漏洞）。
+
+### 构建制品
+
+本机是 macOS，服务包与 Linux 客户端包在 Linux amd64 容器里构建（`rust:1.98-slim-*` 加 git、python3 的临时镜像，rustc 1.98.1 与 `rust-toolchain.toml` 一致；挂载本机 registry 缓存，`CARGO_NET_OFFLINE=true`）。
+
+| 构建环境 | 结果 |
+|---|---|
+| `rust:1.98-slim-trixie`（glibc 2.38） | 编译成功（10 分 08 秒），但产物在 Debian 12 运行时上不可用，见下 |
+| `rust:1.98-slim-bookworm`（glibc 2.36） | 编译成功（10 分 17 秒），**发布用的是这一批** |
+
+第一次构建的产物需要 `GLIBC_2.38`。`scripts/check_compose.py` 的回退路径用 `debian:bookworm-slim` 作为运行时镜像，构建在 `RUN ["/usr/local/bin/metric-server", "--version"]` 失败：
+
+```text
+/usr/local/bin/metric-server: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found
+```
+
+这是构建环境选择错误，不是产品缺陷。改用 bookworm 环境重新构建后通过。发布流程第 3 节已补上"构建环境的 glibc 须兼容 bookworm 运行时"的要求。
+
+### 制品核验（bookworm 产物）
+
+| 项 | 结果 |
+|---|---|
+| 服务包 `metric-linux-x86_64.tar.gz` | 84,540,944 字节；解包后 `shasum -a 256 -c SHA256SUMS` 22 项 `OK`；`BUILD.json`：`metric 0.2.0`、`linux-x86_64`、`base_commit` `4da34ee…`、`dirty` `false`；`sql/` 含四个可选 SQL；含 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` |
+| 服务包在 `debian:bookworm-slim` 容器内 | `metric --version` → `metric 0.2.0`；`metric-server --version` → `metric-server 0.2.0`；启动服务后 `METRIC_CATALOG_ADDR=127.0.0.1:8080 bin/metric compile --request examples/request.json` 退出码 0，`output_schema` 只有可空 `int64` 列 `total` |
+| 客户端包 `metric-cli-linux-x86_64.tar.gz` | 3,347,126 字节；8 项 `OK`；`programs` 只含 `metric`；容器内 `metric --version` → `metric 0.2.0` |
+| 客户端包 `metric-cli-darwin-x86_64.tar.gz`（本机） | 3,249,310 字节；8 项 `OK`；`dirty` `false`；`metric --version` → `metric 0.2.0` |
+| `scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` | 2 项通过，98.6 秒（bookworm 产物） |
+
+### 镜像
+
+`docker build --platform linux/amd64 --pull=false -f deploy/Dockerfile -t metric-server:4da34ee .` 退出码 0。镜像 ID `sha256:cbed15add28b424aaf36a2caee313200c1ca106bcf47c4cf14db7ba37ce6bb81`，`linux/amd64`，用户 `65532:65532`。`--version` → `metric-server 0.2.0`；以默认用户、只读根文件系统、`--cap-drop ALL` 运行时 `/usr/share/licenses/metric/` 下两份许可可读，摘要与仓库一致（`14f7aed0…`、`a7fbde17…`）。`docker image save` 归档 250,598,400 字节。
+
+### 摘要清单（`SHA256SUMS.txt`，已随 Release 上传）
+
+```text
+ec9a2d6cb2f802597901b35e51954f74cb7524e29b90c9106d5039baa35a4691  metric-linux-x86_64.tar.gz
+92e8da81eaa5855127eca8afe11d75f60da73101f8c00779574fbff1e314a636  metric-cli-linux-x86_64.tar.gz
+96e767bb1ef0b01f0d37019ee48728b0ff178613292680f6e015f7278d704f6d  metric-cli-darwin-x86_64.tar.gz
+dfdcd72dfc5053628dc7e00f335b5d8e8be1aa43149c502e1b479891dbf45ab3  metric-server.tar
+6cb2c4c7bacc8a405cd357e604f8dc516f88fdc96543ef4c4d15008d5406b5d5  compose.yaml
+```
+
+### 标签、Release 与上传
+
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 标签 | `git tag -a v0.2.0 -m "metric_view v0.2.0（内部使用）" 4da34ee` | 标签对象 `8ad7f826`，指向 `4da34ee`；`v0.1.0` 未动 |
+| 推送标签 | `git push origin v0.2.0` | `refs/tags/v0.2.0` → `4da34ee` |
+| Release 草稿 | `gh release create v0.2.0 --draft --title "metric_view v0.2.0（内部使用）" --notes-file <去状态行的 release-notes.md> --target 4da34ee` | 草稿已建；标题、目标提交、正文（173 行）核对一致 |
+| 上传 | `gh release upload v0.2.0 <6 个文件>` | 6 个资产，状态 `uploaded` |
+| 下载核验 | `gh release download v0.2.0 -D <空目录>` 后 `shasum -a 256 -c SHA256SUMS.txt` | 5 项全部 `OK` |
+| 发布 | `gh release edit v0.2.0 --draft=false` | 发布于 2026-12-22 07:59:37 UTC |
+
+### 未做与限制
+
+- 发布执行阶段没有重跑 `python3 scripts/check.py`（远端 `quality` 在 `4da34ee` 上通过），也没有重跑 063 的五个验收（T7 阶段基于 `cd89963` 的服务包跑过）。
+- 服务包与镜像由容器环境构建，没有在实体 Linux amd64 构建机上验证；构建机与交付机器的分离复验没有做。
+- 没有 SBOM；镜像没有推注册表；制品没有签名。
+- 24 小时长稳、生产放行、目标主机部署没有做。
+- 临时构建镜像 `metric-release-builder:local` 与 `metric-release-builder:bookworm` 已删除；`/tmp/m10-release` 下的构建目录与下载核验目录已清理。

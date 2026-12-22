@@ -1,6 +1,6 @@
 # metric_view v0.2.0（发布说明）
 
-> 状态：定稿，未发布。标签 `v0.2.0`、GitHub Release、制品上传、镜像推送都还没有执行，每一步都要 owner 单独授权，步骤见 [release-process.md](release-process.md)。作为 GitHub Release 正文发布时删除本行。盘点与决定依据见同目录 [README.md](README.md)。
+> 状态：已发布（2026-12-22）。标签 `v0.2.0` 指向 `4da34ee`，GitHub Release 已建并上传 6 个资产（<https://github.com/jimmylu/metric_view/releases/tag/v0.2.0>）。镜像没有推注册表。执行记录见 [release-process.md](release-process.md) 与 [evidence.md](evidence.md)。
 
 ## 这是什么
 

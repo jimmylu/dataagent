@@ -4,7 +4,7 @@ Metric View 是一个 Rust 实现的语义层后端。它接收 Spark metric vie
 
 编译路径不扫描数据，也不持久化模型。模型目录、发布和只读执行是可按需启用的受管能力：目录用 PostgreSQL 保存不可变版本、发布记录和审计，查询在部署方核验过的 Doris 明细表上按固定许可计划执行。唯一执行引擎是 Doris。
 
-**当前状态。** 交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)。产品边界见 [docs/PROJECT.md](docs/PROJECT.md)。
+**当前状态。** 内部版本 `v0.2.0` 已于 2026-12-22 发布（[GitHub Release](https://github.com/jimmylu/metric_view/releases/tag/v0.2.0)，含 Linux amd64 服务包、两个客户端包、镜像归档与 `compose.yaml`），仅供内部使用。交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)与[v0.2.0 发布说明](docs/plans/2026-12-22-release-readiness/release-notes.md)。产品边界见 [docs/PROJECT.md](docs/PROJECT.md)。
 
 ## 特性
 
