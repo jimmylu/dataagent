@@ -1,0 +1,38 @@
+# 第三方许可清单
+
+本文件由 `cargo-about` 0.9.3 生成，再由 `scripts/label_exception_licenses.py` 改标带 `WITH` 例外的段落，不要手工修改。依赖或 `Cargo.lock` 变化后，在仓库根目录执行下面的命令重新生成。
+
+- 生成命令：`cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md`，然后 `python3 scripts/label_exception_licenses.py THIRD_PARTY_LICENSES.md`
+- 配置：`about.toml`，决定目标平台、依赖种类和许可白名单。
+- 目标平台：`x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`aarch64-pc-windows-msvc`。
+- 覆盖范围：`metric-server`、`metric`（客户端）和 `catalog_upgrade` 三个二进制在上述目标上依赖图的并集。服务包和镜像只用 `x86_64-unknown-linux-gnu` 的部分；客户端包在上述任一目标上构建时，链接的第三方依赖都在本清单内。在上述目标之外的平台构建的客户端包可能链接清单之外的依赖。
+- 多出的包：`cargo-about` 对目标相关的依赖边逐条判断，任一目标匹配即收录，不同目标的边因此会互相接通。本清单是上述并集的超集，可能多出个别不在任何单一目标构建中的包；多出的包及其原因见 `specs/047-oci-compose/evidence.md`。
+- 依赖种类：normal 与 build 依赖，不含 dev 依赖。
+- 许可声明：下表是各包清单中的 `license` 字段，复合表达式按原样保留；`MIT/Apache-2.0`、`Unlicense/MIT` 这类旧式写法在工具输出中显示为等价的 `MIT OR Apache-2.0`、`Unlicense OR MIT`。
+- 许可全文：对 `OR` 表达式，按 `about.toml` 中 `accepted` 的顺序取第一个满足的许可并收录其全文（`MIT OR Apache-2.0` 收录 MIT）；对 `AND` 表达式收录全部。全文取自包内许可文件，包内没有对应文件时取 SPDX 标准文本。
+- `WITH` 例外：声明为 `<基础许可> WITH <例外>` 的包，全文取自包内许可文件（含例外条款），段落标题由 `scripts/label_exception_licenses.py` 改标为带例外的标识；`OR` 表达式里未被选中的 `WITH` 选项不单独收录。
+- 镜像基础镜像里的 Debian 组件不在 Cargo 锁文件里，本清单不包含它们。基础镜像 `debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0` 保留 `/usr/share/doc`，各组件的 `copyright` 文件随镜像原样分发。
+- 本清单按工具输出生成，不构成法律意见。
+
+## 包与许可声明
+
+| 包 | 版本 | 许可声明 |
+|---|---|---|
+{{#each crates}}
+| `{{package.name}}` | `{{package.version}}` | `{{{package.license}}}` |
+{{/each}}
+
+## 许可全文
+
+{{#each licenses}}
+### {{{id}}}：{{{name}}}
+
+适用包：{{#each used_by}}`{{crate.name}} {{crate.version}}`{{#unless @last}}、{{/unless}}{{/each}}
+
+来源：{{#if source_path}}包内许可文件{{else}}SPDX 标准文本（包内没有对应许可文件）{{/if}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

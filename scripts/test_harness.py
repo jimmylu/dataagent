@@ -94,10 +94,11 @@ class HarnessTests(unittest.TestCase):
             with tarfile.open(archive) as bundle:
                 files = {'bin/metric', 'BUILD.json', 'integration.md', 'examples/request.json',
                          'examples/inventory_snapshots.json', 'examples/items.json'}
-                self.assertEqual(set(bundle.getnames()), files | {'SHA256SUMS'})
+                self.assertEqual(set(bundle.getnames()),
+                                 files | {'SHA256SUMS', *package_service.LICENSES})
                 self.assertTrue(bundle.getmember('bin/metric').mode & 0o111)
                 checksums = {f'{hashlib.sha256(bundle.extractfile(name).read()).hexdigest()}  {name}'
-                             for name in files}
+                             for name in files | set(package_service.LICENSES)}
                 self.assertEqual(set(bundle.extractfile('SHA256SUMS').read().decode().splitlines()), checksums)
 
     def test_service_package(self):
@@ -120,7 +121,8 @@ class HarnessTests(unittest.TestCase):
             with tarfile.open(archive) as bundle:
                 names = set(bundle.getnames())
                 self.assertEqual(names, {'bin/metric', 'bin/metric-server', 'bin/catalog_upgrade',
-                                         'SHA256SUMS', 'BUILD.json', *package_service.FILES})
+                                         'SHA256SUMS', 'BUILD.json', *package_service.LICENSES,
+                                         *package_service.FILES})
                 for name in binaries:
                     self.assertTrue(bundle.getmember(f'bin/{name}').mode & 0o111)
                     self.assertEqual(bundle.extractfile(f'bin/{name}').read(), name.encode())
@@ -146,6 +148,89 @@ class HarnessTests(unittest.TestCase):
                     digest = hashlib.sha256(source.read_bytes()).hexdigest()
                     self.assertIn(entry, names)
                     self.assertIn(f'{digest}  {entry}', manifest)
+
+    def test_package_licenses(self):
+        import hashlib
+        import tarfile
+        import package_service
+
+        expected = {}
+        for name in ('LICENSE', 'THIRD_PARTY_LICENSES.md'):
+            source = package_service.ROOT / name
+            self.assertTrue(source.is_file(), f'仓库应包含 {name}')
+            expected[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'metric'
+            binary.write_bytes(b'client')
+            for client_only in (True, False):
+                binaries = {'metric': binary}
+                if not client_only:
+                    binaries.update({'metric-server': binary, 'catalog_upgrade': binary})
+                archive = root / ('client.tar.gz' if client_only else 'service.tar.gz')
+                package_service.package(binaries, archive, {'version': 'test'}, client_only=client_only)
+                with tarfile.open(archive) as bundle:
+                    names = set(bundle.getnames())
+                    manifest = bundle.extractfile('SHA256SUMS').read().decode().splitlines()
+                    for name, digest in expected.items():
+                        with self.subTest(client_only=client_only, name=name):
+                            self.assertIn(name, names)
+                            self.assertEqual(hashlib.sha256(bundle.extractfile(name).read()).hexdigest(), digest)
+                            self.assertIn(f'{digest}  {name}', manifest)
+
+    def test_label_exception_licenses(self):
+        import label_exception_licenses
+
+        text = """# 第三方许可清单
+
+## 包与许可声明
+
+| 包 | 版本 | 许可声明 |
+|---|---|---|
+| `alpha` | `1.0.0` | `Apache-2.0 WITH LLVM-exception` |
+| `beta` | `2.0.0` | `MIT OR Apache-2.0` |
+
+## 许可全文
+
+### Apache-2.0：Apache License 2.0
+
+适用包：`alpha 1.0.0`
+
+来源：包内许可文件
+
+```text
+alpha text
+```
+
+### MIT：MIT License
+
+适用包：`beta 2.0.0`
+
+来源：包内许可文件
+
+```text
+beta text
+```
+"""
+        updated = label_exception_licenses.relabel(text)
+        self.assertIn('### Apache-2.0 WITH LLVM-exception：Apache License 2.0（含 LLVM-exception 例外条款）\n'
+                      '\n适用包：`alpha 1.0.0`\n'
+                      '\n声明为 `Apache-2.0 WITH LLVM-exception`；本段全文取自该包源目录的许可文件，含例外条款。\n'
+                      '\n来源：包内许可文件\n', updated)
+        self.assertNotIn('### Apache-2.0：', updated)
+        self.assertIn('### MIT：MIT License\n\n适用包：`beta 2.0.0`\n', updated)
+        self.assertEqual(updated.count('alpha text'), 1)
+        self.assertEqual(updated.count('beta text'), 1)
+        self.assertEqual(label_exception_licenses.relabel(updated), updated)
+        mixed = text.replace('适用包：`alpha 1.0.0`', '适用包：`alpha 1.0.0`、`beta 2.0.0`')
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(mixed)
+        canonical = text.replace('适用包：`alpha 1.0.0`\n\n来源：包内许可文件',
+                                 '适用包：`alpha 1.0.0`\n\n来源：SPDX 标准文本（包内没有对应许可文件）')
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(canonical)
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(text.replace('适用包：`alpha 1.0.0`', '适用包：`beta 2.0.0`'))
 
     def test_compile_benchmark(self):
         import benchmark_compile

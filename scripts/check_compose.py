@@ -1,4 +1,5 @@
 """用本地 Docker 和一次性数据库演练受管镜像升级与回退。"""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,8 +24,14 @@ PREVIOUS = 'debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1
 class Delivery(Terminal, DockerLab):
     def build(self, name, *options):
         image = f'{self.network}:{name}'
+        server = ROOT / 'target/x86_64-unknown-linux-gnu/release/metric-server'
+        self.assertTrue(server.is_file(), f'镜像使用 {server}，先在该路径准备 Linux 服务端程序')
+        packaged = BIN / 'metric-server'
+        if packaged.is_file():
+            self.assertEqual(hashlib.sha256(server.read_bytes()).hexdigest(),
+                             hashlib.sha256(packaged.read_bytes()).hexdigest())
         subprocess.run(['docker', 'build', '--platform', 'linux/amd64', '--pull=false',
-                        '-f', DEPLOY / 'Dockerfile', '-t', image, *options, BIN],
+                        '-f', DEPLOY / 'Dockerfile', '-t', image, *options, ROOT],
                        check=True, timeout=180)
         self.addCleanup(docker, 'image', 'rm', image)
         info = json.loads(docker('image', 'inspect', image))[0]
@@ -32,7 +39,9 @@ class Delivery(Terminal, DockerLab):
         self.assertEqual(info['Config']['User'], '65532:65532')
         self.assertEqual(info['Config']['Entrypoint'], ['/usr/local/bin/metric-server'])
         docker('run', '--pull=never', '--rm', '--network', 'none', '--entrypoint', 'sh', image,
-               '-ec', 'test ! -e /run/secrets && ! command -v metric && ! command -v cargo')
+               '-ec', 'test ! -e /run/secrets && ! command -v metric && ! command -v cargo'
+                     ' && test -r /usr/share/licenses/metric/LICENSE'
+                     ' && test -r /usr/share/licenses/metric/THIRD_PARTY_LICENSES.md')
         return image, info['Id']
 
     def compose(self, *args, omit=None):

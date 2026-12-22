@@ -1,2 +1,4 @@
 **
-!metric-server
+!LICENSE
+!THIRD_PARTY_LICENSES.md
+!target/x86_64-unknown-linux-gnu/release/metric-server

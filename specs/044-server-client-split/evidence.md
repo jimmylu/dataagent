@@ -35,3 +35,14 @@ cargo test --workspace --all-features --locked --test query --test catalog -- --
 系统 PATH 缺少 `cargo audit`，改用 `.artifacts/audit-tool/bin/cargo-audit audit --db "$HOME/.cargo/advisory-dbs/advisory-db-3157b0e258782691" --no-fetch --file Cargo.lock --deny warnings --json`。复用 043 本地公告库，退出 1，0 条已知漏洞，`chrono`、`chrono-tz`、`humantime` 停维警告仍阻塞严格审查，见 `.artifacts/044-v2-audit.json`。未添加豁免。
 
 本轮未在 Linux 重跑新 unit，未构建 OCI 镜像、开放远程访问或验证跨平台分发。未执行生产部署，043 的目标主机、容量、长稳和灾备限制继续适用。
+
+## 2026-12-22 随包分发许可文件
+
+`scripts/package_service.py` 的 `package()` 增加 `LICENSES = ('LICENSE', 'THIRD_PARTY_LICENSES.md')`，服务包和客户端包都写入这两份文件，`SHA256SUMS` 按原有逻辑覆盖它们，四个可选 SQL 未动。仓库根目录的 `THIRD_PARTY_LICENSES.md` 由 `cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md` 生成（255,127 字节，SHA-256 `53997abace8147ea47e6a63bc73796967e037e4be73b9dc0ebcb9109c455380d`），是 `metric-server`、`metric` 和 `catalog_upgrade` 在 `x86_64-unknown-linux-gnu` 上依赖图的并集，客户端包只用其中一部分。
+
+```sh
+python3 scripts/test_harness.py HarnessTests.test_package_licenses
+python3 scripts/test_harness.py
+```
+
+实现前第一条失败：`AssertionError: False is not true : 仓库应包含 THIRD_PARTY_LICENSES.md`。实现后两条都通过，harness 共 16 项通过、0 项失败。`test_client_package` 和 `test_service_package` 的清单集合与校验和断言已同步包含两份许可文件。真实打包 `python3 scripts/package_service.py` 和 `--client-only` 未运行，本轮没有重新解包核对归档。镜像侧的构建命令变化和 Debian 版权文件核实见 [047 证据](../047-oci-compose/evidence.md)。
