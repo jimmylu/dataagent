@@ -94,10 +94,11 @@ class HarnessTests(unittest.TestCase):
             with tarfile.open(archive) as bundle:
                 files = {'bin/metric', 'BUILD.json', 'integration.md', 'examples/request.json',
                          'examples/inventory_snapshots.json', 'examples/items.json'}
-                self.assertEqual(set(bundle.getnames()), files | {'SHA256SUMS'})
+                self.assertEqual(set(bundle.getnames()),
+                                 files | {'SHA256SUMS', *package_service.LICENSES})
                 self.assertTrue(bundle.getmember('bin/metric').mode & 0o111)
                 checksums = {f'{hashlib.sha256(bundle.extractfile(name).read()).hexdigest()}  {name}'
-                             for name in files}
+                             for name in files | set(package_service.LICENSES)}
                 self.assertEqual(set(bundle.extractfile('SHA256SUMS').read().decode().splitlines()), checksums)
 
     def test_service_package(self):
@@ -120,7 +121,8 @@ class HarnessTests(unittest.TestCase):
             with tarfile.open(archive) as bundle:
                 names = set(bundle.getnames())
                 self.assertEqual(names, {'bin/metric', 'bin/metric-server', 'bin/catalog_upgrade',
-                                         'SHA256SUMS', 'BUILD.json', *package_service.FILES})
+                                         'SHA256SUMS', 'BUILD.json', *package_service.LICENSES,
+                                         *package_service.FILES})
                 for name in binaries:
                     self.assertTrue(bundle.getmember(f'bin/{name}').mode & 0o111)
                     self.assertEqual(bundle.extractfile(f'bin/{name}').read(), name.encode())
@@ -146,6 +148,35 @@ class HarnessTests(unittest.TestCase):
                     digest = hashlib.sha256(source.read_bytes()).hexdigest()
                     self.assertIn(entry, names)
                     self.assertIn(f'{digest}  {entry}', manifest)
+
+    def test_package_licenses(self):
+        import hashlib
+        import tarfile
+        import package_service
+
+        expected = {}
+        for name in ('LICENSE', 'THIRD_PARTY_LICENSES.md'):
+            source = package_service.ROOT / name
+            self.assertTrue(source.is_file(), f'仓库应包含 {name}')
+            expected[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'metric'
+            binary.write_bytes(b'client')
+            for client_only in (True, False):
+                binaries = {'metric': binary}
+                if not client_only:
+                    binaries.update({'metric-server': binary, 'catalog_upgrade': binary})
+                archive = root / ('client.tar.gz' if client_only else 'service.tar.gz')
+                package_service.package(binaries, archive, {'version': 'test'}, client_only=client_only)
+                with tarfile.open(archive) as bundle:
+                    names = set(bundle.getnames())
+                    manifest = bundle.extractfile('SHA256SUMS').read().decode().splitlines()
+                    for name, digest in expected.items():
+                        with self.subTest(client_only=client_only, name=name):
+                            self.assertIn(name, names)
+                            self.assertEqual(hashlib.sha256(bundle.extractfile(name).read()).hexdigest(), digest)
+                            self.assertIn(f'{digest}  {name}', manifest)
 
     def test_compile_benchmark(self):
         import benchmark_compile

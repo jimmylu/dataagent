@@ -24,7 +24,7 @@ class Delivery(Terminal, DockerLab):
     def build(self, name, *options):
         image = f'{self.network}:{name}'
         subprocess.run(['docker', 'build', '--platform', 'linux/amd64', '--pull=false',
-                        '-f', DEPLOY / 'Dockerfile', '-t', image, *options, BIN],
+                        '-f', DEPLOY / 'Dockerfile', '-t', image, *options, ROOT],
                        check=True, timeout=180)
         self.addCleanup(docker, 'image', 'rm', image)
         info = json.loads(docker('image', 'inspect', image))[0]

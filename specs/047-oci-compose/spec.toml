@@ -30,3 +30,8 @@ test_name = "test_lifecycle"
 id = "H4706"
 test_file = "scripts/test_harness.py"
 test_name = "test_client_package"
+
+[[acceptance]]
+id = "H4707"
+test_file = "scripts/test_harness.py"
+test_name = "test_package_licenses"

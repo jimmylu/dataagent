@@ -493,13 +493,13 @@ bin/metric-server --enable-catalog --enable-managed --allow-private-databases
 
 **构建与交付**
 
-在 Linux amd64 构建机的已审查提交根目录执行。使用固定 Rust 工具链与锁文件，编译环境的 glibc 版本须兼容镜像。Dockerfile 固定 Debian 13 slim 的摘要，构建时以非 root 身份运行 `--version`。从目标目录只复制 `metric-server`。不要向构建上下文写入运行凭据。
+在 Linux amd64 构建机的已审查提交根目录执行。使用固定 Rust 工具链与锁文件，编译环境的 glibc 版本须兼容镜像。Dockerfile 固定 Debian 13 slim 的摘要，构建时以非 root 身份运行 `--version`。构建上下文是仓库根目录，`deploy/Dockerfile.dockerignore` 只放行 `target/x86_64-unknown-linux-gnu/release/metric-server`、`LICENSE` 和 `THIRD_PARTY_LICENSES.md`，镜像内许可文件位于 `/usr/share/licenses/metric/`。不要向构建上下文写入运行凭据。
 
 ```sh
 set -eu
 export METRIC_IMAGE="metric-server:$(git rev-parse HEAD)"
 cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server
-docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" target/x86_64-unknown-linux-gnu/release
+docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" .
 docker image inspect "$METRIC_IMAGE" --format '{{.Id}} {{.Config.User}} {{.Architecture}}'
 docker image save -o metric-server.tar "$METRIC_IMAGE"
 sha256sum metric-server.tar deploy/compose.yaml

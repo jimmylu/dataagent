@@ -70,15 +70,13 @@ rustup target add x86_64-unknown-linux-gnu &&
 python3.14 -m venv .artifacts/lab-tools &&
 .artifacts/lab-tools/bin/python -m pip install cargo-zigbuild==0.25.0 ziglang==0.14.1 &&
 PATH="$PWD/.artifacts/lab-tools/bin:$PATH" cargo zigbuild --locked --release \
-  --target x86_64-unknown-linux-gnu.2.35 -p metric-server -j 6 &&
-export SERVER_DIR="$PWD/target/x86_64-unknown-linux-gnu/release"
+  --target x86_64-unknown-linux-gnu.2.35 -p metric-server -j 6
 ```
 
 **Linux x86_64** 直接编译。
 
 ```bash
-cargo build --locked --release -p metric-server &&
-export SERVER_DIR="$PWD/target/release"
+cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server
 ```
 
 ## 3. 打包容器镜像
@@ -100,7 +98,7 @@ cp crates/metric-cli/tests/fixtures/request.json "$LAB/compile.json"
 
 ```bash
 docker build --platform linux/amd64 -t metric-server:local-lab \
-  -f deploy/Dockerfile "${SERVER_DIR:?请先完成第 2 节}" &&
+  -f deploy/Dockerfile . &&
 docker image save -o "$LAB/metric-server.tar" metric-server:local-lab &&
 docker run --rm --network none metric-server:local-lab --version
 ```
@@ -495,7 +493,7 @@ lab_query | jq '{publication,rows}'
 ```bash
 source "$HOME/metric-lab/env.sh"
 docker build --platform linux/amd64 -t metric-server:047b \
-  -f deploy/Dockerfile "${SERVER_DIR:?请先完成第 2 节}" &&
+  -f deploy/Dockerfile . &&
 cp "$LAB/server/catalog.json" "$LAB/catalog.before-047b.json" &&
 lab_api stop metric-api &&
 jq '(.identities[] | select(.workspace=="shop" and .actor=="tester") | .managed) += {sql:true,dynamic_sql:true}' \

@@ -117,3 +117,62 @@ git diff --check
 源码包 SHA-256 为 `4158280369b88273face957ca0fcf993f512f81be621507dc2e2c1386fdee355`。核对 187 个文件与工作区逐字节一致，临时目录解压后 `cargo metadata --locked --offline --no-deps --format-version 1` 成功。32 段 Bash 通过 `/bin/bash -n`。项目检查 8 个阶段退出 0，Rust 测试通过 266、失败 0、忽略 21。`git diff --check` 通过。
 
 复用了本机已安装的工具和数据库镜像。没有从空操作系统安装工具、重新下载全部依赖、在解压目录再编译一遍、在 Linux 原生主机或 ARM 机器执行，也未验证生产数据恢复或跨主机访问。工作区源码包仅供本机交接，未发布。
+
+## 2026-12-22 第三方许可随包与镜像分发（H4707）
+
+在 `jimmylu/pkg-optional-sql` 基线上补齐第三方许可清单，随服务包、客户端包和镜像分发；不生成 SBOM，不改版本号。环境为 Darwin x86_64、Rust 1.98.1、Python 3.12.5、Docker Desktop 4.100.0、Engine 29.9.3。
+
+### 许可字段
+
+`Cargo.toml` 的 `[workspace.package]` 加 `license = "Apache-2.0"`，11 个 `crates/*/Cargo.toml` 各加一行 `license.workspace = true`（清单字段，未改 Rust 源码）。只改根清单时，`cargo metadata --locked --offline --no-deps` 里 11 个 crate 的许可仍为空；加继承行后全部为 `Apache-2.0`。`Cargo.lock` 未变，SHA-256 仍为 `0213c4d83dc1769a78aeb2d28e79bf0d2c245bd71b61a579aef58f7e52ba70c3`。
+
+### 工具
+
+`cargo-about` 0.9.3。crates.io API 显示它是最新版本，发布于 2026-10-26；GitHub `EmbarkStudios/cargo-about` 未归档（`archived=false`），最近提交和 `0.9.3` release 都是 2026-10-26。安装到 `/tmp/metric-view-cargo-about`，命令为 `cargo install --locked --root /tmp/metric-view-cargo-about cargo-about --version 0.9.3 --features cli`（不带 `--features cli` 时没有可执行文件）。未写入 `Cargo.toml`。
+
+### 清单
+
+仓库根目录新增 `about.toml`（目标 `x86_64-unknown-linux-gnu`，收录 normal 与 build 依赖，不含 dev 依赖，忽略工作区 crate，`accepted` 把 MIT 排在 Apache-2.0 之前）和模板 `about.md.hbs`。生成命令：
+
+```sh
+cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md
+```
+
+退出 0，stderr 为空。`THIRD_PARTY_LICENSES.md` 为 255,127 字节、6,078 行，SHA-256 为 `53997abace8147ea47e6a63bc73796967e037e4be73b9dc0ebcb9109c455380d`。用 `cargo tree --offline --locked -p <包> -e normal,build --target x86_64-unknown-linux-gnu --prefix none` 取三个二进制依赖图的并集（323 个第三方包），与清单表格逐项相同，每个包至少有一段许可全文。149 段全文里，11 个包在包内没有对应许可文件，用的是 SPDX 标准文本。`aws-lc-sys 0.48.0`、`aws-lc-rs 1.20.0`、`arrow-array 59.3.2`、`matchit 0.8.4`、`zstd-sys 2.1.3+zstd.1.5.7` 的复合声明逐字保留。另有 19 个包在清单里写的是旧式 `MIT/Apache-2.0` 或 `Unlicense/MIT`，工具输出为等价的 `MIT OR Apache-2.0`、`Unlicense OR MIT`，不是逐字保留，清单开头已注明。
+
+### H4707 失败测试与实现
+
+`python3 scripts/test_harness.py HarnessTests.test_package_licenses` 在实现前失败：`AssertionError: False is not true : 仓库应包含 THIRD_PARTY_LICENSES.md`，见 `.artifacts/047-licenses-red.log`。`scripts/package_service.py` 增加 `LICENSES`，把 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 加进服务包和客户端包，`SHA256SUMS` 逻辑不变，四个可选 SQL 未动。实现后 `python3 scripts/test_harness.py` 16 项通过，见 `.artifacts/047-licenses-green.log`。
+
+### 镜像与构建命令变化
+
+发布说明引用这一条：构建上下文从二进制目录改为仓库根目录。
+
+- 旧命令：`docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" target/x86_64-unknown-linux-gnu/release`
+- 新命令：`docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" .`
+
+原因是两份许可文件在仓库根目录，不在二进制目录里。`deploy/Dockerfile.dockerignore` 仍以 `**` 排除一切，只放行 `target/x86_64-unknown-linux-gnu/release/metric-server`、`LICENSE`、`THIRD_PARTY_LICENSES.md`。`scripts/check_compose.py`、`docs/operations.md` 和 `docs/cli-deployment.md` 两处已同步为新命令；`docs/cli-deployment.md` 的 Linux 分支改为 `cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server`，不再用 `SERVER_DIR`。
+
+验证用的 Linux 程序由 `cargo zigbuild --locked --offline --release --target x86_64-unknown-linux-gnu.2.35 -p metric-server -p metric-cli -j 6` 构建（cargo-zigbuild 0.25.0、ziglang 0.14.1，装在 `/tmp` 的虚拟环境）。第一次构建在后台 60 分钟时限处被停止，从缓存续编 27 分 08 秒后完成。
+
+```sh
+docker build --platform linux/amd64 -f deploy/Dockerfile -t metric-server:license-check .
+docker run --rm --pull=never --network none --read-only --cap-drop ALL --entrypoint sh metric-server:license-check -ec 'id; ls -ln /usr/share/licenses/metric/; sha256sum /usr/share/licenses/metric/*'
+docker run --rm --pull=never --network none --read-only --cap-drop ALL metric-server:license-check --version
+```
+
+首次构建成功，上下文传输 120.59 MB（`metric-server` 为 120,291,888 字节，其余是两份许可文件），但 `COPY --chmod=0444` 把新建的 `/usr/share/licenses` 和 `/usr/share/licenses/metric` 目录也设成 0444，UID 65532 读取时报 `Permission denied`。加 `RUN chmod 0555 /usr/share/licenses /usr/share/licenses/metric` 后重建，镜像 `sha256:724e63f1d32bae32cd0c8e5cdeca2f37f016c6bf01528debaccf98049993e4d9` 为 linux/amd64，用户 `65532:65532`，入口 `/usr/local/bin/metric-server`。以默认用户、只读根文件系统、丢弃全部 capabilities 运行，两份文件可读，摘要与仓库文件一致，镜像内没有 CLI、Cargo 和 `/run/secrets`。见 `.artifacts/047-licenses-docker-build.log`、`.artifacts/047-licenses-docker-inspect.log`。
+
+`python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` 通过 2 项，用时 161.326 秒，退出 0；H4702—H4705 在新上下文下重跑通过。见 `.artifacts/047-licenses-compose.log`。测试镜像已删除。
+
+### 基础镜像的 Debian 版权文件
+
+```sh
+docker run --rm --platform linux/amd64 --entrypoint sh debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 -ec 'ls /usr/share/doc; find /usr/share/doc -mindepth 2 -maxdepth 2 -type f -name copyright | wc -l; dpkg-query -W | wc -l'
+```
+
+基础镜像（镜像 ID `sha256:cf7c9dcedc058a74762f2e1f01f6254e2376f3752452ddb347c1bb2a17618fd7`）保留 `/usr/share/doc`：78 个 dpkg 包对应 76 个目录和 2 个指向 `gcc-14-base` 的符号链接（`libgcc-s1`、`libstdc++6`），76 个目录各有 1 个 `copyright` 文件，没有空文件，共 1.4 MB。`dpkg-query` 的 `License` 字段为空。构建出的镜像里同样是 78 个条目、76 个 `copyright` 文件。没有手工编造 Debian 组件的许可清单，`THIRD_PARTY_LICENSES.md` 开头写明 Debian 组件不在其中、版权文件随镜像原样分发。见 `.artifacts/047-licenses-base-image-doc.log`。
+
+### 未运行与限制
+
+`python3 scripts/check.py` 未运行，由验收官统一执行。`python3 scripts/package_service.py` 的真实打包未运行，包内容由 harness 用假二进制验证。`cargo fmt`、`clippy`、`test`、`doc` 未运行（未改 Rust 源码）。清单里 `OR` 表达式只收录按优先级选中的一个许可（`MIT OR Apache-2.0` 收录 MIT）。基础镜像含 LGPL 组件（如 glibc），不在 Cargo 依赖图内。

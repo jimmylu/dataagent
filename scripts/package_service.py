@@ -20,6 +20,7 @@ CLIENT_FILES = {
     'examples/inventory_snapshots.json': 'crates/metric-doris/src/models/inventory_snapshots.json',
     'examples/items.json': 'crates/metric-doris/src/items.json',
 }
+LICENSES = ('LICENSE', 'THIRD_PARTY_LICENSES.md')
 FILES = {
     **CLIENT_FILES,
     'operations.md': 'docs/operations.md',
@@ -46,6 +47,8 @@ def package(binaries, archive, build, *, client_only=False):
         add('BUILD.json', (json.dumps(build, indent=2) + '\n').encode())
         for name, source in (CLIENT_FILES if client_only else FILES).items():
             add(name, (ROOT / source).read_bytes())
+        for name in LICENSES:
+            add(name, (ROOT / name).read_bytes())
         add('SHA256SUMS', ''.join(checksums).encode())
 
 
