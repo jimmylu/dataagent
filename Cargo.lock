@@ -2321,7 +2321,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "metric-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "metric-catalog",
@@ -2338,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "metric-catalog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "metric-compiler",
  "metric-db-host",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "metric-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "clap",
@@ -2373,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "metric-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "metric-tls",
  "reqwest",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "metric-compiler"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "datafusion",
@@ -2397,7 +2397,7 @@ dependencies = [
 
 [[package]]
 name = "metric-db-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "tokio",
@@ -2405,7 +2405,7 @@ dependencies = [
 
 [[package]]
 name = "metric-doris"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datafusion",
  "metric-compiler",
@@ -2417,7 +2417,7 @@ dependencies = [
 
 [[package]]
 name = "metric-interop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "datafusion",
  "metric-compiler",
@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "metric-providers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "metric-catalog",
  "metric-db-host",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "metric-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "clap",
@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "metric-tls"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustls",
 ]

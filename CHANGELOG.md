@@ -1,8 +1,18 @@
 # 变更记录
 
-本文件记录 `main` 上已合并、用户可见的变更。仓库尚未发布版本，也没有标签，所以全部内容都在 `[未发布]` 段落里。切片编号对应 `specs/<编号>/`，每条的日期是它合并到 `main` 的日期。本文件在 063 之后按 `main` 的提交历史和各切片规格补写，之后的变更在合并时追加。
+本文件记录 `main` 上已合并、用户可见的变更，按发布版本分段，最新版本在最前。切片编号对应 `specs/<编号>/`，每条的日期是它合并到 `main` 的日期。`[0.1.0]` 段按 `main` 的提交历史和各切片规格补写；之后的变更在合并时追加到对应版本段。
 
-## [未发布]
+## [0.2.0] - 2026-12-22
+
+### 2026-12-22
+
+- **040 H4004 受管路径超限返回 413 `RESOURCE_LIMIT`**：受管查询的读取器行数或字节超限、查询成功响应体超过 256 KiB 时返回 413，CLI 按 4xx 退出 2；原先返回 502 `BACKEND_FAILED`、退出 1。独立查询路径不变，仍是 502 `ROW_LIMIT` / `BYTE_LIMIT`、CLI 退出 1。
+- **062 互操作规则文案**：`unity.joins` 与 `ossie.relationships` 两条规则的理由改为与代码一致（1.1 的 joins 没有自动映射，草稿是 0.1 的单一 source 结构；数据集间关系在草稿的单一 source 里没有对应位置）。判定、条目种类和草稿不变。同批落地的决策记录：058—063 的范围类决策按推荐批准、规格状态转 `implemented`（057 仍为 `draft`），ADR-001—005 转为已接受。
+- **四个可选 SQL 纳入服务包**：`namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 随服务包交付为 `sql/<名称>.sql`，由库所有者按需安装；独立部署要用业务命名空间、统一目录发现和外部目录同步不再需要源码。`docs/operations.md` 的安装路径改为包内 `sql/`。
+- **第三方许可清单与 `license` 字段**：根 `Cargo.toml` 增加 `license = "Apache-2.0"`，11 个成员 crate 继承；新增 `THIRD_PARTY_LICENSES.md`（344 个包、156 段许可全文），与 `LICENSE` 一起随服务包、客户端包和镜像分发，镜像内位于 `/usr/share/licenses/metric/`。镜像构建上下文改为仓库根目录（`docker build … -f deploy/Dockerfile .`）。
+- **审查闸门与书面风险例外**：`dependency-security` 的审查命令从 `cargo audit --file Cargo.lock --deny warnings` 改为 `--deny unsound`：3 项传递依赖停维（chrono、chrono-tz、humantime）的警告仍逐条打印但不导致失败，不健全（unsound）警告仍导致失败。例外范围、补偿控制与复审时点见 `docs/decisions/006-unmaintained-dependency-exception.md`；DataFusion 56 升级排为发布后独立切片。
+
+## [0.1.0] - 2026-12-19
 
 ### 2026-12-19
 

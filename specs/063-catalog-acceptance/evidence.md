@@ -90,7 +90,7 @@
 以下都是验收中观察到的产品行为，本切片按"不改 API 与 CLI 合同、不改权限规则"没有改产品代码。
 
 1. **登记来源的许可不接受行过滤与排序。** `bigint_v1` 不接受模型定义的 `filter`、查询的 `WHERE` 和 `ORDER BY`，发布预检与查询都返回 `POLICY_BLOCKED`。需要按批准行过滤的模型只能用普通来源，或等许可扩展。建议 owner 评审是否扩展许可。
-2. **受管路径的行数超限返回 502 `BACKEND_FAILED`。** 读取器的行数、字节超限在受管查询路径被归为后端失败（CLI 退出码 1），查询路径同样的超限返回 413 `ROW_LIMIT`。建议 owner 评审是否把受管路径改为 413 `RESOURCE_LIMIT`。
+2. **受管路径的行数超限返回 502 `BACKEND_FAILED`。** 读取器的行数、字节超限在受管查询路径被归为后端失败（CLI 退出码 1），查询路径同样的超限返回 413 `ROW_LIMIT`。建议 owner 评审是否把受管路径改为 413 `RESOURCE_LIMIT`。（后续：owner 于 2026-12-22 决定修复此项，已由 040 H4004 改为 413 `RESOURCE_LIMIT`、CLI 退出码 2；独立查询路径的 502 `ROW_LIMIT` / `BYTE_LIMIT` 不变。）
 3. **回滚到已撤销的发布返回 `FORBIDDEN`。** 撤销检查在绑定核对之前，所以已撤销的发布不能作为回滚目标，也拿不到 `BINDING_MISMATCH`。验收的回滚目标改为未撤销的发布。
 4. **登记的查询计划必须与读取器已批准清单里的计划相等。** 不在清单里的查询在发布预检或查询时返回 `POLICY_BLOCKED`，读取器在连接后端之前完成核对。
 5. **未结任务由服务启动时的租约登记。** 运行中插入的未结任务不会被 `recover` 看到（`CONFLICT`），要重启服务后才是 `pending_review`。
@@ -106,9 +106,9 @@
 - `namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 四个可选 SQL 不在服务包里，独立部署要用这些能力仍需源码。这是已知缺口，不在本切片修复。
 - 验收需要本机的 `initdb`、`pg_ctl`、`psql`、`pg_dump`、`pg_restore`、`shasum`、`ps`；H6301、H6304、H6305 的受管部分另需 Docker 与 Doris 镜像。
 
-## 待确认的决定
+## owner 决定
 
-S1—S6 见 [spec.md](spec.md)。本切片按推荐项实现，状态保持 `draft`。
+S1—S6 见 [spec.md](spec.md)。本切片按推荐项实现；S1—S6 已由 owner 于 2026-12-22 按推荐批准，状态为 `implemented`。
 
 ## 追加：四个可选 SQL 随服务包交付（2026-12-22）
 

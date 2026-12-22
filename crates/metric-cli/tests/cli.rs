@@ -4,7 +4,7 @@ mod support;
 fn version_is_available_without_a_server() -> Result<(), Box<dyn std::error::Error>> {
     let output = support::metric().arg("--version").output()?;
     assert!(output.status.success());
-    assert!(String::from_utf8(output.stdout)?.starts_with("metric 0.1.0"));
+    assert!(String::from_utf8(output.stdout)?.starts_with("metric 0.2.0"));
     Ok(())
 }
 

@@ -315,7 +315,7 @@ Gravitino 经 `jdbc-doris` 报告的列类型并不可靠：实测 `ARRAY`、`MA
 
 ### 可选接入 Unity Catalog（061）
 
-[061](../specs/061-unity-catalog-integration/spec.md) 用同一套配置和入口接入 Unity Catalog 的一个元存储：只发 `GET`，同步表、视图和 Metric View 的描述供查看。外部 Metric View 只保存定义原文，不会变成本地模型，也不出现在 `metric catalog list` 和 `SHOW METRIC VIEWS` 里。只在开源 Unity Catalog `0.8.0` 上实测过；托管版（Databricks）未实测，且公网端点被地址策略拒绝。
+[061](../specs/061-unity-catalog-integration/spec.md) 用同一套配置和入口接入 Unity Catalog 的一个元存储：只发 `GET`，同步表、视图和 Metric View 的描述供查看。外部 Metric View 只保存定义原文，不会变成本地模型，也不出现在 `metric model list` 和 `SHOW METRIC VIEWS` 里。只在开源 Unity Catalog `0.8.0` 上实测过；托管版（Databricks）未实测，且公网端点被地址策略拒绝。
 
 前提与上一节相同。在 `METRIC_PROVIDERS_CONFIG` 的 `providers` 里追加实例，可以与 Gravitino 实例并存：
 
