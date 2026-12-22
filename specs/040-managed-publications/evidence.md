@@ -103,3 +103,12 @@ Codex 评审确认代码正确，要求先改 040 的文字。本节在提交 `6
 - `tasks.md` 补 H4004 一行。
 
 修订后运行：`python3 scripts/check_specs.py` 报 69 个切片、0 个错误，退出码 0；`cargo test --locked -p metric-api --lib` 通过 6 项、失败 0 项；`cargo fmt --all -- --check` 与 `git diff --check` 通过。其余测试未重跑。
+
+## 发布前验收（2026-12-22，T7）
+
+发布前验收在 `main` `cd89963`（版本 0.2.0）上复核了 H4004 与发布说明相关的条目，没有改本切片的代码或文档。
+
+- 完整门禁 `python3 scripts/check.py` 退出码 0，其中 `catalog::managed::tests::reader_limits_map_to_resource_limit` 通过。
+- H6305（`cargo test --locked -p metric-cli --test catalog audit_and_status -- --ignored --nocapture`，退出码 0，34 s）在真实 Doris 上通过；它对受管路径行数超限的期望是 413 `RESOURCE_LIMIT`。
+- 发布说明里关于 H4004 的两条与本文件一致：字节超限只有单元测试覆盖、HTTP 级别的受管验收只覆盖行数超限（本文件"未验证与限制"）；独立查询路径的 502 `ROW_LIMIT` / `BYTE_LIMIT`、CLI 退出 1 在 `crates/metric-api/src/query.rs:58-67` 与 `crates/metric-cli/tests/query/http.rs:300-301` 核对相符。
+- 没有重跑字节超限的 HTTP 级受管验收，它仍只有单元测试覆盖。
