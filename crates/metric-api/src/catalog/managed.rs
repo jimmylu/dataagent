@@ -208,7 +208,6 @@ impl Managed {
                     let reader = &managed.discovery.as_ref().ok_or(Error::Forbidden)?.reader;
                     let metadata = reader.metadata(&path).map_err(|err| match err {
                         DorisError::Schema => Error::Binding,
-                        DorisError::RowLimit | DorisError::ByteLimit => Error::TooLarge,
                         other => classify(other),
                     })?;
                     serde_json::to_value(metadata).map_err(|_| Error::Unavailable)
