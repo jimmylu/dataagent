@@ -266,4 +266,20 @@ error: 3 denied warnings found!
 - 未修改 `Cargo.toml`、`Cargo.lock`、`crates/`，未升级依赖，未打标签、未推送、未合并。`specs/043-doris-service-acceptance/spec.md` H4306 仍写"停维项仍须导致严格审查失败"，本轮未改 spec。
 - `.artifacts/043-exception-deny-*.log` 是本机日志，未随仓库提交。
 
-`python3 scripts/check.py` 九个阶段全部退出 0：Python harness 15 项通过，规格检查 69 个切片 0 错误，格式、严格 Clippy、rustdoc 通过，Rust 测试 308 通过、0 失败、51 跳过，三个进程检查通过。日志见 `.artifacts/check.log`。该命令在本节追加前运行；追加后重跑 `python3 scripts/check_specs.py` 仍为 0 错误，`git diff --check` 通过。
+本节首轮 `python3 scripts/check.py` 的结果不能作为门禁结论：它在 00:58:35 启动，`security.yml` 的改动在 00:59:08 才落盘，第一步 `test_harness.py` 跑的是改动前的文件，之后没有任何一步重跑它。改动后的实际状态是 `test_advisory_policy` 失败（15 项中 1 项），原断言要求 workflow 含 `cargo audit --file Cargo.lock --deny warnings`。已把断言改为 `--deny unsound`，保留 `--ignore` 断言，并加断言仓库里不存在 `audit.toml` 与 `.cargo/audit.toml`。
+
+在 `test_harness.py`（09:02:28）与 ADR-006（09:02:41）改动落盘后重跑 `python3 scripts/check.py`，日志见 `.artifacts/check.log`。每一步的实际退出码：
+
+| 步骤 | 退出码 | 结果 |
+|---|---|---|
+| `python3 scripts/test_harness.py` | 0 | 15 项通过 |
+| `python3 scripts/check_specs.py` | 0 | 69 个切片，0 个错误 |
+| `cargo fmt --all --check` | 0 | 通过 |
+| `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | 0 | 通过 |
+| `cargo test --workspace --all-features --locked` | 0 | 308 通过、0 失败、51 跳过 |
+| `cargo doc --workspace --no-deps --locked` | 0 | 通过 |
+| `python3 scripts/check_split.py` | 0 | 6 项通过 |
+| `python3 scripts/check_tls.py` | 0 | 6 项通过 |
+| `python3 scripts/check_console.py` | 0 | 9 项通过 |
+
+本段追加后重跑 `python3 scripts/test_harness.py` 与 `python3 scripts/check_specs.py`，退出码均为 0；`git diff --check` 通过。

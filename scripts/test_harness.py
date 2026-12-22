@@ -52,9 +52,13 @@ class HarnessTests(unittest.TestCase):
                 systemd_drill.require_lab(root)
 
     def test_advisory_policy(self):
-        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/security.yml').read_text()
-        self.assertIn('cargo audit --file Cargo.lock --deny warnings\n', workflow)
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / '.github/workflows/security.yml').read_text()
+        self.assertIn('cargo audit --file Cargo.lock --deny unsound\n', workflow)
         self.assertNotIn('--ignore', workflow)
+        # 停维警告可见依赖 cargo-audit 的默认 informational_warnings；收窄该列表的配置会让三项警告从日志消失
+        self.assertFalse((root / 'audit.toml').exists())
+        self.assertFalse((root / '.cargo/audit.toml').exists())
 
     def test_managed_load(self):
         import managed_load

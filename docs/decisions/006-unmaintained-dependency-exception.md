@@ -34,7 +34,7 @@ Owner 于 2026-12-22 书面批准：对下列三项停维公告作发布前的�
 
 ### 补偿控制
 
-1. 保持每周 `dependency-security` 运行，照常记录三项警告与 advisory-db 提交；不改用忽略列表把它们隐藏。
+1. 保持每周 `dependency-security` 运行，照常记录三项警告与 advisory-db 提交；不改用忽略列表把它们隐藏。停维警告可见依赖 cargo-audit 的默认 `informational_warnings`：仓库里不得出现 `audit.toml` 或 `.cargo/audit.toml`，一旦有配置收窄该列表，三项警告会从日志消失，本条补偿控制即失效；`scripts/test_harness.py` 的 `test_advisory_policy` 断言这两个文件不存在（0.22.1 从仓库读取的只有 `.cargo/audit.toml`，runner 上 `$CARGO_HOME/audit.toml` 不在仓库控制内）。改成 `--deny unsound` 之后，cargo-audit 查到的 cargo-audit 与 rustsec 自身的公告也降级为警告：0.22.1 只在 deny 含 `warnings` 时才因这类自检公告报错退出。
 2. 三项中任何一项出现 `vulnerability` 类别的公告时，例外立即失效，重新评估。
 3. 每次依赖变更后运行 `cargo deny check advisories` 交叉复核，并把结果写入切片 evidence。
 4. 不新增对这三项的直接依赖；`Cargo.lock` 变更需要评审。
