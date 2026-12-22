@@ -194,3 +194,60 @@
 - **不建议现在进入发布动作。** 阻断项是客户端包命令失败（`scripts/package_service.py:78`）。修它要改 `scripts/` 下的打包脚本，不在本次允许的改动范围内，需 owner 批准后由负责的 worker 修改，并重跑 `--client-only`、解包核验和 `scripts/test_harness.py`。
 - 进入发布动作前建议一并处理第 6 项的 2、3、4、5、7 条；是否修改由 owner 决定。
 - 远端 `quality` 与 `dependency-security` 仍未运行（分支未推送）。
+
+## T7b 阻断项修复与复验（2026-12-22）
+
+本节只追加。协调者批准修复 T7 的阻断项并逐条修正 T7 第 6 项的文档出入，全部在 `jimmylu/release-acceptance` 分支上追加提交。没有改 `crates/`、合同与门禁，没有执行 `git push`、`git tag`、`gh release`、`docker push`。分支先 rebase 到 `main`（`14a55fb`），随后 `main` 前进到 `3ef447b`（P1 的三个文件，与本轮无重叠），又 rebase 一次，两次都没有冲突。
+
+### 1. 阻断项：`--client-only` 客户端包
+
+| 步骤 | 命令 | 退出码 | 结果 |
+|---|---|---|---|
+| 失败测试（未改实现） | `python3 scripts/test_harness.py HarnessTests.test_build_info_lists_only_present_programs` | 1 | `AttributeError: module 'package_service' has no attribute 'build_info'` |
+| 失败测试（提取 `build_info`、逻辑未改） | 同上 | 1 | `KeyError: 'metric-server'`，复现缺陷 |
+| 修复后 | 同上 | 0 | 1 项通过 |
+| harness | `python3 scripts/test_harness.py` | 0 | 18 项通过（修复前 17 项），1.795 s |
+| 规格检查 | `python3 scripts/check_specs.py` | 0 | 69 个切片，0 个错误 |
+| 真实客户端包 | `python3 scripts/package_service.py --client-only` | 0 | 4 s；`.artifacts/metric-cli-darwin-x86_64.tar.gz`，3,249,308 字节，SHA-256 `20e7078a2f738ab9fdb228fda2d4dcfcf7a5eaa290784f26cb1f28572edeb2af` |
+| 完整门禁 | `python3 scripts/check.py` | 0 | 80 s（13:40:29—13:41:50）；`cargo test` 309 通过、0 失败、51 忽略 |
+
+- 修复：`scripts/package_service.py` 把 `main()` 构造 `BUILD.json` 的那段提取为 `build_info(binaries, host)`，`programs` 只列 `binaries` 里实际存在的程序；其余字段不变，服务包的 `BUILD.json` 不变。既有断言未动。
+- 解包核验（新的空目录 `/tmp/t7b-verify-client.uvn2kI`，用完已删除）：`shasum -a 256 -c SHA256SUMS` 8 项 `OK`；`BUILD.json` 的 `version` 为 `metric 0.2.0`、`programs` 只含 `metric`、`base_commit` 等于当时的 HEAD、`dirty` 为 `false`；`bin/metric --version` 输出 `metric 0.2.0`；包内 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 的摘要与仓库文件一致。
+- 缺陷来源、门禁未覆盖的原因与逐步日志见 [044 验收记录](../../../specs/044-server-client-split/evidence.md) 的"客户端包回归修复"一节。日志在 `.artifacts/t7b/`。
+- 限制：服务包没有重新真实打包，`build_info` 对服务包的行为由单元测试覆盖。真实重跑与门禁在提交 `2683346` 上执行，rebase 后修复提交为 `77b74b5`，内容未变。
+
+### 2. 文档出入
+
+只改与事实不符的地方，不改判断。
+
+| T7 第 6 项 | 位置 | 改动 |
+|---|---|---|
+| 2 | `release-notes.md:115` | 第 5 步补上先启动包内 `bin/metric-server`（监听 127.0.0.1:8080）并设 `METRIC_CATALOG_ADDR=127.0.0.1:8080`（不带 scheme），再执行 `bin/metric compile`；注明服务未启动或地址未设时返回 `SERVICE_UNAVAILABLE`、退出码 1 |
+| 3 | `release-process.md:19` | 0.1 行改为"已合入本地 `main`（合并提交 `fbb62f1`），未推送" |
+| 4 | `release-notes.md:87` | 502 `ROW_LIMIT` / `BYTE_LIMIT` 与退出码 1 的出处改为 `crates/metric-api/src/query.rs` 与 `crates/metric-cli/tests/query/http.rs` |
+| 5 | `release-process.md:46`、`release-notes.md:113` | `BUILD.json` 的 `version` 由 `0.2.0` 改为实际值 `metric 0.2.0` |
+| 6 | `release-notes.md:57` | 改为核实结果：公告库里有 `rustsec` 的 RUSTSEC-2020-0051（notice，`unaffected >= 0.19.0`），没有 `cargo-audit` 的公告，本仓库的锁文件不含这两个包 |
+| 7 | `release-process.md:55`、`docs/operations.md:496,501` | 交叉构建命令补 `-p metric-cli`，并注明同一目录下的 Linux 客户端 `metric` 供 `scripts/check_compose.py` 使用 |
+| 7（核实中发现） | `release-process.md:66` | `python3 scripts/check_compose.py` 补上必需的目录参数：`python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v`。不带参数时脚本在 `sys.argv.pop(1)` 处抛 `IndexError`、退出码 1（`.artifacts/t7b/check-compose-noarg.log`） |
+| 另外 | `docs/decisions/006-unmaintained-dependency-exception.md:3` | `jimmylu/deps-recheck` 的 `255c655` 由"尚未合并"改为"已合入 `main`"（`git merge-base --is-ancestor 255c655 main` 退出码 0） |
+
+第 3 条的合并提交：T7 第 6 项写的是当时的 `main` 头 `cd89963`；`jimmylu/release-prep` 合入 `main` 的提交是 `fbb62f1`（"merge: T5 发布定稿"），文档里写的是后者。
+
+### 3. 核对后没有改的地方
+
+- `docs/decisions/006-unmaintained-dependency-exception.md:37` 与 `specs/043-doris-service-acceptance/evidence.md` 没有 T7 第 6 项第 6 条那句不准确的表述（全文检索"cargo-audit 自身 / rustsec 自身 / 自检公告"），不需要改。
+- `docs/cli-deployment.md` 第 2 节不缺客户端程序：该文档不运行 `scripts/check_compose.py`，Intel Mac 与 Linux 两段的 `-p metric-server` 只用于容器里的服务端，宿主客户端由同节第一条命令构建。
+- `specs/043-doris-service-acceptance/evidence.md:155` 也写 `jimmylu/deps-recheck`"尚未合并"，与 ADR-006 第 3 行是同一句过期状态；不在本轮批准的修改范围内，没有改。
+- `inventory.md:337` 的 `python3 scripts/check_compose.py` 同样缺目录参数；不在本轮批准的修改范围内，没有改。
+- `release-process.md` 第 5 节第 4 步的 `bin/metric compile` 与 `release-notes.md` 原第 5 步是同一句，没有启动服务与设地址；不在本轮批准的修改范围内，没有改。
+- `release-notes.md` 没有加受管并发配额上限的已知限制（由协调者补）。
+
+### 4. 复验
+
+文档与验收记录改完后，在提交前的最终工作树上重跑：
+
+| 命令 | 退出码 | 结果 | 日志 |
+|---|---|---|---|
+| `python3 scripts/check.py` | 0 | 63 s（13:46:07—13:47:10）；harness 18 项；规格检查 69 个切片、0 个错误；`cargo test` 309 通过、0 失败、51 忽略；check_split 6 项、check_tls 6 项、check_console 9 项 | `.artifacts/t7b/check-stdout-final.log`、`.artifacts/t7b/check-wrapper-final.log` |
+
+没有重新打包：第 1 项的客户端包归档与解包核验在修复提交上完成，本节只改文档与验收记录。

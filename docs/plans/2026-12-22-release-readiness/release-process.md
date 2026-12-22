@@ -16,7 +16,7 @@
 
 | # | 条件 | 现状 |
 |---|---|---|
-| 0.1 | 发布定稿分支合入 `main` | 未合入、未推送。`jimmylu/release-prep` 含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐 |
+| 0.1 | 发布定稿分支合入 `main` | 已合入本地 `main`（合并提交 `fbb62f1`），未推送。`jimmylu/release-prep` 含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐 |
 | 0.2 | 合并提交上 `python3 scripts/check.py` 通过 | 由 T7 验收在合并后执行 |
 | 0.3 | 远端 `quality` 对合并提交通过 | 未运行（分支未推送） |
 | 0.4 | 远端 `dependency-security` 的结论 | 未运行；本机实测见 `specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整" |
@@ -43,7 +43,7 @@
 2. 服务包：`python3 scripts/package_service.py`，得到 `.artifacts/metric-<系统>-<架构>.tar.gz`。
 3. 客户端包：`python3 scripts/package_service.py --client-only`，得到 `.artifacts/metric-cli-<系统>-<架构>.tar.gz`。
 4. 两个包都解包到空目录，执行 `sha256sum -c SHA256SUMS`（macOS 用 `shasum -a 256 -c SHA256SUMS`），逐项 `OK`。
-5. 核对 `BUILD.json` 的 `version` 为 `0.2.0`、`base_commit` 等于合并提交、`dirty` 为 `false`。
+5. 核对 `BUILD.json` 的 `version` 为 `metric 0.2.0`、`base_commit` 等于合并提交、`dirty` 为 `false`。
 6. 核对包内有 `LICENSE`、`THIRD_PARTY_LICENSES.md` 和 `sql/` 下的四个可选 SQL。
 7. 记录两个归档的 SHA-256，写成摘要清单 `SHA256SUMS.txt`。
 
@@ -52,7 +52,7 @@
 在 Linux amd64 构建机按 `docs/operations.md:496-506` 执行：
 
 1. `export METRIC_IMAGE="metric-server:$(git rev-parse HEAD)"`
-2. `cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server`
+2. `cargo build --locked --release --target x86_64-unknown-linux-gnu -p metric-server -p metric-cli`（同一目录下的 Linux 客户端 `metric` 供 `scripts/check_compose.py` 的专项使用）
 3. `docker build --platform linux/amd64 -f deploy/Dockerfile -t "$METRIC_IMAGE" .`（上下文是仓库根目录）
 4. `docker image inspect "$METRIC_IMAGE" --format '{{.Id}} {{.Config.User}} {{.Architecture}}'`
 5. `docker image save -o metric-server.tar "$METRIC_IMAGE"`
@@ -63,7 +63,7 @@
 ## 5. 在交付机器上复验
 
 1. `python3 scripts/check.py`（T7）。
-2. `python3 scripts/check_compose.py`。
+2. `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v`（目录参数是必需的，缺了会在读取参数时退出 1）。
 3. 解包后 `sha256sum -c SHA256SUMS`；`bin/metric-server --version` 与 `bin/metric --version` 输出 `0.2.0`。
 4. `bin/metric compile --request examples/request.json`，确认 `output_schema` 只有可空 `int64` 列 `total`。
 5. 063 的五个验收（`docs/operations.md:634-644`），需要外部环境。
