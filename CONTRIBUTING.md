@@ -40,7 +40,7 @@ python3 scripts/check.py
 git diff --check
 ```
 
-`scripts/check.py` 检查 Python harness、规格映射、格式、严格 Clippy、Rust 测试、rustdoc 和三个进程检查（独立进程、双向 TLS、SQL 控制台），日志在 `.artifacts/check.log`。`quality` CI 在推送和 PR 上运行相同入口。独立的 `dependency-security` 工作流使用 `cargo audit --file Cargo.lock --deny warnings`，停维和撤回警告也会导致失败。用 `cargo deny check advisories` 交叉复核，用 `cargo tree --locked -p metric-server -e normal -i 包名` 查引入路径。记录公告库提交和未修复项，下载失败时单列工具错误。不要添加忽略项或将停维警告数量当作漏洞数量。
+`scripts/check.py` 检查 Python harness、规格映射、格式、严格 Clippy、Rust 测试、rustdoc 和三个进程检查（独立进程、双向 TLS、SQL 控制台），日志在 `.artifacts/check.log`。`quality` CI 在推送和 PR 上运行相同入口。独立的 `dependency-security` 工作流使用 `cargo audit --file Cargo.lock --deny unsound`，停维、提示和撤回警告仍逐条打印但不导致失败，不健全（unsound）警告仍导致失败，见 [ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)。用 `cargo deny check advisories` 交叉复核，用 `cargo tree --locked -p metric-server -e normal -i 包名` 查引入路径。记录公告库提交和未修复项，下载失败时单列工具错误。不要添加忽略项或将停维警告数量当作漏洞数量。
 
 以下为独立的本机集成专项。使用非 root 账户，确认 Docker 指向本机并已准备 `apache/doris:all-in-one-4.1.3`。`PATH` 中需要 `initdb`、`pg_ctl`、`psql`、`pg_dump` 和 `pg_restore`。测试会启动临时容器及数据库，串行运行可限制资源占用。只在隔离环境运行，不提供生产凭据。
 

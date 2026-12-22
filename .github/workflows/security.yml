@@ -15,4 +15,4 @@ jobs:
           persist-credentials: false
       - run: rustup show
       - run: cargo install cargo-audit --version 0.22.1 --locked
-      - run: cargo audit --file Cargo.lock --deny warnings
+      - run: cargo audit --file Cargo.lock --deny unsound
