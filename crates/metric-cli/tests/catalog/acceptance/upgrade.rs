@@ -55,11 +55,34 @@ impl Package {
             .output()?;
         assert!(checked.status.success(), "{checked:?}");
         let listed = String::from_utf8(checked.stdout)?;
-        assert!(listed.contains("bin/catalog_upgrade: OK"), "{listed}");
-        assert_eq!(
-            listed.lines().filter(|line| line.ends_with(": OK")).count(),
-            5
-        );
+        // 两种模式都核对升级工具与四个初始化 SQL；真实服务包再核对四个可选 SQL。
+        let mut expected = vec![
+            "bin/catalog_upgrade",
+            "sql/schema.sql",
+            "sql/managed.sql",
+            "sql/governance.sql",
+            "sql/upgrade-042.sql",
+        ];
+        if !assembled {
+            expected.extend([
+                "sql/namespaces.sql",
+                "sql/discovery.sql",
+                "sql/external.sql",
+                "sql/external-cleanup.sql",
+            ]);
+        }
+        let ok: Vec<&str> = listed
+            .lines()
+            .filter(|line| line.ends_with(": OK"))
+            .collect();
+        for file in expected {
+            assert!(
+                ok.iter().any(|line| *line == format!("{file}: OK")),
+                "{listed}"
+            );
+        }
+        let sums = std::fs::read_to_string(root.join("SHA256SUMS"))?;
+        assert_eq!(ok.len(), sums.lines().count(), "{listed}");
         Ok(Self { root, assembled })
     }
 

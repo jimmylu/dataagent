@@ -22,7 +22,7 @@
 
 1. 沿用 `crates/metric-cli/tests/catalog.rs` 的非 root `initdb`、`pg_ctl`、`psql` 夹具，临时目录、回环随机端口、失败即停，结束停库并清理。库所有者升级，受限服务角色执行测试。`Directory::new` 使用回环，升级配置每个身份提供 `access`，另验空来源。
 2. 空库按 `schema.sql` → `managed.sql` → `governance.sql` → `upgrade-042.sql` 到格式 4。由所有者用 `catalog_upgrade --check`、`catalog_upgrade --apply` 升到 5，夹具可调用同一公开 `upgrade_registry` 路径。格式 5 再执行应 `AlreadyApplied`，不能用升级工具初始化空库。
-3. 所有者在格式 5 执行 `psql` 的 `\i crates/metric-catalog/external.sql`，复跑验证幂等。服务角色需 `USAGE ON SCHEMA metric` 及现有格式探测表读取权。安装后单独 `GRANT SELECT` 给 `metric.sync_format`，`GRANT SELECT, INSERT` 给 `metric.sync_events`、`metric.sync_blocks`，`GRANT SELECT, INSERT, UPDATE` 给 `metric.provider_instances`、`metric.sync_runs`、`metric.sync_work`、`metric.external_observations`、`metric.external_refs`。不依赖安装前的全表授权。验证缺权拒绝与无 `DELETE`。
+3. 所有者在格式 5 执行 `psql` 的 `\i sql/external.sql`（服务包内路径；源码为 `crates/metric-catalog/external.sql`），复跑验证幂等。服务角色需 `USAGE ON SCHEMA metric` 及现有格式探测表读取权。安装后单独 `GRANT SELECT` 给 `metric.sync_format`，`GRANT SELECT, INSERT` 给 `metric.sync_events`、`metric.sync_blocks`，`GRANT SELECT, INSERT, UPDATE` 给 `metric.provider_instances`、`metric.sync_runs`、`metric.sync_work`、`metric.external_observations`、`metric.external_refs`。不依赖安装前的全表授权。验证缺权拒绝与无 `DELETE`。
 4. 升级二进制后按身份启用 `managed.sync`。回退先停新作业、排空或取消，停用注册，撤新增授权并从配置删除 `managed.sync`（旧 `Grants` 拒绝未知字段，写 `false` 也不行），保留格式 5 和附加表，验证旧路径可打开。所有者用 7/90 天边界数据演练分批清理，检查指针、幂等、在途作业和历史不受影响。
 
 ## 模块与数据流

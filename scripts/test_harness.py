@@ -140,6 +140,12 @@ class HarnessTests(unittest.TestCase):
                 expected = {f'{hashlib.sha256(bundle.extractfile(name).read()).hexdigest()}  {name}'
                             for name in names - {'SHA256SUMS'}}
                 self.assertEqual(set(manifest), expected)
+                for name in ('namespaces', 'discovery', 'external', 'external-cleanup'):
+                    entry = f'sql/{name}.sql'
+                    source = package_service.ROOT / 'crates/metric-catalog' / f'{name}.sql'
+                    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+                    self.assertIn(entry, names)
+                    self.assertIn(f'{digest}  {entry}', manifest)
 
     def test_compile_benchmark(self):
         import benchmark_compile

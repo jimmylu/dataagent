@@ -26,7 +26,8 @@ FILES = {
     'metric.service': 'deploy/metric.service',
     'compose.yaml': 'deploy/compose.yaml',
     **{f'sql/{name}.sql': f'crates/metric-catalog/{name}.sql'
-       for name in ('schema', 'upgrade-039', 'managed', 'governance', 'upgrade-042')},
+       for name in ('schema', 'upgrade-039', 'managed', 'governance', 'upgrade-042',
+                    'namespaces', 'discovery', 'external', 'external-cleanup')},
 }
 
 
