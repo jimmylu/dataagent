@@ -1,6 +1,6 @@
 # ADR-003 统一发现接口与最小权限
 
-提案 · 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 053、055、056
+已接受 · 2026-12-22 · 接受人：owner（jimmylu） · 提出于 2026-12-16 · [M9 整体设计](../plans/2026-12-16-m9-unified-catalog/README.md) · 053、055、056
 
 ## 背景
 

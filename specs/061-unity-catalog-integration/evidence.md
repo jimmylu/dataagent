@@ -185,3 +185,9 @@ run with Unity Catalog paused: {"bytes":0,"category":"transient","details":0,"du
 - 大规模目录：单个 Schema 上万张表时的同步时长与预算，一页超过 4 MiB 的应答。H6106 最大为 120 张单列表。
 - H6106 没有做变异核对。
 - 远端 CI：未在本机运行，推送后由仓库工作流执行。
+
+## 2026-12-22 决策落地
+
+- owner 于 2026-12-22 按推荐批准 U1—U8；`spec.toml` 状态由 `draft` 改为 `implemented`。状态核对的依据是以上各节记录的实际命令与结果，本次没有重跑 H6101—H6106。
+- 命令：`python3 scripts/check_specs.py`（Python 3.12.5），结果：`规格检查: 69个切片，0个错误`，退出码 0。
+- 未运行：完整门禁 `python3 scripts/check.py` 由验收官统一运行，本次没有运行。

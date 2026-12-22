@@ -1,5 +1,5 @@
 id = "063-catalog-acceptance"
-status = "draft"
+status = "implemented"
 
 [[acceptance]]
 id = "H6301"

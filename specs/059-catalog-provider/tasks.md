@@ -1,6 +1,6 @@
 # 任务
 
-实现基线 `70b2be1`。全部任务已完成，六项验收映射的 `pending` 已移除。规格保持 `draft`：D1—D6 与实现阶段的 E1—E24 待 owner 评审。下列 `src/`、`tests/` 路径相对 `crates/metric-catalog/`。
+实现基线 `70b2be1`。全部任务已完成，六项验收映射的 `pending` 已移除。规格状态为 `implemented`：D1—D6 由 owner 于 2026-12-22 按推荐批准；实现阶段的 E1—E24 中 E1、E2、E3、E5、E8 由 owner 于 2026-12-22 批准，其余 19 项由协调者代批。下列 `src/`、`tests/` 路径相对 `crates/metric-catalog/`。
 
 流程偏离：计划要求每项先建失败测试再实现，实际是引擎先写成、验收后补，除 H5906 外没有先观察到失败。把关能力以 `evidence.md` 的变异核对为准。
 

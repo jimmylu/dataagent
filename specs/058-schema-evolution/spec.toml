@@ -1,5 +1,5 @@
 id = "058-schema-evolution"
-status = "draft"
+status = "implemented"
 
 [[acceptance]]
 id = "H5801"
