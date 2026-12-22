@@ -1,6 +1,6 @@
 # v0.2.0 发布流程
 
-2026-12-22 · 定稿 · 每一步都未执行
+2026-12-22 · 定稿 · 第 1、2 步已执行，其余未执行
 
 本流程对应 `jimmylu/release-prep` 分支上的 v0.2.0 定稿，步骤按 owner 已作出的决定写：
 
@@ -16,10 +16,10 @@
 
 | # | 条件 | 现状 |
 |---|---|---|
-| 0.1 | 发布定稿分支合入 `main` | 已合入本地 `main`，未推送。`jimmylu/release-prep`（合并提交 `fbb62f1`）含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐；之后 T7 验收记录（`14a55fb`）、T7b 客户端包修复与文档出入修正（`dea5944`）、P1 的 owner 决定（`3ef447b`）也已合入。下文的"合并提交"指发布时 `main` 的头 |
+| 0.1 | 发布定稿分支合入 `main` | 已合入 `main` 并推送到 origin（`c2c691e`，2026-12-22，owner 授权）。`jimmylu/release-prep`（合并提交 `fbb62f1`）含版本号 `0.2.0`、`CHANGELOG.md`、发布说明与文档对齐；之后 T7 验收记录（`14a55fb`）、T7b 客户端包修复与文档出入修正（`dea5944`）、P1 的 owner 决定（`3ef447b`）也已合入。下文的"合并提交"指发布时 `main` 的头 |
 | 0.2 | 合并提交上 `python3 scripts/check.py` 通过 | T7 在 `cd89963` 上、T7b 在修复后的工作树上各通过一次；协调者在合入 T7b 之后的 `main` 上再跑一次，九步退出码均为 0（`cargo test` 309 通过、0 失败、51 忽略）。之后只改了发布说明与本文件两处文档，不涉及代码与脚本 |
-| 0.3 | 远端 `quality` 对合并提交通过 | 未运行（分支未推送） |
-| 0.4 | 远端 `dependency-security` 的结论 | 未运行；本机实测见 `specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整" |
+| 0.3 | 远端 `quality` 对合并提交通过 | 通过。运行 50987822613（push，`c2c691e`，2026-12-22 06:11—06:18 UTC）。本文件再次更新后推送会触发新的运行，发布前以最新一次为准 |
+| 0.4 | 远端 `dependency-security` 的结论 | 通过。运行 50987883972（手动触发，`c2c691e`）：`cargo audit --file Cargo.lock --deny unsound` 扫描 401 个依赖，3 条停维警告逐条打印（chrono、chrono-tz、humantime），0 条漏洞 |
 | 0.5 | `crates/metric-cli/tests/cli.rs:7` 的版本断言 | 已改为 `metric 0.2.0`（只改版本字符串，断言强度不变，产品代码不动；协调者批准的对"不改 `crates/`"约束的例外，仅此一行）。改后重跑该测试通过，见 [evidence.md](evidence.md) |
 
 ## 1. 版本与锁文件（已在分支上完成）
@@ -31,11 +31,11 @@
 
 命令与结果见 [evidence.md](evidence.md)。
 
-## 2. 合入 `main` 【外部写 · 需 owner 单独授权】
+## 2. 合入 `main` 【外部写 · 需 owner 单独授权】（已执行 2026-12-22）
 
-1. 把 `jimmylu/release-prep` 合入 `main`（PR 或本地合并），推送 `main` 到 origin。
-2. 合并提交上跑 `python3 scripts/check.py`（T7）。
-3. 核对远端 `quality` 与 `dependency-security` 对该提交的结果。
+1. 把 `jimmylu/release-prep` 合入 `main`（PR 或本地合并），推送 `main` 到 origin。已执行：发布定稿、T7 验收记录、T7b 修复、P1 的 owner 决定都已合入本地 `main`，owner 授权后推送到 origin（`c2c691e`）。
+2. 合并提交上跑 `python3 scripts/check.py`（T7）。已执行，退出码 0。
+3. 核对远端 `quality` 与 `dependency-security` 对该提交的结果。已执行：两个工作流都通过（见第 0.3、0.4 行）。
 
 ## 3. 从干净提交构建制品
 

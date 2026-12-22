@@ -2,7 +2,7 @@
 
 2026-12-22 · 文档与版本号 · 不执行任何发布动作
 
-本目录是"生产放行与发布准备"阶段发布准备一轨的定稿。T3 盘点（[inventory.md](inventory.md)）基于 `main` `3e7f0ed`；本轮在 `main` `a3423a1` 之上定稿，版本号改为 `0.2.0`。没有推送、没有打标签、没有建 GitHub Release、没有上传制品、没有推送镜像。
+本目录是"生产放行与发布准备"阶段发布准备一轨的定稿。T3 盘点（[inventory.md](inventory.md)）基于 `main` `3e7f0ed`；本轮在 `main` `a3423a1` 之上定稿，版本号改为 `0.2.0`。`main` 已于 2026-12-22 推送到 origin（`c2c691e`）；没有打标签、没有建 GitHub Release、没有上传制品、没有推送镜像。
 
 ## 文件
 
@@ -28,8 +28,8 @@
 | 9 许可证与第三方许可 | 缺口 | T10 已补 `license` 字段与 `THIRD_PARTY_LICENSES.md` |
 | 10 SBOM | 可行，是否生成待定 | 本次不生成（D6） |
 | 11 `publish = false` | 就绪 | 不变 |
-| 12 CI `quality` | `main` 当前提交通过 | 未复核；合并后要核对远端 `quality` 对合并提交的结果 |
-| 13 CI `dependency-security` | 严格审查失败 | T8 已改闸门为 `--deny unsound`；本机实测退出码 0；远端结论要等推送后由 workflow 给出 |
+| 12 CI `quality` | `main` 当前提交通过 | 2026-12-22 推送后通过（运行 50987822613，`c2c691e`） |
+| 13 CI `dependency-security` | 严格审查失败 | T8 已改闸门为 `--deny unsound`；本机实测退出码 0；2026-12-22 手动触发后远端通过（运行 50987883972，`c2c691e`） |
 | 14 依赖更新 PR | 待 owner 决定 | 补丁级 PR 发布后再合（D9）；DataFusion 56 是发布后独立切片 |
 | 15 057—063 状态 | 7 个 `draft`，45 项决策未评审 | T1 已转 058—063 为 `implemented`，057 仍 `draft` |
 | 16 分发渠道 | 待 owner 决定 | 内部使用，制品放 GitHub Release（D3、D4） |

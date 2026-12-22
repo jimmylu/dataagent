@@ -55,7 +55,7 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
 
 - 停维（unmaintained）警告逐条可见但不导致失败；不健全（unsound）警告仍导致失败。
 - cargo-audit 0.22.1 没有单独的 `--deny notice`，notice 类警告随之放行；cargo-audit / rustsec 自身的公告降级为警告（2026-12-21 的公告库里有 `rustsec` 的 RUSTSEC-2020-0051，notice 类，`unaffected >= 0.19.0`；没有 `cargo-audit` 的公告；本仓库的锁文件不含这两个包，所以不触发）。
-- 本机实测（cargo-audit 0.22.1，2026-12-21 的公告库）：`--deny unsound` 退出码 0，3 条停维警告仍打印；`--deny warnings` 与 `--deny unmaintained` 退出码 1；0 条已知漏洞（`specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整"）。远端 CI 的结论要等推送后由 workflow 给出。
+- 本机实测（cargo-audit 0.22.1，2026-12-21 的公告库）：`--deny unsound` 退出码 0，3 条停维警告仍打印；`--deny warnings` 与 `--deny unmaintained` 退出码 1；0 条已知漏洞（`specs/043-doris-service-acceptance/evidence.md` 的"风险例外与闸门调整"）。远端 `dependency-security`（手动触发，2026-12-22，`--deny unsound`）同样通过：扫描 401 个依赖，3 条停维警告逐条打印，0 条漏洞。
 - 三项都没有公告认可的直接修复版本。升级 DataFusion 56 的探针仍有 5 项失败（`evidence.md:98-100`），排为发布后独立切片。
 
 ### 平台与镜像
@@ -100,8 +100,8 @@ Metric View 是 Rust 实现的语义层后端。它接收 Spark metric view 0.1 
   - 基础镜像的 Debian 组件不在清单内。
   - 在六个目标之外的平台构建的客户端包可能链接清单之外的依赖。
   - 不构成法律意见。
-- 063 的五个验收全部在本机完成，远端 CI 没有运行（`specs/063-catalog-acceptance/evidence.md:102`）。
-- 本次未做：24 小时长稳、真实生产环境放行、远端 CI、SBOM。
+- 063 的五个验收全部在本机完成，没有在远端 CI 上运行（`specs/063-catalog-acceptance/evidence.md:102`）。远端 `quality` 与 `dependency-security` 已在 2026-12-22 通过。
+- 本次未做：24 小时长稳、真实生产环境放行、SBOM。
 
 ## 安装与校验
 
