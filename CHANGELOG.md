@@ -11,6 +11,7 @@
 - **四个可选 SQL 纳入服务包**：`namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 随服务包交付为 `sql/<名称>.sql`，由库所有者按需安装；独立部署要用业务命名空间、统一目录发现和外部目录同步不再需要源码。`docs/operations.md` 的安装路径改为包内 `sql/`。
 - **第三方许可清单与 `license` 字段**：根 `Cargo.toml` 增加 `license = "Apache-2.0"`，11 个成员 crate 继承；新增 `THIRD_PARTY_LICENSES.md`（344 个包、156 段许可全文），与 `LICENSE` 一起随服务包、客户端包和镜像分发，镜像内位于 `/usr/share/licenses/metric/`。镜像构建上下文改为仓库根目录（`docker build … -f deploy/Dockerfile .`）。
 - **审查闸门与书面风险例外**：`dependency-security` 的审查命令从 `cargo audit --file Cargo.lock --deny warnings` 改为 `--deny unsound`：3 项传递依赖停维（chrono、chrono-tz、humantime）的警告仍逐条打印但不导致失败，不健全（unsound）警告仍导致失败。例外范围、补偿控制与复审时点见 `docs/decisions/006-unmaintained-dependency-exception.md`；DataFusion 56 升级排为发布后独立切片。
+- **修复 `--client-only` 客户端包打包失败**：`python3 scripts/package_service.py --client-only` 自 `v0.1.0`（`e43e3bc`）起因 `BUILD.json` 的 `programs` 要求 `metric-server` 而抛出 `KeyError`、退出码 1，客户端包无法生成；现在 `programs` 只列实际构建出的程序。服务包的 `BUILD.json` 不变。
 
 ## [0.1.0] - 2026-12-19
 

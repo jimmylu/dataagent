@@ -56,6 +56,18 @@ def output(*command):
     return subprocess.check_output(command, cwd=ROOT, text=True).strip()
 
 
+def build_info(binaries, host):
+    """`BUILD.json` 的内容；`programs` 只列 `binaries` 里实际存在的程序。"""
+    return {
+        'version': output(binaries['metric'], '--version'),
+        'programs': {name: output(binaries[name], '--version') for name in BINARIES if name in binaries},
+        'host': host,
+        'base_commit': output('git', 'rev-parse', 'HEAD'),
+        'dirty': bool(output('git', 'status', '--porcelain')),
+        'rustc': output('rustc', '--version'),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--client-only', action='store_true', help='只构建和打包 metric 客户端')
@@ -73,14 +85,7 @@ def main():
                          for item in map(json.loads, messages.splitlines())
                          if item.get('executable') and item['target']['name'] == UPGRADE})
     host = f'{platform.system().lower()}-{platform.machine()}'
-    build = {
-        'version': output(binaries['metric'], '--version'),
-        'programs': {name: output(binaries[name], '--version') for name in BINARIES},
-        'host': host,
-        'base_commit': output('git', 'rev-parse', 'HEAD'),
-        'dirty': bool(output('git', 'status', '--porcelain')),
-        'rustc': output('rustc', '--version'),
-    }
+    build = build_info(binaries, host)
     prefix = 'metric-cli' if options.client_only else 'metric'
     destination = ROOT / '.artifacts' / f'{prefix}-{host}.tar.gz'
     destination.parent.mkdir(exist_ok=True)
