@@ -233,3 +233,21 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; fin
 - 完整门禁 `python3 scripts/check.py` 与 `cargo clippy` 没有运行，由验收官统一跑。
 - 真实包模式验证的是清单与校验和；升级与恢复流程在两种模式下都通过，真实包里的升级工具是 Release 二进制，自组装模式用的是 debug 二进制。
 - 远端 CI 没有运行。
+
+## 发布前验收（2026-12-22，T7）
+
+发布前验收在 `main` `cd89963`（版本 0.2.0）的工作树 `jimmylu/release-acceptance` 上重跑本切片的五个验收，没有改本切片的测试、产品代码或文档。环境：macOS 15.7.7，x86_64；PostgreSQL 14.17；Docker 29.9.3；Doris 镜像 `apache/doris:all-in-one-4.1.3`（容器内 `doris-4.1.3-rc02-7126cf65d96`）。
+
+| 验收 | 命令（仓库根目录，默认特性） | 退出码 | 耗时 | 结果 |
+|---|---|---|---|---|
+| H6302 独立部署升级恢复（真实包） | `METRIC_TEST_SERVICE_PACKAGE=<解包目录> cargo test --locked -p metric-cli --test catalog packaged_upgrade_and_restore -- --ignored --nocapture` | 0 | 58 s（测试 20.54 s） | 通过 |
+| H6303 目录规模 | `cargo test --locked -p metric-cli --test catalog catalog_scale -- --ignored --nocapture` | 0 | 1445 s（测试 1444.54 s） | 通过，完整数据量 |
+| H6304 故障隔离与恢复 | `cargo test --locked -p metric-cli --test catalog fault_isolation -- --ignored --nocapture` | 0 | 34 s（测试 32.21 s） | 通过 |
+| H6305 审计与运行观测 | `cargo test --locked -p metric-cli --test catalog audit_and_status -- --ignored --nocapture` | 0 | 34 s（测试 33.67 s） | 通过 |
+| H6301 端到端正确性 | `cargo test --locked -p metric-cli --test catalog stock_detail_end_to_end -- --ignored --nocapture` | 0、0、0 | 48 s、50 s、49 s（测试 46.80 / 49.04 / 48.71 s） | 连续三次通过 |
+| H6306 边界 | `python3 scripts/check.py` 内的 `cargo test --workspace --all-features --locked` | 0 | — | 通过 |
+
+- H6302 用的真实包是本次验收在干净工作区用 `python3 scripts/package_service.py` 生成的服务包（`base_commit` `cd899633ad5337166805fc933a6667d190df42d4`，`dirty` `false`），解包到新的空目录；`SHA256SUMS` 22 项全部 `OK`，含四个可选 SQL。
+- H6303 实测：登记 1 万张表 361.37 s；创建 1001 个模型 118.52 s，单个最慢 210.38 ms；可见性配置 697,105 字节；列表语句数页长 1、页长 100、末页都是 6；准入后后端连接数 400；`peak_rss_kib=65344`。数字是单次运行，不设阈值。
+- 测试自建临时 PostgreSQL（`/tmp/metric-<uuid>`、随机端口）和匿名 Doris 容器（`docker run --rm -d -p 127.0.0.1::9030`），与同机另一个验收项目和更早的 `metric-lab-*` 容器没有共用端口、名称或网络；结束后没有残留容器和临时目录。
+- 同一次验收里 `python3 scripts/package_service.py --client-only` 失败（`scripts/package_service.py:78` 的 `KeyError: 'metric-server'`），不影响本切片这五个验收，记录在 [发布准备证据](../../docs/plans/2026-12-22-release-readiness/evidence.md)。

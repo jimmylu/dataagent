@@ -274,3 +274,23 @@ python3 scripts/label_exception_licenses.py THIRD_PARTY_LICENSES.md
 - 基础镜像的 Debian 组件不在 Cargo 依赖图里，清单不包含它们。
 - 在六个目标之外的平台构建的客户端包可能链接清单之外的依赖。
 - 清单是三个二进制依赖图并集的超集，多出上面 6 个包。
+
+## 发布前验收（2026-12-22，T7）
+
+发布前验收在 `main` `cd89963`（版本 0.2.0）上重做镜像构建与 Compose 专项。环境：macOS 15.7.7，x86_64；Docker 29.9.3；cargo-zigbuild 0.25.0、ziglang 0.14.1（装在 `.artifacts/t7/tools` 虚拟环境）。
+
+| 步骤 | 命令 | 退出码 | 耗时 | 结果 |
+|---|---|---|---|---|
+| 交叉编译服务端 | `PATH="$PWD/.artifacts/t7/tools/bin:$PATH" cargo zigbuild --locked --offline --release --target x86_64-unknown-linux-gnu -p metric-server` | 0 | 768 s | `target/x86_64-unknown-linux-gnu/release/metric-server`，ELF x86-64，120,313,776 字节 |
+| 构建镜像 | `docker build --platform linux/amd64 -f deploy/Dockerfile -t metric-server:t7-cd89963 .` | 0 | 5 s | 镜像 `sha256:06bb724da98d0b89d1fbeffc87ce152b93bc0bbfb0117231947ffd11484c833e` |
+| 镜像元数据 | `docker image inspect metric-server:t7-cd89963 --format '{{.Id}} {{.Config.User}} {{.Architecture}} {{.Os}}'` | 0 | — | `linux/amd64`，用户 `65532:65532`，入口 `/usr/local/bin/metric-server`，无标签、无健康检查 |
+| 默认用户读许可 | `docker run --rm --pull=never --network none --read-only --cap-drop ALL --entrypoint sh metric-server:t7-cd89963 -ec 'id; ls -ln /usr/share/licenses/metric/; sha256sum /usr/share/licenses/metric/*'` | 0 | — | `uid=65532 gid=65532`；两份文件可读，摘要 `14f7aed0…`、`a7fbde17…` 与仓库文件一致 |
+| 版本输出 | `docker run --rm --pull=never --network none --read-only --cap-drop ALL metric-server:t7-cd89963 --version` | 0 | — | `metric-server 0.2.0` |
+| Compose 专项（第一次） | `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` | 1 | 57 s | 失败：`docker cp …/release/metric` 的源文件不存在 |
+| 交叉编译客户端 | `… cargo zigbuild --locked --offline --release --target x86_64-unknown-linux-gnu -p metric-cli` | 0 | 23 s | `target/x86_64-unknown-linux-gnu/release/metric`，ELF x86-64 |
+| Compose 专项（第二次） | `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` | 0 | 69 s | 2 项通过 |
+
+- 本机是 macOS，没有交叉链接器，`docs/operations.md:501` 的 `cargo build --target x86_64-unknown-linux-gnu` 不能直接执行；用 `cargo zigbuild` 代替 `cargo build`，其余参数与文档一致。目标三元组按文档用 `x86_64-unknown-linux-gnu`（本文件此前用 `x86_64-unknown-linux-gnu.2.35`）。
+- 基础镜像没有拉取：`debian:trixie-slim@sha256:8aa5a7bf…` 在本机解析为 `sha256:cf7c9dcedc05…`，与本文件记录的镜像 ID 相同。
+- 第一次 Compose 专项失败的原因：`scripts/check_compose.py` 的 `prepare()` 要把传入目录里的 `metric`（Linux 客户端）复制进客户端容器，而 `docs/operations.md:501` 与 `release-process.md:55` 只构建 `-p metric-server`。按文档命令构建后专项会在 `docker cp` 处失败；补上 `-p metric-cli` 的交叉编译后通过。文档是否补 `-p metric-cli` 由 owner 决定，本次没有改文档。
+- 测试镜像标签 `metric-server:t7-cd89963` 已删除；专项自建的镜像、网络和容器由脚本自行清理，结束后没有残留。
