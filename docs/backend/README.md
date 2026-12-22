@@ -56,7 +56,7 @@ cargo run --locked -p metric-cli -- compile --name sales_metrics \
 | `python3 scripts/check.py` | 本地与 CI 共用的完整门禁，日志写入 `.artifacts/check.log` |
 | `cargo test --workspace --all-features --locked` | 全部 Rust 测试；需要 Docker、PostgreSQL 或 Doris 的用例默认忽略 |
 | `cargo build --release --locked --workspace --bins` | 构建两个程序的 Release 版本 |
-| `python3 scripts/package_service.py` | 生成服务包 `.artifacts/metric-<系统>-<架构>.tar.gz`，含格式 5 升级工具 `bin/catalog_upgrade` 和 `sql/` 下的四个可选 SQL；加 `--client-only` 只生成客户端包 |
+| `python3 scripts/package_service.py` | 生成服务包 `.artifacts/metric-<系统>-<架构>.tar.gz`，含格式 5 升级工具 `bin/catalog_upgrade`、`sql/` 下的四个可选 SQL、`LICENSE` 和 `THIRD_PARTY_LICENSES.md`；加 `--client-only` 只生成客户端包，同样含两份许可文件 |
 | `python3 scripts/benchmark_compile.py --samples 30` | 测 CLI 调用服务和直接 HTTP 编译的延迟；默认使用 `target/release/metric`，`--server` 指定服务端，`--reference` 指定对照客户端 |
 
 本地门禁通过不等于远端 CI 已通过：合并前要核实远端 CI 对应具体 SHA。

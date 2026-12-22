@@ -20,3 +20,4 @@
 - H4705 重建、切换运行时镜像、回退至原镜像，核对镜像 ID、历史、结果与原查询状态。
 - H4706 独立客户端包按白名单交付，校验清单匹配，原生服务包继续可用。
 - H4707 服务包与客户端包都包含 `LICENSE` 与 `THIRD_PARTY_LICENSES.md`，校验清单与仓库文件一致。
+- H4708 镜像内 `/usr/share/licenses/metric/` 下的 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 对 UID 65532 可读。

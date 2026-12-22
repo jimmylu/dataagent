@@ -46,7 +46,7 @@ bin/metric-server --version
 bin/metric --version
 ```
 
-`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。包内 `bin/catalog_upgrade` 是格式 5 升级工具，见"可选升级到格式 5"；包内 `sql/` 另含 `namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 四个可选 SQL，由库所有者按需安装，见下文各节。旧服务包没有这些文件，需要时改用源码构建。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
+`release_dir` 指向新建的空版本目录，`archive` 指向核验过的归档。macOS 可用 `shasum -a 256 -c SHA256SUMS`。包内 `bin/catalog_upgrade` 是格式 5 升级工具，见"可选升级到格式 5"；包内 `sql/` 另含 `namespaces.sql`、`discovery.sql`、`external.sql`、`external-cleanup.sql` 四个可选 SQL，由库所有者按需安装，见下文各节。包内还含 `LICENSE` 与 `THIRD_PARTY_LICENSES.md`。旧服务包没有这些文件，需要时改用源码构建。服务启动后按集成手册确认编译结果 `output_schema` 只有可空 `int64` 列 `total`。保留上一版本和配套的非敏感绑定清单。服务账户对程序和 SQL 只有读取、执行所需权限。
 
 业务调用方只分发与平台匹配的 `bin/metric`。从 043 升级时，先摘流停服，再将旧 `bin/metric serve` 改为 `bin/metric-server`，保留回环启动选项并更新 systemd unit。客户端改用 `METRIC_CATALOG_ADDR` 和相应令牌，移除数据库环境变量。回退时同时恢复旧 unit 和程序。两者不能并行托管同一目录。044 没有目录迁移，仍要求数据库与服务使用同一回环网络。
 
@@ -505,7 +505,7 @@ docker image save -o metric-server.tar "$METRIC_IMAGE"
 sha256sum metric-server.tar deploy/compose.yaml
 ```
 
-交付 `metric-server.tar`、`deploy/compose.yaml` 和配套手册、SQL。通过可信渠道提供完整性清单、标签和镜像 ID。目标主机核对后运行 `docker image load -i metric-server.tar`，再次比对镜像 ID。模板使用本地镜像，禁止自动拉取。客户端在其目标平台执行 `python3.14 scripts/package_service.py --client-only` 构建。单独核验 `.artifacts/metric-cli-<系统>-<架构>.tar.gz` 和包内 `SHA256SUMS`，按身份分发客户端凭据。
+交付 `metric-server.tar`、`deploy/compose.yaml` 和配套手册、SQL。通过可信渠道提供完整性清单、标签和镜像 ID。目标主机核对后运行 `docker image load -i metric-server.tar`，再次比对镜像 ID。模板使用本地镜像，禁止自动拉取。客户端在其目标平台执行 `python3.14 scripts/package_service.py --client-only` 构建。单独核验 `.artifacts/metric-cli-<系统>-<架构>.tar.gz` 和包内 `SHA256SUMS`，按身份分发客户端凭据。镜像内 `/usr/share/licenses/metric/` 和两个包内都含 `LICENSE` 与 `THIRD_PARTY_LICENSES.md`。
 
 **挂载与启动**
 

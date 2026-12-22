@@ -176,3 +176,101 @@ docker run --rm --platform linux/amd64 --entrypoint sh debian:trixie-slim@sha256
 ### 未运行与限制
 
 `python3 scripts/check.py` 未运行，由验收官统一执行。`python3 scripts/package_service.py` 的真实打包未运行，包内容由 harness 用假二进制验证。`cargo fmt`、`clippy`、`test`、`doc` 未运行（未改 Rust 源码）。清单里 `OR` 表达式只收录按优先级选中的一个许可（`MIT OR Apache-2.0` 收录 MIT）。基础镜像含 LGPL 组件（如 glibc），不在 Cargo 依赖图内。
+
+## 评审后修订
+
+评审追加六条意见，逐条处理如下。本节的所有数字都来自实际运行，生成与验证在提交前完成。
+
+### 第 1 条 清单覆盖平台
+
+`about.toml` 的 `targets` 从一个扩为六个：`x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`aarch64-pc-windows-msvc`。前四个是评审要求的最小集合，后两个是同架构的另外两个常见主机平台；`cargo tree` 的并集显示后两个不新增任何包。
+
+先核实了 cargo-about 0.9.3 能否对非本机目标生成：锁文件里 401 个包在本机 registry 缓存里都有解压后的源文件，`cargo metadata --locked --offline` 成功，`--frozen` 生成退出 0，没有执行 `cargo fetch`，也没有访问网络。六个目标里没有本机（`aarch64-apple-darwin`）以外的构建，生成只读元数据与源文件。
+
+生成命令（仓库根目录）：
+
+```sh
+cargo install --locked --root /tmp/metric-view-cargo-about cargo-about --version 0.9.3 --features cli
+/tmp/metric-view-cargo-about/bin/cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md
+python3 scripts/label_exception_licenses.py THIRD_PARTY_LICENSES.md
+```
+
+两条命令都退出 0，stderr 为空。安装目录在 `/tmp`，没有写进 `Cargo.toml`，本次任务结束时已删除。
+
+### 清单规模前后变化
+
+| | 修订前 | 修订后 |
+|---|---|---|
+| 目标 | `x86_64-unknown-linux-gnu` | 六个目标 |
+| 表格里的包 | 323 | 344 |
+| 全文段落 | 149 | 156 |
+| 字节 | 255,127 | 266,588 |
+| 行数 | 6,078 | 6,296 |
+| SHA-256 | `53997abace8147ea47e6a63bc73796967e037e4be73b9dc0ebcb9109c455380d` | `a7fbde174005d4a8602bdcc067f35b149a3ac4f17d5457f52e653ad3e729fa5b` |
+
+用 `cargo tree --offline --locked -p <包> -e normal,build --target <目标> --prefix none` 取三个二进制在每个目标上的依赖图：六个目标依次为 323、323、326、326、323、323 个包，并集 338 个。清单表格包含这 338 个，另外多出 6 个。
+
+### 多出的 6 个包
+
+`schannel 0.1.30`、`windows-core 0.62.2`、`windows-implement 0.60.2`、`windows-interface 0.59.3`、`windows-result 0.4.1`、`windows-strings 0.5.1`。原因是 cargo-about 底层的 krates 0.21.3 对目标相关的依赖边逐条判断，任一目标匹配就收录，不同目标的边因此会互相接通：
+
+- `rustls-native-certs 0.8.5` 只在 `cfg(all(unix, not(android), not(apple), not(wasm32)))` 下被 `rustls-platform-verifier 0.7.1` 依赖，它对 `schannel` 的依赖边是 `cfg(windows)`。两个目标拼在一起，`schannel` 就进了清单。
+- `iana-time-zone 0.1.65` 只出现在 Linux 和 macOS 的依赖树里，它对 `windows-core 0.62.2` 的依赖边是 `cfg(target_os = "windows")`，`windows-core` 再带出另外四个。
+
+所以清单是并集的超集，这 6 个包不在任何单一目标的构建里。评审报告说 Windows 客户端链接 `schannel`，与依赖树不符：`cargo tree -p metric-cli --target x86_64-pc-windows-msvc` 是 117 个包，不含 `schannel`，全部在清单内。清单多收这 6 个包不影响"客户端在所列目标上构建时依赖都在清单内"这句话，头部和 `about.toml` 注释都写明了超集这一点。
+
+### 许可声明来自 crate 源文件
+
+用 `tomllib` 读了清单里 344 个包在 registry 源目录下的 `Cargo.toml`，取 `[package].license` 与表格逐项比较。324 个逐字一致；20 个是旧式斜杠写法，工具输出为等价的 `OR` 形式（`MIT/Apache-2.0` 显示为 `MIT OR Apache-2.0`，`Unlicense/MIT` 显示为 `Unlicense OR MIT`），比修订前多 1 个（`winapi 0.3.9`）。没有 `license` 键缺失、只靠 `license-file` 的包。每个包至少出现在一段全文的"适用包"里，没有只有声明没有全文的包。156 段全文里，151 段取自包内许可文件，5 段在包内没有对应文件，用的是 SPDX 标准文本，覆盖 21 个包。
+
+### 第 2 条 ar_archive_writer 的 WITH 例外
+
+采纳首选方案。`ar_archive_writer 0.5.5` 的源目录里有 `LICENSE.txt`，含完整的 "LLVM Exceptions to the Apache 2.0 License"。cargo-about 0.9.3 按基础许可给段落命名，无法用配置改成带例外的标识，所以新增 `scripts/label_exception_licenses.py` 在生成后改标：
+
+- 段落标题改为 `Apache-2.0 WITH LLVM-exception：Apache License 2.0（含 LLVM-exception 例外条款）`。
+- 段落全文 12,263 字节，与 crate 源里的 `LICENSE.txt` 逐字节相同。
+- 该包只出现在这一段，不再出现在 `Apache-2.0` 段。
+
+失败测试先行：`python3 scripts/test_harness.py HarnessTests.test_label_exception_licenses` 在实现前因 `ModuleNotFoundError: No module named 'label_exception_licenses'` 失败，见 `.artifacts/047-licenses-red-label-exception.log`。实现后同一测试通过。脚本对混合段落、来源不是包内许可文件的段落、找不到段落三种情况抛 `RuntimeError`，重复运行不改动文件。
+
+### 第 3—6 条
+
+- 第 3 条：`scripts/check_compose.py` 的 `build()` 在构建前断言仓库根目录下 `target/x86_64-unknown-linux-gnu/release/metric-server` 存在，传入目录里有同名文件时比对 SHA-256。`CONTRIBUTING.md` 写明镜像固定取仓库根目录下的这个文件，传入目录只用于客户端二进制 `metric`。
+- 第 4 条：`docker run sh -ec` 的检查里加了 `test -r` 两条断言。`spec.toml` 里每个 ID 只映射一个测试，所以没有扩大 H4707 的范围，而是新增 H4708「镜像内 `/usr/share/licenses/metric/` 下的 `LICENSE` 与 `THIRD_PARTY_LICENSES.md` 对 UID 65532 可读」，映射到 `scripts/check_compose.py` 的 `build`；H4707 仍映射 `scripts/test_harness.py` 的 `test_package_licenses`。这是对"扩到镜像侧"的一种实现，三处一致指 H4707 的文字、spec.toml 的映射和 check_compose 的断言。
+- 第 5 条：`README.md` 第 59 行、`docs/operations.md` 第 49 行和第 508 行的包内容描述都补了"含 `LICENSE` 与 `THIRD_PARTY_LICENSES.md`"。
+- 第 6 条：清单头部和 `about.toml` 注释都写明生成时的 cargo-about 版本是 0.9.3。
+
+### 生成后的验证
+
+| 命令 | 结果 | 日志 |
+|---|---|---|
+| `python3 scripts/test_harness.py` | 17 项通过 | `.artifacts/047-licenses-t10-harness.log` |
+| `python3 scripts/check_specs.py` | 69 个切片，0 个错误 | `.artifacts/047-licenses-t10-check-specs.log` |
+| `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` | 2 项通过，118.874 秒 | `.artifacts/047-licenses-t10-compose.log` |
+| `docker build --platform linux/amd64 --pull=false -f deploy/Dockerfile -t metric-licenses-t10:verify .` | 退出 0 | `.artifacts/047-licenses-t10-docker-build.log` |
+| 以默认用户 65532 运行镜像并读两份许可文件 | 可读，摘要 `a7fbde17…` 与仓库文件一致，表格 344 行 | `.artifacts/047-licenses-t10-docker-licenses.log` |
+
+测试镜像已删除。
+
+### 变基后复验
+
+提交后执行 `git rebase main`（本地 `main` 为 `6f20a04`，含 T4 合并与 T9 的 040 H4004），两个提交都无冲突。`main` 在 `efa422c` 之后改过 `crates/metric-api/src/catalog/managed.rs`、`crates/metric-interop/src/rules.rs`、两处验收测试、`docs/operations.md` 和 `scripts/test_harness.py`，没有改 `deploy/`、`scripts/check_compose.py`、`scripts/package_service.py`。变基后在新的树上重跑：
+
+| 命令 | 结果 | 日志 |
+|---|---|---|
+| `python3 scripts/test_harness.py` | 17 项通过 | `.artifacts/047-licenses-t10-harness-rebase.log` |
+| `python3 scripts/check_specs.py` | 69 个切片，0 个错误 | `.artifacts/047-licenses-t10-check-specs-rebase.log` |
+| `python3 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v` | 2 项通过，148.516 秒 | `.artifacts/047-licenses-t10-compose-rebase.log` |
+
+变基后没有重新生成清单（`Cargo.lock` 与 `crates/*/Cargo.toml` 未变），也没有重跑单独的 `docker build`。
+
+### 仍然存在的限制
+
+- `python3 scripts/check.py` 未运行，由验收官统一执行；`cargo fmt`、`clippy`、`test`、`doc` 未运行（未改 Rust 源码）。
+- `python3 scripts/package_service.py` 的真实打包未运行，包内容由 harness 用假二进制验证。
+- 镜像检查用的 Linux 程序是基于分支基点 `efa422c` 编译的，没有在 rebase 后重编。
+- `OR` 表达式只收录按优先级选中的一个许可（`MIT OR Apache-2.0` 收录 MIT）。
+- 20 个包的声明是等价的 `OR` 形式，不是源清单里的斜杠写法。
+- 基础镜像的 Debian 组件不在 Cargo 依赖图里，清单不包含它们。
+- 在六个目标之外的平台构建的客户端包可能链接清单之外的依赖。
+- 清单是三个二进制依赖图并集的超集，多出上面 6 个包。

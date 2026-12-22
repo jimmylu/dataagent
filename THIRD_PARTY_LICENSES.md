@@ -1,14 +1,16 @@
 # 第三方许可清单
 
-本文件由 `cargo-about` 生成，不要手工修改。依赖或 `Cargo.lock` 变化后，在仓库根目录执行下面的命令重新生成。
+本文件由 `cargo-about` 0.9.3 生成，再由 `scripts/label_exception_licenses.py` 改标带 `WITH` 例外的段落，不要手工修改。依赖或 `Cargo.lock` 变化后，在仓库根目录执行下面的命令重新生成。
 
-- 生成命令：`cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md`
+- 生成命令：`cargo-about generate --frozen --workspace --fail about.md.hbs --output-file THIRD_PARTY_LICENSES.md`，然后 `python3 scripts/label_exception_licenses.py THIRD_PARTY_LICENSES.md`
 - 配置：`about.toml`，决定目标平台、依赖种类和许可白名单。
-- 目标平台：`x86_64-unknown-linux-gnu`。
-- 覆盖范围：`metric-server`、`metric`（客户端）和 `catalog_upgrade` 三个二进制在该平台上依赖图的并集。服务包和镜像包含全部；客户端包只用其中一部分，单独分发时仍以本清单为准。
+- 目标平台：`x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu`、`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64-pc-windows-msvc`、`aarch64-pc-windows-msvc`。
+- 覆盖范围：`metric-server`、`metric`（客户端）和 `catalog_upgrade` 三个二进制在上述目标上依赖图的并集。服务包和镜像只用 `x86_64-unknown-linux-gnu` 的部分；客户端包在上述任一目标上构建时，链接的第三方依赖都在本清单内。在上述目标之外的平台构建的客户端包可能链接清单之外的依赖。
+- 多出的包：`cargo-about` 对目标相关的依赖边逐条判断，任一目标匹配即收录，不同目标的边因此会互相接通。本清单是上述并集的超集，可能多出个别不在任何单一目标构建中的包；多出的包及其原因见 `specs/047-oci-compose/evidence.md`。
 - 依赖种类：normal 与 build 依赖，不含 dev 依赖。
 - 许可声明：下表是各包清单中的 `license` 字段，复合表达式按原样保留；`MIT/Apache-2.0`、`Unlicense/MIT` 这类旧式写法在工具输出中显示为等价的 `MIT OR Apache-2.0`、`Unlicense OR MIT`。
 - 许可全文：对 `OR` 表达式，按 `about.toml` 中 `accepted` 的顺序取第一个满足的许可并收录其全文（`MIT OR Apache-2.0` 收录 MIT）；对 `AND` 表达式收录全部。全文取自包内许可文件，包内没有对应文件时取 SPDX 标准文本。
+- `WITH` 例外：声明为 `<基础许可> WITH <例外>` 的包，全文取自包内许可文件（含例外条款），段落标题由 `scripts/label_exception_licenses.py` 改标为带例外的标识；`OR` 表达式里未被选中的 `WITH` 选项不单独收录。
 - 镜像基础镜像里的 Debian 组件不在 Cargo 锁文件里，本清单不包含它们。基础镜像 `debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0` 保留 `/usr/share/doc`，各组件的 `copyright` 文件随镜像原样分发。
 - 本清单按工具输出生成，不构成法律意见。
 
@@ -24,6 +26,7 @@
 | `anstyle` | `1.0.14` | `MIT OR Apache-2.0` |
 | `anstyle-parse` | `1.0.0` | `MIT OR Apache-2.0` |
 | `anstyle-query` | `1.1.5` | `MIT OR Apache-2.0` |
+| `anstyle-wincon` | `3.0.11` | `MIT OR Apache-2.0` |
 | `ar_archive_writer` | `0.5.5` | `Apache-2.0 WITH LLVM-exception` |
 | `arc-swap` | `1.9.5` | `MIT OR Apache-2.0` |
 | `arraydeque` | `0.5.1` | `MIT OR Apache-2.0` |
@@ -69,11 +72,14 @@
 | `clap_builder` | `4.6.10` | `MIT OR Apache-2.0` |
 | `clap_derive` | `4.6.9` | `MIT OR Apache-2.0` |
 | `clap_lex` | `1.1.2` | `MIT OR Apache-2.0` |
+| `clipboard-win` | `5.5.0` | `BSL-1.0` |
 | `cmake` | `0.1.58` | `MIT OR Apache-2.0` |
 | `cmov` | `0.5.4` | `Apache-2.0 OR MIT` |
 | `colorchoice` | `1.0.5` | `MIT OR Apache-2.0` |
 | `comfy-table` | `7.2.2` | `MIT` |
 | `const-oid` | `0.10.3` | `Apache-2.0 OR MIT` |
+| `core-foundation` | `0.10.1` | `MIT OR Apache-2.0` |
+| `core-foundation-sys` | `0.8.7` | `MIT OR Apache-2.0` |
 | `cpufeatures` | `0.2.17` | `MIT OR Apache-2.0` |
 | `cpufeatures` | `0.3.2` | `MIT OR Apache-2.0` |
 | `crc32fast` | `1.5.6` | `MIT OR Apache-2.0` |
@@ -123,6 +129,7 @@
 | `either` | `1.19.0` | `MIT OR Apache-2.0` |
 | `equivalent` | `1.0.3` | `Apache-2.0 OR MIT` |
 | `errno` | `0.3.14` | `MIT OR Apache-2.0` |
+| `error-code` | `3.4.0` | `BSL-1.0` |
 | `fallible-iterator` | `0.2.0` | `MIT OR Apache-2.0` |
 | `fastrand` | `2.5.0` | `Apache-2.0 OR MIT` |
 | `find-msvc-tools` | `0.1.17` | `MIT OR Apache-2.0` |
@@ -203,15 +210,19 @@
 | `mio` | `1.2.5` | `MIT` |
 | `mysql` | `28.0.4` | `MIT OR Apache-2.0` |
 | `mysql_common` | `0.37.3` | `MIT OR Apache-2.0` |
+| `named_pipe` | `0.4.1` | `MIT OR Apache-2.0` |
 | `nix` | `0.31.4` | `MIT` |
 | `num-bigint` | `0.4.8` | `MIT OR Apache-2.0` |
 | `num-bigint` | `0.5.1` | `MIT OR Apache-2.0` |
 | `num-complex` | `0.4.6` | `MIT OR Apache-2.0` |
 | `num-integer` | `0.1.47` | `MIT OR Apache-2.0` |
 | `num-traits` | `0.2.19` | `MIT OR Apache-2.0` |
+| `objc2-core-foundation` | `0.3.2` | `Zlib OR Apache-2.0 OR MIT` |
+| `objc2-system-configuration` | `0.3.2` | `Zlib OR Apache-2.0 OR MIT` |
 | `object` | `0.39.1` | `Apache-2.0 OR MIT` |
 | `object_store` | `0.13.2` | `MIT OR Apache-2.0` |
 | `once_cell` | `1.21.4` | `MIT OR Apache-2.0` |
+| `once_cell_polyfill` | `1.70.2` | `MIT OR Apache-2.0` |
 | `openssl-probe` | `0.2.2` | `MIT OR Apache-2.0` |
 | `parking_lot` | `0.12.5` | `MIT OR Apache-2.0` |
 | `parking_lot_core` | `0.9.12` | `MIT OR Apache-2.0` |
@@ -256,7 +267,10 @@
 | `ryu` | `1.0.23` | `Apache-2.0 OR BSL-1.0` |
 | `same-file` | `1.0.6` | `Unlicense OR MIT` |
 | `saturating` | `0.1.0` | `MIT` |
+| `schannel` | `0.1.30` | `MIT` |
 | `scopeguard` | `1.2.0` | `MIT OR Apache-2.0` |
+| `security-framework` | `3.7.0` | `MIT OR Apache-2.0` |
+| `security-framework-sys` | `2.17.0` | `MIT OR Apache-2.0` |
 | `semver` | `1.0.28` | `MIT OR Apache-2.0` |
 | `serde` | `1.0.230` | `MIT OR Apache-2.0` |
 | `serde_core` | `1.0.230` | `MIT OR Apache-2.0` |
@@ -323,6 +337,15 @@
 | `walkdir` | `2.5.1` | `Unlicense OR MIT` |
 | `want` | `0.3.2` | `MIT` |
 | `whoami` | `2.1.3` | `Apache-2.0 OR BSL-1.0 OR MIT` |
+| `winapi` | `0.3.9` | `MIT OR Apache-2.0` |
+| `winapi-util` | `0.1.11` | `Unlicense OR MIT` |
+| `windows-core` | `0.62.2` | `MIT OR Apache-2.0` |
+| `windows-implement` | `0.60.2` | `MIT OR Apache-2.0` |
+| `windows-interface` | `0.59.3` | `MIT OR Apache-2.0` |
+| `windows-link` | `0.2.1` | `MIT OR Apache-2.0` |
+| `windows-result` | `0.4.1` | `MIT OR Apache-2.0` |
+| `windows-strings` | `0.5.1` | `MIT OR Apache-2.0` |
+| `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` |
 | `writeable` | `0.6.4` | `Unicode-3.0` |
 | `yaml-rust2` | `0.13.2` | `MIT OR Apache-2.0` |
 | `yoke` | `0.8.4` | `Unicode-3.0` |
@@ -783,9 +806,11 @@ text is in arrow-array/LICENSE-MIT.
 
 ```
 
-### Apache-2.0：Apache License 2.0
+### Apache-2.0 WITH LLVM-exception：Apache License 2.0（含 LLVM-exception 例外条款）
 
 适用包：`ar_archive_writer 0.5.5`
+
+声明为 `Apache-2.0 WITH LLVM-exception`；本段全文取自该包源目录的许可文件，含例外条款。
 
 来源：包内许可文件
 
@@ -1564,6 +1589,56 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
+### BSL-1.0：Boost Software License 1.0
+
+适用包：`error-code 3.4.0`
+
+来源：包内许可文件
+
+```text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+### BSL-1.0：Boost Software License 1.0
+
+适用包：`clipboard-win 5.5.0`
+
+来源：SPDX 标准文本（包内没有对应许可文件）
+
+```text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization obtaining a copy of the software and accompanying documentation covered by this license (the "Software") to use, reproduce, display, distribute, execute, and transmit the Software, and to prepare derivative works of the Software, and to permit third-parties to whom the Software is furnished to do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including the above license grant, this restriction and the following disclaimer, must be included in all copies of the Software, in whole or in part, and all derivative works of the Software, unless such copies or derivative works are solely in the form of machine-executable object code generated by a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
 ### ISC：ISC License
 
 适用包：`untrusted 0.9.0`
@@ -1734,6 +1809,41 @@ DEALINGS IN THE SOFTWARE.
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation
 Copyright (c) 2016 Artyom Pavlov
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT：MIT License
+
+适用包：`core-foundation-sys 0.8.7`、`core-foundation 0.10.1`
+
+来源：包内许可文件
+
+```text
+Copyright (c) 2012-2013 Mozilla Foundation
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -2296,6 +2406,23 @@ SOFTWARE.
 
 ### MIT：MIT License
 
+适用包：`schannel 0.1.30`
+
+来源：包内许可文件
+
+```text
+Copyright (c) 2015 steffengy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT：MIT License
+
 适用包：`fixedbitset 0.5.9`
 
 来源：包内许可文件
@@ -2326,6 +2453,35 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT：MIT License
+
+适用包：`winapi 0.3.9`
+
+来源：包内许可文件
+
+```text
+Copyright (c) 2015-2018 The winapi-rs Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ```
 
@@ -4192,7 +4348,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT：MIT License
 
-适用包：`anstream 1.0.0`、`anstyle-parse 1.0.0`、`anstyle-query 1.1.5`、`anstyle 1.0.14`、`clap 4.6.10`、`clap_builder 4.6.10`、`clap_derive 4.6.9`、`clap_lex 1.1.2`、`colorchoice 1.0.5`、`is_terminal_polyfill 1.70.2`
+适用包：`anstream 1.0.0`、`anstyle-parse 1.0.0`、`anstyle-query 1.1.5`、`anstyle-wincon 3.0.11`、`anstyle 1.0.14`、`clap 4.6.10`、`clap_builder 4.6.10`、`clap_derive 4.6.9`、`clap_lex 1.1.2`、`colorchoice 1.0.5`、`is_terminal_polyfill 1.70.2`、`once_cell_polyfill 1.70.2`
 
 来源：包内许可文件
 
@@ -4851,7 +5007,7 @@ SOFTWARE.
 
 ### MIT：MIT License
 
-适用包：`chrono-tz 0.10.4`、`chrono 0.4.45`、`libm 0.2.16`、`object_store 0.13.2`、`whoami 2.1.3`
+适用包：`chrono-tz 0.10.4`、`chrono 0.4.45`、`libm 0.2.16`、`objc2-core-foundation 0.3.2`、`objc2-system-configuration 0.3.2`、`object_store 0.13.2`、`whoami 2.1.3`、`windows-core 0.62.2`、`windows-implement 0.60.2`、`windows-interface 0.59.3`、`windows-link 0.2.1`、`windows-result 0.4.1`、`windows-strings 0.5.1`、`windows-sys 0.61.2`
 
 来源：SPDX 标准文本（包内没有对应许可文件）
 
@@ -5519,6 +5675,36 @@ THE SOFTWARE.
 
 ### MIT：MIT License
 
+适用包：`security-framework-sys 2.17.0`、`security-framework 3.7.0`
+
+来源：包内许可文件
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Steven Fackler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT：MIT License
+
 适用包：`aws-lc-sys 0.48.0`
 
 来源：包内许可文件
@@ -5614,7 +5800,7 @@ SOFTWARE.
 
 ### MIT：MIT License
 
-适用包：`same-file 1.0.6`
+适用包：`same-file 1.0.6`、`winapi-util 0.1.11`
 
 来源：包内许可文件
 
@@ -5857,6 +6043,38 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### MIT：MIT License
+
+适用包：`named_pipe 0.4.1`
+
+来源：包内许可文件
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Ikorsky Anatoly
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
 ```
 
 ### MIT：MIT License

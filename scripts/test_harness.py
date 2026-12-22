@@ -178,6 +178,60 @@ class HarnessTests(unittest.TestCase):
                             self.assertEqual(hashlib.sha256(bundle.extractfile(name).read()).hexdigest(), digest)
                             self.assertIn(f'{digest}  {name}', manifest)
 
+    def test_label_exception_licenses(self):
+        import label_exception_licenses
+
+        text = """# 第三方许可清单
+
+## 包与许可声明
+
+| 包 | 版本 | 许可声明 |
+|---|---|---|
+| `alpha` | `1.0.0` | `Apache-2.0 WITH LLVM-exception` |
+| `beta` | `2.0.0` | `MIT OR Apache-2.0` |
+
+## 许可全文
+
+### Apache-2.0：Apache License 2.0
+
+适用包：`alpha 1.0.0`
+
+来源：包内许可文件
+
+```text
+alpha text
+```
+
+### MIT：MIT License
+
+适用包：`beta 2.0.0`
+
+来源：包内许可文件
+
+```text
+beta text
+```
+"""
+        updated = label_exception_licenses.relabel(text)
+        self.assertIn('### Apache-2.0 WITH LLVM-exception：Apache License 2.0（含 LLVM-exception 例外条款）\n'
+                      '\n适用包：`alpha 1.0.0`\n'
+                      '\n声明为 `Apache-2.0 WITH LLVM-exception`；本段全文取自该包源目录的许可文件，含例外条款。\n'
+                      '\n来源：包内许可文件\n', updated)
+        self.assertNotIn('### Apache-2.0：', updated)
+        self.assertIn('### MIT：MIT License\n\n适用包：`beta 2.0.0`\n', updated)
+        self.assertEqual(updated.count('alpha text'), 1)
+        self.assertEqual(updated.count('beta text'), 1)
+        self.assertEqual(label_exception_licenses.relabel(updated), updated)
+        mixed = text.replace('适用包：`alpha 1.0.0`', '适用包：`alpha 1.0.0`、`beta 2.0.0`')
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(mixed)
+        canonical = text.replace('适用包：`alpha 1.0.0`\n\n来源：包内许可文件',
+                                 '适用包：`alpha 1.0.0`\n\n来源：SPDX 标准文本（包内没有对应许可文件）')
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(canonical)
+        with self.assertRaisesRegex(RuntimeError, 'alpha 1.0.0'):
+            label_exception_licenses.relabel(text.replace('适用包：`alpha 1.0.0`', '适用包：`beta 2.0.0`'))
+
     def test_compile_benchmark(self):
         import benchmark_compile
         self.assertEqual(benchmark_compile.percentile([3, 1, 2, 4], 50), 2)

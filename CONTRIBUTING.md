@@ -60,7 +60,7 @@ cargo test --workspace --locked --all-features --test catalog -- --include-ignor
 
 ### Compose 受管服务专项
 
-按[容器部署说明](docs/operations.md#docker-compose-部署)准备 Linux amd64 两个程序和 Docker Compose 插件，保留上述两个数据库镜像。构建器需要能获取 `deploy/Dockerfile` 和 `scripts/check_compose.py` 指定摘要的 Debian 13 和 12 基础镜像。运行 `python3.14 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v`。仅在本机 Unix socket 和可销毁测试环境运行。
+按[容器部署说明](docs/operations.md#docker-compose-部署)准备 Linux amd64 两个程序和 Docker Compose 插件，保留上述两个数据库镜像。构建器需要能获取 `deploy/Dockerfile` 和 `scripts/check_compose.py` 指定摘要的 Debian 13 和 12 基础镜像。运行 `python3.14 scripts/check_compose.py target/x86_64-unknown-linux-gnu/release -v`。仅在本机 Unix socket 和可销毁测试环境运行。镜像里的服务端程序固定取仓库根目录下的 `target/x86_64-unknown-linux-gnu/release/metric-server`，传入的目录只用于客户端二进制 `metric`；该目录下有 `metric-server` 时脚本比对两者摘要，仓库根目录下没有该文件时构建前即失败。
 
 该专项创建随机项目和内部网络，使用临时凭据。它启动外置 PostgreSQL、Doris 和独立 CLI，验证受管镜像权限、拒绝路径、库存发布与审计。先安装 Debian 12 运行时镜像，然后切换到 Debian 13、重建、回退。每轮核实实际镜像 ID 和退出码。结束后清理项目、测试容器及匿名卷、临时镜像标签和网络。构建缓存与基础镜像保留。
 
