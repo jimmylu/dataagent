@@ -58,8 +58,8 @@ fn audit_and_status() -> TestResult {
         &json!({"model":"inventory_metrics","query_name":"global"}),
     )?)?;
     assert_eq!(ok["rows"].as_array().map(Vec::len), Some(1), "{ok}");
-    // 行数超限在受管路径按后端失败返回（502），与查询路径的 413 不同；本切片不改 API 合同，
-    // 观察记录在 evidence.md。
+    // 行数超限在受管路径返回 413 `RESOURCE_LIMIT`（H4004），CLI 按 4xx 退出 2；修复前是 502
+    // `BACKEND_FAILED`、退出 1。
     let crowded = uuid::Uuid::new_v4().to_string();
     rejected(
         call(
@@ -68,8 +68,8 @@ fn audit_and_status() -> TestResult {
             &["query", "--id", &crowded, "--request", "-"],
             &json!({"model":"inventory_metrics","query_name":"regional"}),
         )?,
-        1,
-        "BACKEND_FAILED",
+        2,
+        "RESOURCE_LIMIT",
     )?;
     assert_eq!(
         success(call(&server.1, TOKEN, &["status", &crowded], &Value::Null)?)?["state"],

@@ -15,3 +15,8 @@ test_name = "preflight_all_queries"
 id = "H4003"
 test_file = "crates/metric-cli/tests/catalog/managed.rs"
 test_name = "managed_inventory"
+
+[[acceptance]]
+id = "H4004"
+test_file = "crates/metric-api/src/catalog/managed.rs"
+test_name = "reader_limits_map_to_resource_limit"
