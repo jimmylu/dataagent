@@ -5,6 +5,7 @@ users:
   alice: {groups: [sales_all]}          # 销售负责人：全部数据
   bob: {groups: [sales_east]}           # 华东销售：只看 east，联系电话脱敏
   carol: {groups: [sales_east, vip]}    # 华东大客户经理：east 的行 ∪ A 类客户
+  dave: {groups: [no_access]}           # 无权访问任何表，用来演示 403
 
 groups:
   sales_all:
@@ -22,3 +23,6 @@ groups:
     tables: [sales.customers]
     row_filters:
       - {table: sales.customers, sql: "tier = 'A'"}
+
+  no_access:
+    tables: []
