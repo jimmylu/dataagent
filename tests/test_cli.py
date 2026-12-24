@@ -8,11 +8,19 @@ from typer.testing import CliRunner
 from genie import cli
 from genie.cli import app
 from tests.fake_model import ScriptedChatModel
+from tests.test_one import task_call
 from tests.test_runtime import run_sql_call
 
 runner = CliRunner()
 ROOT = Path(__file__).resolve().parents[1]
 BY_REGION = "SELECT region, COUNT(*) AS n FROM sales.customers GROUP BY 1"
+CONTACTS = "SELECT region, COUNT(*) AS n, MIN(phone) AS phone FROM sales.customers GROUP BY region"
+ONE_REPLIES = [
+    task_call(),
+    run_sql_call(BY_REGION),
+    AIMessage(content="子答案"),
+    AIMessage(content="汇总"),
+]
 
 
 @pytest.fixture
@@ -76,8 +84,194 @@ def test_evaluate_exits_non_zero_below_the_threshold(project, monkeypatch):
     replies = []
     for _ in range(8):
         replies += [run_sql_call(wrong), AIMessage(content="done")]
-    monkeypatch.setattr(cli, "build_model", lambda settings: ScriptedChatModel(replies=replies))
+    monkeypatch.setattr(
+        cli, "build_model", lambda settings: ScriptedChatModel(replies=replies)
+    )
 
     result = runner.invoke(app, ["evaluate", "sales", "--min-accuracy", "1.0"])
     assert result.exit_code == 1
     assert "accuracy: 0% (0/8)" in result.stdout
+
+
+# --- 4.1 交互入口 ---
+
+
+def seeded(project) -> None:
+    assert runner.invoke(app, ["seed"]).exit_code == 0
+
+
+def use_model(monkeypatch, replies):
+    model = ScriptedChatModel(replies=replies)
+    monkeypatch.setattr(cli, "build_model", lambda settings: model)
+    return model
+
+
+def add_ops_agent(project) -> None:
+    """A second agent, so that a user has more than one to choose from."""
+    path = project / "agents" / "ops" / "agent.yaml"
+    path.parent.mkdir()
+    path.write_text(
+        "id: ops\nname: 运营分析\ndescription: 订单履约与运营指标\ntables:\n  - sales.orders\n",
+        encoding="utf-8",
+    )
+
+
+def test_home_lists_one_and_the_accessible_agents(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [])
+    result = runner.invoke(app, [], input="q\n")
+    assert result.exit_code == 0
+    assert "Genie One" in result.output
+    assert "sales" in result.output and "销售分析" in result.output
+
+
+def test_home_choice_enters_a_one_session(project, monkeypatch):
+    seeded(project)
+    model = use_model(monkeypatch, ONE_REPLIES)
+    result = runner.invoke(app, [], input="1\n各地区客户数\n/exit\n")
+    assert result.exit_code == 0
+    assert "命中 agent" in result.output and "销售分析" in result.output
+    assert "汇总" in result.output
+    assert model.call_count == 4
+
+
+def test_home_quit_exits_successfully(project, monkeypatch):
+    seeded(project)
+    model = use_model(monkeypatch, [])
+    result = runner.invoke(app, [], input="q\n")
+    assert result.exit_code == 0
+    assert model.call_count == 0
+
+
+def test_home_ctrl_d_exits_successfully(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [])
+    result = runner.invoke(app, [], input="")
+    assert result.exit_code == 0
+    assert "Traceback" not in result.output
+
+
+def test_home_rejects_an_invalid_choice_then_accepts(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [])
+    result = runner.invoke(app, [], input="9\nq\n")
+    assert result.exit_code == 0
+    assert "无效" in result.output
+
+
+def test_one_subcommand_skips_the_home(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, ONE_REPLIES)
+    result = runner.invoke(app, ["one"], input="各地区客户数\n/exit\n")
+    assert result.exit_code == 0
+    assert "请选择" not in result.output
+    assert "命中 agent" in result.output and "汇总" in result.output
+
+
+def test_agent_subcommand_enters_the_only_agent(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [AIMessage(content="ok")])
+    result = runner.invoke(app, ["agent"], input="问题\n/exit\n")
+    assert result.exit_code == 0
+    assert "请选择" not in result.output
+    assert "sales/chat" in result.output and "ok" in result.output
+
+
+def test_agent_subcommand_asks_which_agent_when_several(project, monkeypatch):
+    seeded(project)
+    add_ops_agent(project)
+    use_model(monkeypatch, [AIMessage(content="ok")])
+    result = runner.invoke(app, ["agent"], input="1\n问题\n/exit\n")
+    assert result.exit_code == 0
+    assert "请选择" in result.output
+    assert "ops/chat" in result.output
+
+
+def test_agent_subcommand_can_quit_the_choice(project, monkeypatch):
+    seeded(project)
+    add_ops_agent(project)
+    model = use_model(monkeypatch, [])
+    result = runner.invoke(app, ["agent"], input="q\n")
+    assert result.exit_code == 0
+    assert model.call_count == 0
+
+
+def test_agent_subcommand_reports_no_accessible_agent(project, monkeypatch):
+    seeded(project)
+    model = use_model(monkeypatch, [])
+    result = runner.invoke(app, ["agent", "--user", "dave"])
+    assert result.exit_code == 1
+    assert "dave" in result.output
+    assert model.call_count == 0
+
+
+def test_one_subcommand_reports_no_accessible_agent(project, monkeypatch):
+    seeded(project)
+    model = use_model(monkeypatch, [])
+    result = runner.invoke(app, ["one", "--user", "dave"])
+    assert result.exit_code == 1
+    assert "dave" in result.output
+    assert model.call_count == 0
+
+
+def test_user_option_applies_to_the_session(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [run_sql_call(CONTACTS), AIMessage(content="ok")])
+    result = runner.invoke(
+        app, ["agent", "--user", "bob"], input="各地区联系电话\n/exit\n"
+    )
+    assert result.exit_code == 0
+    assert "bob" in result.output
+    assert (
+        "east" in result.output
+        and "west" not in result.output
+        and "***" in result.output
+    )
+
+
+def test_user_option_before_the_subcommand(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [run_sql_call(CONTACTS), AIMessage(content="ok")])
+    result = runner.invoke(
+        app, ["--user", "bob", "agent"], input="各地区联系电话\n/exit\n"
+    )
+    assert result.exit_code == 0
+    assert "east" in result.output and "west" not in result.output
+
+
+def test_session_defaults_to_alice(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [run_sql_call(CONTACTS), AIMessage(content="ok")])
+    result = runner.invoke(app, ["agent"], input="各地区联系电话\n/exit\n")
+    assert result.exit_code == 0
+    assert "alice" in result.output
+    assert (
+        "east" in result.output
+        and "west" in result.output
+        and "***" not in result.output
+    )
+
+
+def test_session_entry_fails_without_a_database(project, monkeypatch):
+    use_model(monkeypatch, [])
+    result = runner.invoke(app, ["one"])
+    assert result.exit_code == 1
+    assert "genie seed" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_session_entry_reports_an_unknown_user(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [])
+    result = runner.invoke(app, ["one", "--user", "mallory"])
+    assert result.exit_code == 1
+    assert "mallory" in result.output
+
+
+def test_session_entry_reports_a_missing_api_key(project, monkeypatch):
+    seeded(project)
+    use_model(monkeypatch, [])
+    monkeypatch.delenv("MINIMAX_API_KEY")
+    result = runner.invoke(app, ["one"])
+    assert result.exit_code == 1
+    assert "MINIMAX_API_KEY" in result.output
