@@ -1,0 +1,24 @@
+# 演示用身份与数据策略。真实部署时由平台身份（SSO）和 Unity Catalog 之类的
+# 数据授权体系替代；这里只保留「用户 → 组 → 表/行/列规则」的形状。
+
+users:
+  alice: {groups: [sales_all]}          # 销售负责人：全部数据
+  bob: {groups: [sales_east]}           # 华东销售：只看 east，联系电话脱敏
+  carol: {groups: [sales_east, vip]}    # 华东大客户经理：east 的行 ∪ A 类客户
+
+groups:
+  sales_all:
+    tables: [sales.*]
+
+  sales_east:
+    tables: [sales.orders, sales.customers, sales.products]
+    row_filters:
+      - {table: sales.customers, sql: "region = 'east'"}
+      - {table: sales.orders, sql: "customer_id IN (SELECT id FROM sales.customers WHERE region = 'east')"}
+    column_masks:
+      - {table: sales.customers, column: phone, sql: "'***'"}
+
+  vip:
+    tables: [sales.customers]
+    row_filters:
+      - {table: sales.customers, sql: "tier = 'A'"}
