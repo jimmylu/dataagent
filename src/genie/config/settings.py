@@ -19,6 +19,8 @@ class Settings:
     query_timeout_s: float = 10.0
     chat_tool_limit: int = 4
     agent_mode_tool_limit: int = 20
+    chat_model_call_limit: int = 8
+    agent_mode_model_call_limit: int = 26
 
 
 def load_settings(root: Path | None = None) -> Settings:

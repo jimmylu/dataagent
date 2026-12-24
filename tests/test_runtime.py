@@ -81,14 +81,29 @@ def test_unknown_mode_is_rejected(env):
         build_agent(env.agent, "whatever", env.services, model=ScriptedChatModel())
 
 
-def test_chat_mode_stops_at_the_tool_limit(env):
-    replies = [run_sql_call(COUNT_BY_REGION, f"c{i}") for i in range(10)]
-    model = ScriptedChatModel(replies=replies)
+def test_chat_mode_answers_after_the_tool_limit(env):
+    """At the cap the extra tool call is blocked, but the model still answers."""
+    replies = [run_sql_call(COUNT_BY_REGION, f"c{i}") for i in range(5)]
+    model = ScriptedChatModel(replies=replies + [AIMessage(content="基于已有结果的回答")])
     agent = build_agent(env.agent, "chat", env.services, model=model)
     ctx = GenieContext(agent_id="sales", user_id="alice", mode="chat")
-    agent.invoke(
+    out = agent.invoke(
         {"messages": [{"role": "user", "content": "各地区客户数"}]},
         {"configurable": {"thread_id": "t6"}},
         context=ctx,
     )
     assert len(ctx.artifacts) == env.settings.chat_tool_limit
+    assert out["messages"][-1].content == "基于已有结果的回答"
+
+
+def test_chat_mode_ends_when_the_model_keeps_calling_tools(env):
+    model = ScriptedChatModel(loop_tool_call={"name": "run_sql", "args": {"sql": COUNT_BY_REGION}})
+    agent = build_agent(env.agent, "chat", env.services, model=model)
+    ctx = GenieContext(agent_id="sales", user_id="alice", mode="chat")
+    agent.invoke(
+        {"messages": [{"role": "user", "content": "各地区客户数"}]},
+        {"configurable": {"thread_id": "t7"}},
+        context=ctx,
+    )
+    assert len(ctx.artifacts) == env.settings.chat_tool_limit
+    assert model.call_count <= env.settings.chat_model_call_limit
