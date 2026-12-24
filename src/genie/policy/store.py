@@ -40,6 +40,9 @@ class PolicyStore:
             raise UnknownUser(user_id)
         return User(user_id=user_id, groups=tuple(entry.get("groups", [])))
 
+    def user_ids(self) -> list[str]:
+        return sorted(self._users)
+
     def permissions(self, user: User) -> Permissions:
         tables: set[str] = set()
         filters: dict[str, list[str]] = {}
