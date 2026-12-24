@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from genie.agents.definition import AgentDefinition
 from genie.agents.registry import AgentRegistry
 from genie.config.models import build_model
+from genie.one.router import build_router
 from genie.policy.identity import UnknownUser, User
 from genie.runtime.builder import build_agent
 from genie.runtime.context import GenieContext
@@ -134,6 +135,37 @@ def create_app(services: Services, model_factory: Callable | None = None) -> Fas
         if message is None:
             raise ApiError(404, "NOT_FOUND", "unknown message")
         return message
+
+    @app.post("/api/v1/one/ask")
+    async def one_ask(body: Question, user: User = Depends(current_user)):
+        """Genie One: route the question to the best Genie Agent and return its result."""
+        ctx = GenieContext(agent_id="one", user_id=user.user_id, mode="chat")
+        try:
+            router = build_router(services, model=make_model(services.settings), context=ctx)
+        except PermissionError as exc:
+            raise ApiError(403, "FORBIDDEN", str(exc))
+        out = await asyncio.to_thread(
+            lambda: router.invoke(
+                {"messages": [{"role": "user", "content": body.question}]},
+                {"configurable": {"thread_id": uuid.uuid4().hex}},
+                context=ctx,
+            )
+        )
+        delegated = [
+            call["args"].get("subagent_type")
+            for message in out["messages"]
+            if isinstance(message, AIMessage)
+            for call in message.tool_calls
+            if call["name"] == "task"
+        ]
+        artifact = ctx.artifacts[-1] if ctx.artifacts else None
+        return {
+            "text": out["messages"][-1].content,
+            "agent": delegated[-1] if delegated else None,
+            "sql": artifact.sql if artifact else None,
+            "columns": artifact.columns if artifact else [],
+            "rows": artifact.rows if artifact else [],
+        }
 
     @app.post("/api/v1/agents/{agent_id}/agent-mode")
     async def agent_mode(agent_id: str, body: Question, user: User = Depends(current_user)):
