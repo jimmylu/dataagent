@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import random
+from datetime import date, timedelta
+from pathlib import Path
+
+import duckdb
+
+REGIONS = ["east", "west", "north", "south"]
+TIERS = ["A", "B", "C"]
+CATEGORIES = ["饮料", "零食", "日用", "生鲜"]
+
+
+def seed_demo_db(path: Path, today: date | None = None) -> None:
+    """Create a small sales dataset.
+
+    Deterministic apart from the date anchor, which defaults to today so that
+    questions about "last month" always have data.
+    """
+    today = today or date.today()
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.unlink()
+    rng = random.Random(42)
+    con = duckdb.connect(str(path))
+    try:
+        con.execute("CREATE SCHEMA sales")
+        con.execute("""
+            CREATE TABLE sales.customers (
+                id INTEGER, name VARCHAR, region VARCHAR, phone VARCHAR, tier VARCHAR
+            )""")
+        con.execute("""
+            CREATE TABLE sales.products (
+                id INTEGER, name VARCHAR, category VARCHAR, unit_price DOUBLE
+            )""")
+        con.execute("""
+            CREATE TABLE sales.orders (
+                id INTEGER, customer_id INTEGER, product_id INTEGER,
+                amount DOUBLE, discount DOUBLE, order_date DATE
+            )""")
+        con.execute("COMMENT ON TABLE sales.customers IS '客户主数据，一行一个客户'")
+        con.execute("COMMENT ON COLUMN sales.customers.region IS '所属大区：east/west/north/south'")
+        con.execute("COMMENT ON COLUMN sales.customers.tier IS '客户等级：A 为大客户'")
+        con.execute("COMMENT ON COLUMN sales.customers.phone IS '联系电话'")
+        con.execute("COMMENT ON TABLE sales.products IS '商品主数据'")
+        con.execute("COMMENT ON COLUMN sales.products.category IS '商品品类'")
+        con.execute("COMMENT ON TABLE sales.orders IS '订单明细，一行一笔订单'")
+        con.execute("COMMENT ON COLUMN sales.orders.amount IS '订单金额（元）'")
+        con.execute("COMMENT ON COLUMN sales.orders.discount IS '折扣金额（元）'")
+        con.execute("COMMENT ON COLUMN sales.orders.order_date IS '下单日期'")
+        customers = [
+            (
+                i,
+                f"客户{i:03d}",
+                rng.choice(REGIONS),
+                f"13{rng.randrange(10**9):09d}",
+                rng.choice(TIERS),
+            )
+            for i in range(1, 201)
+        ]
+        products = [
+            (i, f"商品{i:02d}", CATEGORIES[i % len(CATEGORIES)], round(rng.uniform(5, 200), 2))
+            for i in range(1, 21)
+        ]
+        orders = []
+        for i in range(1, 801):
+            product = rng.choice(products)
+            quantity = rng.randint(1, 5)
+            amount = round(product[3] * quantity, 2)
+            discount = round(amount * rng.choice([0, 0, 0.05, 0.1]), 2)
+            day = today - timedelta(days=rng.randint(0, 179))
+            orders.append((i, rng.randint(1, 200), product[0], amount, discount, day))
+        con.executemany("INSERT INTO sales.customers VALUES (?, ?, ?, ?, ?)", customers)
+        con.executemany("INSERT INTO sales.products VALUES (?, ?, ?, ?)", products)
+        con.executemany("INSERT INTO sales.orders VALUES (?, ?, ?, ?, ?, ?)", orders)
+    finally:
+        con.close()
