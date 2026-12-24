@@ -1,16 +1,14 @@
-
-embabel-agent-api/src/main/resources/mcp/**
-
-/target/**
-*/target/**
-*/*/target/**
-*/*/*/target/**
-
+/vendor/**
 .idea/**
-
 .claude
-
 **/*.log
 
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/*.duckdb
+
 # Local secrets (API keys)
-src/main/resources/secrets.properties
+.env

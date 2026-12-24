@@ -1,0 +1,123 @@
+id: sales
+name: 销售分析
+description: 销售域问数：客户、商品、订单明细，支持销售额、订单量、客户与品类分析
+tables:
+  - sales.customers
+  - sales.products
+  - sales.orders
+
+knowledge_store:
+  synonyms:
+    华东: "sales.customers.region = 'east'"
+    大客户: "sales.customers.tier = 'A'"
+    销售额: 净销售额，即 sales.orders.amount - sales.orders.discount
+  joins:
+    - {left: sales.orders.customer_id, right: sales.customers.id}
+    - {left: sales.orders.product_id, right: sales.products.id}
+  sql_expressions:
+    净销售额: SUM(sales.orders.amount - sales.orders.discount)
+    订单数: COUNT(*)
+    客单价: SUM(sales.orders.amount - sales.orders.discount) / COUNT(DISTINCT sales.orders.customer_id)
+  column_values:
+    sales.customers.region: [east, west, north, south]
+    sales.customers.tier: [A, B, C]
+    sales.products.category: [饮料, 零食, 日用, 生鲜]
+
+instructions: |
+  - 金额一律指净销售额（amount - discount），不要用 amount 直接求和。
+  - 时间默认按自然月理解；数据截至今天，用 current_date 计算相对时间。
+  - 地区、等级、品类按取值字典里的字面值过滤，不要翻译成中文。
+  - 结果按指标降序排列，除非用户另有要求。
+
+example_sql:
+  - question: 上月华东的净销售额是多少
+    sql: |
+      SELECT SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      WHERE c.region = 'east'
+        AND o.order_date >= date_trunc('month', current_date - INTERVAL 1 MONTH)
+        AND o.order_date < date_trunc('month', current_date)
+  - question: 各地区的订单数
+    sql: |
+      SELECT c.region, COUNT(*) AS order_count
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.region
+  - question: 净销售额最高的 5 个客户
+    sql: |
+      SELECT c.name, SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.name
+      ORDER BY net_sales DESC
+      LIMIT 5
+
+trusted_assets:
+  - name: top_customers
+    description: 按净销售额排名前 n 的客户
+    parameters:
+      - {name: n, type: integer}
+    sql: |
+      SELECT c.name, SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.name
+      ORDER BY net_sales DESC
+      LIMIT :n
+
+benchmarks:
+  - question: 上月华东的净销售额是多少
+    expected_sql: |
+      SELECT SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      WHERE c.region = 'east'
+        AND o.order_date >= date_trunc('month', current_date - INTERVAL 1 MONTH)
+        AND o.order_date < date_trunc('month', current_date)
+  - question: 各地区的订单数
+    expected_sql: |
+      SELECT c.region, COUNT(*) AS order_count
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.region
+  - question: 净销售额最高的 5 个客户
+    expected_sql: |
+      SELECT c.name, SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.name
+      ORDER BY net_sales DESC
+      LIMIT 5
+  - question: 最近 30 天各品类的净销售额
+    expected_sql: |
+      SELECT p.category, SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      JOIN sales.products p ON o.product_id = p.id
+      WHERE o.order_date >= current_date - INTERVAL 30 DAY
+      GROUP BY p.category
+  - question: 大客户（tier 为 A）的订单占比
+    expected_sql: |
+      SELECT COUNT(*) FILTER (WHERE c.tier = 'A') * 1.0 / COUNT(*)
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+  - question: 今年每月的净销售额趋势
+    expected_sql: |
+      SELECT date_trunc('month', o.order_date) AS month, SUM(o.amount - o.discount) AS net_sales
+      FROM sales.orders o
+      WHERE o.order_date >= date_trunc('year', current_date)
+      GROUP BY 1
+      ORDER BY 1
+  - question: 折扣总额最高的前 5 个客户
+    expected_sql: |
+      SELECT c.name, SUM(o.discount) AS total_discount
+      FROM sales.orders o
+      JOIN sales.customers c ON o.customer_id = c.id
+      GROUP BY c.name
+      ORDER BY total_discount DESC
+      LIMIT 5
+  - question: 没有任何订单的客户数
+    expected_sql: |
+      SELECT COUNT(*)
+      FROM sales.customers c
+      WHERE NOT EXISTS (SELECT 1 FROM sales.orders o WHERE o.customer_id = c.id)
