@@ -262,7 +262,8 @@ impl Session {
             .map(|grant| (grant.id.as_str(), grant.history))
             .unzip();
         if ids.is_empty() {
-            return Err(Error::NotFound);
+            // 主体没有任何 describe 授权，对外仍按 404 返回，审计记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         let nil = Uuid::nil().to_string();
         self.select(
@@ -284,8 +285,12 @@ impl Session {
         deployment: &Deployment,
         request: CatalogRead<'_>,
     ) -> Result<Value, Error> {
-        if !self.directory.registry || self.principal.workspace != deployment.workspace {
+        if !self.directory.registry {
             return Err(Error::NotFound);
+        }
+        if self.principal.workspace != deployment.workspace {
+            // 跨工作区访问对外仍按 404 返回，审计里必须记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         let access = self.principal.access.as_ref().ok_or(Error::Forbidden)?;
         let detail = matches!(request, CatalogRead::Describe { .. });
@@ -304,7 +309,8 @@ impl Session {
             .unzip();
         if ids.is_empty() {
             return Err(if detail {
-                Error::NotFound
+                // 详情请求的主体授权集合为空：对外仍按 404 返回，审计记为 denied + authz。
+                Error::NotAuthorized
             } else {
                 Error::Forbidden
             });
