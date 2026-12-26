@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from genie.agents.definition import load_agent
+from genie.agents.definition import AgentInvalid, load_agent, validate_agent
 from genie.agents.registry import AgentRegistry
 from genie.backends.duckdb_backend import DuckDbBackend
 from genie.backends.seed import seed_demo_db
@@ -63,6 +65,119 @@ example_sql:
     )
     with pytest.raises(ValueError):
         load_agent(tmp_path / "agent.yaml", catalog)
+
+
+def _definition_with_joins(joins: str, tables: str = "[sales.orders, sales.customers]") -> str:
+    return f"""
+id: sales
+name: 销售
+description: 销售域
+tables: {tables}
+knowledge_store:
+  joins:
+{joins}
+"""
+
+
+@pytest.mark.parametrize(
+    "joins",
+    [
+        "  - {left: sales.orders.customer_id, right: sales.customers.id}",
+        "  - {left: sales.orders, right: sales.customers}",
+    ],
+    ids=["table.column", "table-only"],
+)
+def test_load_agent_accepts_joins_over_the_agents_tables(tmp_path, catalog, joins):
+    (tmp_path / "agent.yaml").write_text(_definition_with_joins(joins), encoding="utf-8")
+    agent = load_agent(tmp_path / "agent.yaml", catalog)
+    assert len(agent.knowledge_store.joins) == 1
+
+
+def test_load_agent_rejects_join_table_outside_agent_tables(tmp_path, catalog):
+    (tmp_path / "agent.yaml").write_text(
+        _definition_with_joins(
+            "  - {left: sales.orders.customer_id, right: sales.customers.id}",
+            tables="[sales.orders]",
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(AgentInvalid) as excinfo:
+        load_agent(tmp_path / "agent.yaml", catalog)
+    assert excinfo.value.errors == [
+        {
+            "loc": ["knowledge_store", "joins", 0, "right"],
+            "message": "关联关系引用了 agent 之外的表：sales.customers",
+            "type": "value_error",
+        }
+    ]
+
+
+def test_load_agent_rejects_join_column_missing_from_catalog(tmp_path, catalog):
+    (tmp_path / "agent.yaml").write_text(
+        _definition_with_joins("  - {left: sales.orders.nope, right: sales.customers.id}"),
+        encoding="utf-8",
+    )
+    with pytest.raises(AgentInvalid) as excinfo:
+        load_agent(tmp_path / "agent.yaml", catalog)
+    assert excinfo.value.errors == [
+        {
+            "loc": ["knowledge_store", "joins", 0, "left"],
+            "message": "列不存在：sales.orders.nope",
+            "type": "value_error",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "side",
+    ["", "sales..id", "sales.orders.id.extra", "sales.orders .id", "sales orders.id"],
+)
+def test_load_agent_rejects_malformed_join_side(tmp_path, catalog, side):
+    (tmp_path / "agent.yaml").write_text(
+        _definition_with_joins(f"  - {{left: {json.dumps(side)}, right: sales.customers.id}}"),
+        encoding="utf-8",
+    )
+    with pytest.raises(AgentInvalid) as excinfo:
+        load_agent(tmp_path / "agent.yaml", catalog)
+    assert excinfo.value.errors == [
+        {
+            "loc": ["knowledge_store", "joins", 0, "left"],
+            "message": f"关联关系格式不对：{side}（应为 <表> 或 <表>.<列>）",
+            "type": "value_error",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "knowledge_store",
+    ["", "knowledge_store: {}\n", "knowledge_store:\n  joins: []\n"],
+    ids=["absent", "empty", "no-joins"],
+)
+def test_load_agent_without_joins_is_unchanged(tmp_path, catalog, knowledge_store):
+    (tmp_path / "agent.yaml").write_text(
+        f"""
+id: sales
+name: 销售
+description: 销售域
+tables: [sales.orders]
+{knowledge_store}""",
+        encoding="utf-8",
+    )
+    agent = load_agent(tmp_path / "agent.yaml", catalog)
+    assert agent.knowledge_store.joins == []
+
+
+def test_validate_agent_without_catalog_skips_join_checks():
+    agent = validate_agent(
+        {
+            "id": "sales",
+            "name": "销售",
+            "description": "销售域",
+            "tables": ["sales.orders"],
+            "knowledge_store": {"joins": [{"left": "sales.orders.nope", "right": "hr.employees"}]},
+        }
+    )
+    assert agent.knowledge_store.joins[0].left == "sales.orders.nope"
 
 
 def test_context_selects_relevant_tables_and_examples(catalog):
