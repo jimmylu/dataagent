@@ -9,6 +9,7 @@
 > 修订记录（第二轮）：2026-12-26 吸收**安全与治理工程师的 9 项安全要求 + H6305 命名检查**（落到 §3.1 新增字段、§3.3、§3.4 迁移记录、§3.5、§4.3、§4.4、§5.2、§5.3、§5.4、§5.5、§6.1、§6.2、§7.2）。**仍待会签项见 §7.3。** 安全侧后续独立交付 `config/audit/event-vocabulary.json`，本文只引用、不代写内容。
 > 修订记录（第三轮）：2026-12-26 按**数据架构师的 5 项语义裁决与两条必改**修订（对应冻结门禁草案的第四轮）。裁决 1（`metric_source` 五取值、`authoritative` 规则、冻结按字段 / 口径归属按内容）落到 §3.1、§3.4、新增 §3.6、§4.1；裁决 2（`asset.version` 后端权威、`version_source` 三取值含 `backend_partial`、新增 `query_id` 与 `action`、`error_code` 举例、`sql_ref.asset_ref` 轻量引用）落到 §2、§3.1、§3.4、§3.6、§5.2、§5.3；裁决 5（与 ADR-009 的边界）落到 §8。**必改二**：本文引用的两份安全侧草案在本分支不存在，已改为「安全侧交付物（未入库），路径待入库」，**不代写、不从别处搬运**（第 6 行、§3.3、§8）。§7.3 的数据架构师项相应缩减。**双签口径不变**：产品负责人 + 数据架构师（项目经理裁定）。
 > 修订记录（第四轮）：2026-12-26 按 **ADR-009（`docs/decisions/009-conflict-detection-and-version-negotiation.md`，草案，数据架构师主笔，分支 `jimmylu/docs-adr-009-conflict-detection` @ `61f60b6`/`092af98`，未推送）**对齐——① **实现状态统一标注为「草案，尚未实现」**（本文未合入 main；`config/audit/event-vocabulary.json` 等安全侧交付物未入库；本文所有字段、日志、指标端点、correlation 传递路径均为待实现），落到新增的「实现状态」块与 §0；② **跨层检测的前置口径对齐**（ADR-009 决策 7）：**L2 跨层检测待前置满足后启用**（前置＝跨层合同 v0.1 定稿含口径只读端点 + metric_view 作为一类资产进目录），**过渡期只做 L1 平台侧自检**，落到 §3.6、§4.1、§5.2、§8；③ **L0/L1/L2 命名冲突消歧**：本文的 L0/L1/L2 是**留存层级**，ADR-009 的 L1/L2 是**检测分级**，同名不同义，落到 §5.2。
+> 修订记录（第五轮）：2026-12-26 按**安全与治理工程师的基线更正与三条发现**修订——① **授权调用点基线更正为 16 处**（不是 12 处；12 是入口路径数），键为「文件 + 所在符号 + 被调用者」、**不含行号**，口径用**集合相等**（增减都失败，**减少同样是失败**），落在同批冻结门禁草案；② **扫描类门禁遇到无法解析的文件必须判失败**（不得静默跳过），并写明解析器版本必须与 `requires-python` 一致；③ **新增「判定原因」字段** `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 vs 校验类的可还原分类），落到 §3.1、§3.3、§3.4、§3.5、§5.5、§7.2、§7.3——根因事实：`src/genie/api/queries.py:12-17` 的 `_refusal` 只按 `exc.table in catalog` 分流，**丢弃了 `SqlGuardError.reason`**，导致 `UNKNOWN_TABLE` 混装 `not_available`（授权）与 `unknown_table`（校验）、`FORBIDDEN` 混装 `not_authorized` 与 `not_available`；④ **引用安全侧已交付的词表与不变式**（`config/audit/event-vocabulary.json`、`config/audit/code-mapping.md`、`tests/test_audit_vocabulary.py`、**INV-11**），**删除本草案自拟的 `error_class` 子类初值表**（取值集合一律以词表为准，不另立一套）；已核对这三个文件**在本分支不存在**，按前几轮做法写成「安全侧交付物（未入库），路径待入库」，不代写、不搬运。
 
 ---
 
@@ -28,6 +29,7 @@
 | 10 | 已吸收安全与治理工程师 2026-12-26 的 9 项安全要求与 H6305 命名检查：指纹用 HMAC-SHA256 + 每部署密钥、L1 留存边界与 30/180 天、拒绝事件不带对象全名、身份切换 `session_ref`/`session_source`、`header-demo` 落 `end_user` 的四条与机器不变式、审计写入可靠性三类、`/metrics` 管理监听与日志分离、词表与机器不变式、422/401/403/5xx 进审计；已定项见 §7.2 | 已定（安全侧） |
 | 11 | 已按数据架构师 2026-12-26 的语义裁决修订：`metric_source` 五取值与「唯一权威 = `backend_published_model` + `asset.version` 齐备」、`unknown` 不得与 `authoritative: true` 并存、退役后两个平台取值必须为 0 事件但**不得删枚举**；`asset.version` 产生方改为后端权威、平台恒填 `version_source: missing` 且不得自造版本、新增 `version_source: backend_partial`；字段表补 `query_id` 与 `action`；`error_code` 保留后端实际错误码；`sql_ref.asset_ref` 明确为轻量引用、不得用于 L2 口径解释；规则见 §3.6 | 已裁决（数据架构师） |
 | 12 | **实现状态：草案，尚未实现**（与 ADR-009 统一标注）。本文未合入 main；`config/audit/event-vocabulary.json` 与安全侧交付物**未入库**；本文所有字段、结构化日志、`/metrics` 端点、correlation id 传递路径都是**待实现**，不是当前已生效的行为。**跨层检测按 ADR-009 决策 7 对齐**：检测 L2 待前置满足后启用（跨层合同 v0.1 定稿含口径只读端点 + metric_view 进目录），**过渡期只做检测 L1 平台侧自检**；本文的留存层 L0/L1/L2 与 ADR-009 的检测 L1/L2 **同名不同义**（§5.2） | 事实 + 约束 |
+| 13 | **拒绝性质必须可还原**：新增 `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 vs 校验类的可还原分类）；`error_class` **必须由 `decision_reason` 推导、不得由 `error_code` 推导**（`error_code` 混装）；`outcome != success` 时两者必须非空；授权拒绝优先于其他失败的不变式仍然成立；**INV-11**：归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404。取值集合一律以安全侧词表为准，**本草案自拟的 `error_class` 子类初值表已删除** | 已定（安全侧） |
 
 **实现状态（与 ADR-009 统一标注：草案，尚未实现）**
 
@@ -99,8 +101,10 @@
 | `metric_source` | enum `backend_published_model`/`platform_metric_expression`/`platform_context_only`/`platform_freeform_sql`/`unknown` | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1（五取值）**：`backend_published_model`（唯一权威）；`platform_metric_expression`（平台侧**含口径**的来源：`sql_expressions`、`instructions` 中的口径规则、`trusted_assets` 中决定数字怎么算的部分）；`platform_context_only`（平台侧**不含口径**的来源：`synonyms` 的纯术语项、`joins`、`column_values`、`tables`、`name`、`description`、纯参数化可信资产、示例与基准题的非口径部分）；`platform_freeform_sql`（SQL 工作区人写 SQL）；`unknown`。规则见 §3.6 |
 | `authoritative` | bool | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1**：后端 `backend_published_model` 且 `asset.version` 齐备（至少 `revision` + `publication`）才可为 `true`；**平台任何取值都不得 `authoritative: true`**；**`unknown` 不得与 `authoritative: true` 并存**。平台过渡期直连路径恒 `false`（见 §4.1、§3.6） |
 | `outcome` | enum `success`/`denied`/`rejected`/`failed`/`cancelled`/`timeout`/`unauthenticated` | 必填 | 两侧各自 | 平台 `result=success` → `success`；`result=failure` → 先填 `failed` + `error_class: "unclassified"`（现状只有自由文本）；查询历史 `status=rejected` → `rejected`；后端 `outcome` 是结果词（`accepted`/`success`）→ `success`，是错误码 → 按码映射到 `denied`/`failed` 并把原值放 `error_code`。**安全要求 8**：新增 `unauthenticated`（对应 401），词表与不变式见 §3.5 |
-| `error_class` | enum（受控词表，安全侧维护） | 必填（`outcome != success`） | 两侧各自 | 平台 guard 判定码映射到子类（`src/genie/policy/sql_guard.py`）；无法判定填 `unclassified`（必须计数 `events_unclassified_total` 并有归零计划）。**安全要求 8**：授权类 `not_authorized`/`not_available`/`policy_blocked`/`forbidden`；校验类 `parse_error`/`multiple_statements`/`not_readonly`/`unknown_table`/`invalid_request`；其余为执行失败。词表落点 `config/audit/event-vocabulary.json`（安全侧交付） |
+| `error_class` | enum（受控词表，安全侧维护） | 必填（`outcome != success`） | 两侧各自 | **取值集合以安全侧词表为准，本文不列初值、不另立一套**（`config/audit/event-vocabulary.json`，安全侧交付、**未入库**；映射见 `config/audit/code-mapping.md`）。**必须由 `decision_reason` 推导，不得由 `error_code` 推导**（`error_code` 混装，见 `decision_reason` 行）。无法判定时按词表规定的未分类取值处理，并计数 `events_unclassified_total`、有归零计划 |
 | `error_code` | string | 可选 | 两侧各自 | **数据架构师裁决 2**：后端保留 `metric.events.outcome` 的**实际错误码**（如 `RESOURCE_LIMIT`）；`ROW_LIMIT` / `BYTE_LIMIT` **只在独立查询路径**（`/v1/query/{source}/{id}`）出现，不属受管审计事件。平台保留 `ApiError.code` |
+| `decision_reason` | string（安全侧词表受控取值） | 必填（`outcome != success`） | 两侧各自 | **安全与治理工程师，2026-12-26**：**guard 的判定原因本身**，用于**还原拒绝性质**——只落 `error_code` 无法还原。平台填 `SqlGuardError.reason` 原值（`src/genie/policy/sql_guard.py` 现有六个取值：`parse_error` / `multiple_statements` / `not_readonly` / `not_available` / `not_authorized` / `unknown_table`）；后端填其等价原因。**取值集合以安全侧词表为准，本文不另立一套**。**现状根因（事实）**：`src/genie/api/queries.py:12-17` 的 `_refusal` 只按 `exc.table in catalog` 分流成 `UNKNOWN_TABLE`(422) / `FORBIDDEN`(403)，**丢弃了 `exc.reason`**——因此 `UNKNOWN_TABLE` 混装 `not_available`（授权）与 `unknown_table`（校验），`FORBIDDEN` 混装 `not_authorized` 与 `not_available` |
+| `decision_class` | enum（安全侧词表受控取值） | 必填（`outcome != success`） | 两侧各自 | **安全与治理工程师，2026-12-26**：**授权类 vs 校验类的可还原分类**（语义上区分「授权类 / 校验类 / 执行失败」）。取值与安全侧词表中 `error_class` 的**分组**一一对应（授权类 ↔ 授权子类、校验类 ↔ 校验子类、执行失败 ↔ 执行失败），**不新增独立取值集**；**具体取值集合由 `config/audit/event-vocabulary.json` 定义，本文不列初值**。与 `outcome` / `error_class` / `error_code` 的关系见 §3.5 |
 | `duration_ms` | int ≥ 0 | 必填（数据访问类） | 两侧各自 | 平台沿用 `elapsed_ms`；后端沿用 `duration_ms` |
 | `duration_scope` | enum `request`/`transaction` | 必填（数据访问类） | 两侧各自 | 现状各自如实填（后端 `record_failure` 传请求总耗时、`mark` 走数据库默认事务内耗时）；统一后才能做跨层耗时对比 |
 | `row_count` | int 或 null | 可选 | 两侧各自 | 平台：SQL 工作区有；问数、仪表盘、目录样例、评测现状无 → `null`；后端：受管查询响应可给，过渡期允许 `null` |
@@ -130,14 +134,14 @@
 |---|---|---|
 | `subject` | `end_user` + `end_user_source` | **安全要求 8（已定）**：命名统一采纳 `end_user`；安全侧草案的 `subject` **作废** |
 | `actor` | `actor`（`kind`/`name`/`producer`/`principal_kind`） | **已裁决（裁决 5）**：`actor.kind` = `principal`（平台）或 `service`（后端）；本轮不改后端列名。安全草案若也用 `actor` 承载最终用户，需按同一 `kind` 词表对齐 |
-| `decision` + `result` | `outcome` + `error_class` + `error_code` | **安全要求 8（已定）**：采纳 `outcome` + `error_class` + `error_code`；安全侧草案的 `decision` + `result` **作废**。机器不变式见 §3.5 |
+| `decision` + `result` | `outcome` + `error_class` + `error_code` + **`decision_reason` + `decision_class`** | **安全要求 8（已定）**：采纳 `outcome` + `error_class` + `error_code`；安全侧草案的 `decision` + `result` **作废**。**本轮新增** `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 / 校验类的可还原分类），因为只落 `error_code` 无法还原拒绝性质（§3.1、§3.5） |
 | `scope` | `row_count` / `byte_count` / `truncated` / `limit_hit` / `mask_applied` / `masked_column_count` | **安全要求 8（已定）**：`scope` **只作聚合名**，不作为字段名；具体字段如左 |
 | `action`（受控词表） | `event_type` + 保留原 `action` | 本草案要求 `event_type` 必填、原 `action` 作为来源字段保留（不丢可追溯性） |
 | `query_ref` | `sql_ref` | **安全要求 8（已定）**：采纳 `sql_ref`；安全侧草案的 `query_ref` **作废**。规范化与指纹要求见 §5.3 |
 | `source` | `actor.producer` + `metric_source` | 本草案把「谁产生」（`actor.producer`）与「口径来源」（`metric_source`）分成两栏 |
 | — | `duration_ms` / `duration_scope` / `clock` / `version_source` / `correlation_source` / `authoritative` | 本草案新增：耗时口径、时钟源、资产版本缺失来源、correlation 来源、权威性标记，都是过渡期诚实标注所必需 |
 
-**词表归属（安全要求 8，已定）**：`event_type` / `outcome` / `error_class` / `error_code` 由**安全与治理工程师维护一份、两侧共用、机器门禁校验**，落点 `config/audit/event-vocabulary.json`（项目经理裁决）。**该文件内容由安全侧交付，本草案不代写。**
+**词表归属（安全要求 8，已定）**：`event_type` / `outcome` / `error_class` / `error_code` / `decision_reason` / `decision_class` 由**安全与治理工程师维护一份、两侧共用、机器门禁校验**，落点 `config/audit/event-vocabulary.json`（项目经理裁决）。**安全侧已交付该文件与 `config/audit/code-mapping.md`（107 行映射，带 `file:line`）、`tests/test_audit_vocabulary.py`（7/7 通过，含变异检查），但在本分支未入库**（`config/` 目前只有 `users.yaml`；`tests/` 下只有 `test_audit.py`）。**本草案只引用，不代写、不从别处搬运**；取值集合一律以词表为准，本文不列初值（§3.5）。
 
 ### 3.4 版本与迁移
 
@@ -171,27 +175,33 @@
 | `0.1.0` | `asset` 的产生方改为**后端权威**；`source_id` 归类为**版本**五元组成员（修正 §2 两行与 §3.1 行的归类不一致） | 数据架构师裁决 2 |
 | `0.1.0` | `error_code` 举例改为后端保留 `metric.events.outcome` 的实际错误码；`ROW_LIMIT` / `BYTE_LIMIT` 只在独立查询路径出现 | 数据架构师裁决 2 |
 | `0.1.0` | `sql_ref.asset_ref` 明确为**轻量引用**，不得用于 L2 口径解释 | 数据架构师裁决 2 |
+| `0.1.0` | **新增字段 `decision_reason`、`decision_class`** | 安全与治理工程师（2026-12-26）：`error_code` 混装 guard 判定原因，拒绝性质不可还原；必须落 guard 判定原因本身与授权/校验分类（§3.1、§3.5） |
+| `0.1.0` | **删除本草案自拟的 `error_class` 子类初值表**（授权类 / 校验类 / 其余 / 未分类四行） | 安全侧词表已交付（`config/audit/event-vocabulary.json`，未入库）；自拟取值等于第二份词表。**取值集合一律以安全侧词表为准**（§3.5） |
 
 【约束】新增字段名与枚举值仍受 §5.5 的 H6305 子串黑名单约束（不得包含 `SELECT`、`definition`、`temporary`、`TOKEN`、`orders` 等）。
 
 ### 3.5 词表与机器不变式（安全与治理工程师，2026-12-26）
 
-**词表**：`event_type` / `outcome` / `error_class` / `error_code` 由安全与治理工程师维护**一份**、两侧共用、机器门禁校验；落点 `config/audit/event-vocabulary.json`（项目经理裁决）。**内容由安全侧交付，本草案不代写**；两侧实现只引用该文件，不得各自维护第二份。
+**词表（安全侧已交付，本分支未入库）**：`event_type` / `outcome` / `error_class` / `error_code` / `decision_reason` / `decision_class` 由安全与治理工程师维护**一份**、两侧共用、机器门禁校验。**安全侧交付物**：
 
-**`outcome` / `error_class` 机器不变式**（安全要求 8）：
+| 交付物 | 状态 | 说明 |
+|---|---|---|
+| `config/audit/event-vocabulary.json` | **安全侧交付物（未入库），路径待入库** | 词表本体；两侧实现只引用，不得各自维护第二份 |
+| `config/audit/code-mapping.md` | **安全侧交付物（未入库），路径待入库** | 107 行映射，带 `file:line` |
+| `tests/test_audit_vocabulary.py` | **安全侧交付物（未入库），路径待入库** | 安全侧报告 7/7 通过，含变异检查 |
 
-1. `outcome = denied` **当且仅当** `error_class` 属授权子类；**授权拒绝优先于其他失败**（同一次请求既越权又执行失败时记 `denied`）。
+**本分支核对结论**：`config/audit/` 与 `tests/test_audit_vocabulary.py` **在本分支不存在**（`config/` 目前只有 `users.yaml`；`tests/` 下只有 `test_audit.py`），在本地任何分支也未找到。**本文只引用，不代写、不从别处搬运**。
+
+**本草案不列词表初值**：原草案自拟的 `error_class` 子类初值表（授权类 / 校验类 / 其余 / 未分类四行）**已删除**——安全侧词表已交付，自拟取值等于第二份词表。**取值集合一律以 `config/audit/event-vocabulary.json` 为准**。
+
+**机器不变式（安全侧词表与不变式，编号以安全侧为准）**
+
+1. `outcome = denied` **当且仅当** `error_class` 属授权子类；**授权拒绝优先于其他失败**（同一次请求既越权又执行失败时记 `denied`）——**本条仍然成立**。
 2. `outcome != success` 时 `error_class` **必须非空**。
-3. 新增 `outcome` 取值 `unauthenticated`（对应 401）。它与不变式 1 并存：401 记 `unauthenticated` 而非 `denied`，但仍受不变式 2 约束（`error_class` 非空）。401 与授权子类的边界在词表定稿时确认。
-
-**`error_class` 子类初值**（安全要求 8）：
-
-| 子类 | 取值 |
-|---|---|
-| 授权类 | `not_authorized`、`not_available`、`policy_blocked`、`forbidden` |
-| 校验类 | `parse_error`、`multiple_statements`、`not_readonly`、`unknown_table`、`invalid_request` |
-| 其余 | 记为执行失败（`outcome` 为 `failed`/`timeout`/`cancelled` 等） |
-| 未分类 | `unclassified` **允许但必须计数** `events_unclassified_total`，并有归零计划 |
+3. `outcome` 含 `unauthenticated`（对应 401）；它与不变式 1 并存：401 记 `unauthenticated` 而非 `denied`，但仍受不变式 2 约束。
+4. **新增（判定原因）**：`outcome != success` 时 `decision_reason` 与 `decision_class` **必须非空**——否则拒绝性质不可还原。
+5. **新增（推导方向）**：`error_class` **必须由 `decision_reason` 推导，不得由 `error_code` 推导**（`error_code` 混装，见 §3.1 `decision_reason` 行）；`decision_class` 为授权类 **当且仅当** `error_class` 属授权子类。
+6. **INV-11（安全侧已认可）**：**归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404**（对外不泄露对象是否存在，事件层必须如实记授权拒绝）。
 
 **`end_user` 机器不变式**（安全要求 5）：`end_user.id` 非空**当且仅当** `end_user_source != absent`；后端过渡期 `end_user: null` + `end_user_source: absent`；**不得**用共享 Bearer 或目录身份填 `end_user`；后端事件里 `end_user.id` **不得等于** `actor.name`（安全侧原文写作 `actor.principal`，对应本草案裁决 5 后的 `actor.name`）。
 
@@ -374,6 +384,7 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 **本轮（数据架构师裁决 1、2）新增字段与枚举值的自查**
 
 - 新增字段名 `query_id`、`action`，新增枚举值 `version_source: backend_partial`，`metric_source` 的五个取值 `backend_published_model` / `platform_metric_expression` / `platform_context_only` / `platform_freeform_sql` / `unknown`——**均不含** `SELECT`、`definition`、`temporary`、`TOKEN`、`PEER`、`OTHER`、`MARKER`、`BEARER`、`lab.sales`、`orders`、`uc-reader-token`、`stock_detail`。
+- 本轮新增字段名 `decision_reason`、`decision_class`——**均不含**黑名单子串；平台侧现有 guard 判定原因取值（`parse_error` / `multiple_statements` / `not_readonly` / `not_available` / `not_authorized` / `unknown_table`）**也均不含**黑名单子串。**`decision_class` 的取值集合由安全侧词表定义**，入库前必须重跑本自查。
 - 同批冻结门禁草案新增的 `sequence_sha256` 与 `semantic_parts` 取值（如 `select-list`）**只存在于 `config/freeze/` 基线**，**不进事件层、不进任何被 H6305 断言覆盖的序列化输出**；若将来要进事件层，取值必须改为不含黑名单子串的写法（见该草案 §3.2）。
 
 **已识别的冲突（待安全与治理工程师裁决，见 §7.3）**：`action` 字段按裁决 2 落「来源动作原值」，而平台侧现有动作名含 `agent.get_definition` / `agent.update_definition`（`src/genie/actions/agents.py:342,353`），其中 `definition` **命中 H6305 黑名单子串**。若跨层统一后平台事件的 `action` 原值进入被 H6305 断言覆盖的序列化输出，`audit_and_status` 会红。两条候选处置：① 事件层 `action` 只落受控词表映射值（`event_type` 已承担映射），原值不进后端审计读出；② H6305 断言的作用域明确排除 `action` 字段。**本草案不替安全侧决定**，过渡期先按「`action` 原值不得进后端审计序列化输出」记录为约束。
@@ -478,7 +489,7 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 | 5 header-demo 落 `end_user` | 四条同时满足（`end_user_source: "header-demo"` + `auth` 标未认证；消费者先判 `== "sso"` 才能当已认证；治理页显示来源并标「未认证」；不得作为「越权为 0」验收或对外承诺依据）；机器不变式（`end_user.id` 非空 ⟺ `end_user_source != absent`；后端 `null` + `absent`；不得用共享 Bearer 或目录身份填；后端 `end_user.id` 不得等于 `actor.name`） | §3.1 `end_user`、`end_user_source` 行；§3.5 |
 | 6 审计写入可靠性 | 按动作类型三种：状态变更类失败即回滚；数据访问类先落盘再返回、sink 不可用 fail-closed 拒绝服务；只读元数据浏览允许写失败后告警计数但必须进 `/metrics` 与 readiness。平台现状三条都不符，属行为变更，**排期见 item 41** | §4.4 |
 | 7 `/metrics` 与日志 | `/metrics` 单独管理监听（`127.0.0.1` 或内网）+ 运维凭据、不上用户面端口，同进程时要求运维 bearer 且不进 CORS；标签禁高基数且标签值不得含对象名、用户 id、SQL 片段；日志不放 `sql_ref.fingerprint`；`message` 不得含令牌、SQL 原文、对象全名；审计不得只经应用日志留存（落盘与日志分离）；日志外发第三方需批准 | §6.1、§6.2 |
-| 8 词表 | `event_type`/`outcome`/`error_class`/`error_code` 由安全侧维护一份、两侧共用、机器门禁校验，落点 `config/audit/event-vocabulary.json`（项目经理裁决，**内容由安全侧交付**）；命名采纳 `end_user`、`outcome`+`error_class`+`error_code`、`sql_ref`，安全侧 `subject`、`decision`+`result`、`query_ref` 作废，`scope` 只作聚合名；三条机器不变式；子类初值；`unclassified` 允许但必须计数 `events_unclassified_total` 并有归零计划；数据访问类补 `mask_applied`、`masked_column_count`、`policy_version` | §3.1 `outcome`、`error_class` 与三个新字段行；§3.3 对齐表与词表归属段；§3.5；§6.2 指标集 |
+| 8 词表 | `event_type`/`outcome`/`error_class`/`error_code` 由安全侧维护一份、两侧共用、机器门禁校验，落点 `config/audit/event-vocabulary.json`（项目经理裁决，**内容由安全侧交付**）；命名采纳 `end_user`、`outcome`+`error_class`+`error_code`、`sql_ref`，安全侧 `subject`、`decision`+`result`、`query_ref` 作废，`scope` 只作聚合名；机器不变式；`unclassified` 允许但必须计数 `events_unclassified_total` 并有归零计划；数据访问类补 `mask_applied`、`masked_column_count`、`policy_version`。**本轮更新**：安全侧已交付 `config/audit/event-vocabulary.json`、`config/audit/code-mapping.md`（107 行映射，带 `file:line`）、`tests/test_audit_vocabulary.py`（7/7 通过，含变异检查）——**本分支未入库**，本文只引用、不代写；**本草案自拟的 `error_class` 子类初值表已删除**（取值集合一律以词表为准）；新增 `decision_reason` / `decision_class` 两个字段与对应不变式（含 **INV-11**：归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404） | §3.1 `outcome`、`error_class`、`decision_reason`、`decision_class` 与三个新字段行；§3.3 对齐表与词表归属段；§3.4 迁移记录；§3.5；§5.5 自查；§6.2 指标集 |
 | 9 拒绝类事件覆盖 | 运行时 422、401、403、5xx 都要进审计；拒绝事件可做有界聚合或限流但不得完全不记；建议单列 `guard_pass_backend_rejected_total` | §4.3 拒绝行；§6.2 指标集 |
 | H6305 命名 | 安全侧新增字段不含黑名单子串；`statement_kind`/`single-select` 改名 `query_shape`/`single`；本草案全部字段名与枚举值自查通过 | §5.5 自查块；§3.4 迁移记录 |
 
@@ -494,6 +505,8 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 6. `events_unclassified_total` 的归零计划（目标值与期限）。
 7. 审计可靠性改造（安全要求 6）的排期在 item 41，本草案只记录语义。
 8. **`action` 字段与 H6305 黑名单的冲突**（本轮新增字段引入，见 §5.5 末段）：平台动作名 `agent.get_definition` / `agent.update_definition` 含黑名单子串 `definition`。处置二选一——① `action` 只落受控词表映射值、原值不进后端审计读出；② H6305 断言作用域明确排除 `action`。过渡期先按①记录为约束。
+9. **`decision_class` 是否作为独立字段**（本轮新增）：本文按「授权类 / 校验类 / 执行失败」的可还原分类单列一个字段，取值与 `error_class` 的分组一一对应；是否折叠进 `error_class`（只保留 `decision_reason`）由安全侧词表定稿决定。**本文不另立取值集**。
+10. **平台 `_refusal` 丢弃 `exc.reason` 的修复归属**（事实：`src/genie/api/queries.py:12-17`）：要落 `decision_reason` 就必须让 `_refusal` 保留 `SqlGuardError.reason`；这是**代码变更**，本轮不改代码，归属待定（建议随审计可靠性改造 item 41 或平台审计切片）。
 
 **数据架构师**
 
