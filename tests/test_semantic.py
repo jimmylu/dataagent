@@ -3,7 +3,7 @@ import pytest
 from genie.agents.definition import load_agent
 from genie.agents.registry import AgentRegistry
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import seed_demo_db
+from genie.backends.seed import DEMO_AS_OF, seed_demo_db
 from genie.semantic.context import select_context
 from tests.agents_dir import agents_dir_with_sales_only
 
@@ -11,7 +11,7 @@ from tests.agents_dir import agents_dir_with_sales_only
 @pytest.fixture
 def catalog(tmp_path):
     path = tmp_path / "demo.duckdb"
-    seed_demo_db(path)
+    seed_demo_db(path, today=DEMO_AS_OF)
     return DuckDbBackend(path).tables()
 
 

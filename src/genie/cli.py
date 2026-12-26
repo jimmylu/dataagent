@@ -8,7 +8,7 @@ import uvicorn
 from genie.agents.definition import AgentDefinition
 from genie.agents.registry import AgentRegistry
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import seed_demo_db
+from genie.backends.seed import parse_as_of, resolve_as_of, seed_demo_db
 from genie.config.models import build_model
 from genie.config.settings import Settings, load_settings
 from genie.evals.runner import accuracy, report, run_benchmarks
@@ -185,11 +185,22 @@ def agent(
 
 
 @app.command()
-def seed() -> None:
+def seed(
+    as_of: str | None = typer.Option(
+        None,
+        "--as-of",
+        help="数据截止日期 YYYY-MM-DD；缺省取 GENIE_SEED_AS_OF，再缺省取今天",
+    ),
+) -> None:
     """Create the demo DuckDB database."""
     path = _settings().db_path
-    seed_demo_db(path)
-    typer.echo(f"seeded {path}")
+    try:
+        anchor = resolve_as_of(parse_as_of(as_of) if as_of else None)
+    except ValueError as exc:
+        typer.echo(f"无效的日期：{exc}")
+        raise typer.Exit(code=1) from exc
+    seed_demo_db(path, today=anchor)
+    typer.echo(f"seeded {path} (as of {anchor.isoformat()})")
 
 
 @app.command("agents")
