@@ -18,7 +18,7 @@
 
 ## 1. 会签与裁决（[无依赖]，阻塞相关切片）
 
-- [ ] 1.1 O1 会签：不可见资产详情返回 403 还是 404、血缘中不可见资产的呈现方式（安全与治理工程师）。验证：结论写入 `design.md` 的 O1，S2 与 S4 的对应任务按结论实现。
+- [ ] 1.1 O1 落实（已裁决，安全与治理工程师已会签）：不可见资产详情统一 404、响应体与「确实不存在」完全一致，审计记 `denied` + `authz` + `not_authorized`，先判权限后给原因；可见但无读权限 403 记 `denied` + `authz` + `forbidden`；血缘与「被谁引用」里的不可见资产不显示、不计数、不占位。验证：结论已写入 `design.md` 的 O1；S2、S3、S4 的对应任务按结论实现。
 - [ ] 1.2 O7 落实：`instructions` 过渡期整字段只读；解冻顺序由 ADR-009 或迁移计划写明，解冻由产品负责人确认（产品侧已裁决，待数据架构师会签）。验证：S1 按结论实现整字段只读；解冻前有产品负责人的确认记录。
 - [ ] 1.3 O2 落实（已裁决）：显示名与口径说明归后端模型定义、随 revision 发布，范围含视图级与维度、度量级（ADR-009 决策 4，会签意见已采纳），平台按名称 + revision 引用、不维护映射表；过渡期若后端定义层短期不能扩，平台侧映射表只含「后端限定名 → 显示名」，不得含口径结构与口径说明，后端限定名或 revision 变化即失效。验证：S3 按结论实现。
 - [ ] 1.4 O3 裁决：平台引用 metric_view 是否固定 revision（数据架构师）。验证：结论写入 `design.md` 的 O3，S7 按结论实现。
@@ -35,7 +35,7 @@
 - [ ] 2.1 动作层拒绝八个被冻结字段的写入（`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`）：`agent.set_knowledge` 的 `sql_expressions`、`synonyms`、`joins`、`column_values`，`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save` 中与已保存定义不同的被冻结字段；三条删除动作 `agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark` 同样被拒（删除视同修改冻结字段，O18 已裁决）。验证：`uv run pytest` 覆盖每条写路径至少一条、每个被冻结字段至少一条被拒用例，三条删除动作各至少一条被拒用例（分别针对 `example_sql`、`trusted_assets`、`benchmarks`）；被冻结字段未变时保存仍成功，没有删除请求时三条删除动作不受影响（不因冻结报错，已有内容保留可读）；`joins` 与 `column_values` 的写入路径逐条点名覆盖——(1) `agent.set_knowledge` 的 `joins` 与 `column_values` 参数（`src/genie/actions/agents.py` 的 `SetKnowledge` 与 `_set_knowledge`，对 `knowledge_store` 做局部 update）；(2) `agent.update_definition` 的 `changes.knowledge_store`（整字段替换，会一并改写 `joins` 与 `column_values`）；(3) `agent.save` 传入完整 `definition`（含 `knowledge_store`）；(4) 不传 `definition` 的 `agent.save` 保存的是草稿，被冻结字段与已保存定义不同即拒绝。
 - [ ] 2.2 直接写存储的草稿路由拒绝八个被冻结字段的变更（草稿路由写整份定义，`knowledge_store.joins` 与 `knowledge_store.column_values` 的变更也在内）。验证：`uv run pytest` 每个被冻结字段各有一条草稿路由被拒用例。
 - [ ] 2.3 前端八个被冻结字段只读并说明原因（`web/src/features/agents/knowledge-section.tsx` 的 `knowledge_store.joins`、`knowledge_store.column_values`、`definition-form.tsx`）。验证：`cd web && pnpm test` 断言每个被冻结字段不可编辑且显示说明。
-- [ ] 2.4 被冻结字段的写入被拒进入审计，含动作与所针对的资源。验证：`uv run pytest` 断言审计新增失败记录。
+- [ ] 2.4 被冻结字段的写入被拒进入审计，含动作与所针对的资源，记 `rejected` + `state`（冻结是状态闸门，INV-15；主体无写权限才是 `denied` + `authz`）。验证：`uv run pytest` 断言审计新增 `rejected` + `state` 记录。
 - [ ] 2.5 已有被冻结字段的内容保留可读，不被删除。验证：`uv run pytest` 断言打开已有定义时八个被冻结字段仍可见。
 
 ## 3. S2 目录资产模型、数据来源与身份过滤（[合同] + [身份]）→ MV-A1、MV-A3、MV-A7

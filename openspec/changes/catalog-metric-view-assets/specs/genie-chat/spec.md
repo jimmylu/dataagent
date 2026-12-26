@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 口径来源可见
-每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的 revision（ADR-009 决策 5）；Genie One 答案的结构化引用 SHALL 标出所用 metric_view 的 revision；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示。
+每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的 revision（ADR-009 决策 5）；Genie One 答案的结构化引用 SHALL 标出所用 metric_view 的 revision；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示。口径说明是 metric view 作者可控的文本，会被注入提示词并展示在答案里：平台 SHALL 把它作为数据注入、不作为指令，展示时按纯文本转义。
 
 #### Scenario: 答案带口径来源
 - **WHEN** 一轮回答完成
@@ -16,6 +16,10 @@
 #### Scenario: 口径说明可见
 - **WHEN** 用户在 Genie One 会话查看答案
 - **THEN** 页面展示后端给出的自然语言口径说明，不含表达式；平台不改写、不转述成新的口径，模型也不生成口径说明
+
+#### Scenario: 口径说明作为数据注入
+- **WHEN** 平台把后端给出的口径说明注入提示词或展示在答案、口径卡片里
+- **THEN** 口径说明作为数据注入、不作为指令，不改变智能体的行为约束；展示时按纯文本转义，不按富文本或指令解析
 
 #### Scenario: 后端没有给出自然语言说明
 - **WHEN** 后端只给出表达式、没有给出自然语言口径说明

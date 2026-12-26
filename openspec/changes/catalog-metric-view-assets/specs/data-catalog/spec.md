@@ -41,7 +41,7 @@
 - **THEN** 该 metric_view 不出现在列表中
 
 ### Requirement: metric_view 详情
-metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构：每个度量与维度 SHALL 显示显示名、口径说明（comment）、同义词、格式、类型、表达式；表达式与口径说明由后端提供、只读展示，平台不得转述或生成，缺项 SHALL 显示「未提供」；详情 SHALL 显示后端限定名与显示名、revision 与发布时间（publication）、发布状态、来源表、血缘与「被谁引用」；每个度量与维度的全限定名 SHALL 可复制，供 SQL 工作区的受管查询引用。
+metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构：每个度量与维度 SHALL 显示显示名、口径说明（comment）、同义词、格式、类型、表达式；表达式与口径说明由后端提供、只读展示，平台不得转述或生成，缺项 SHALL 显示「未提供」；口径说明 SHALL 按纯文本转义展示、作为数据不作为指令（完整表述见 `genie-chat` 规格的「口径来源可见」）；详情 SHALL 显示后端限定名与显示名、revision 与发布时间（publication）、发布状态、来源表、血缘与「被谁引用」；每个度量与维度的全限定名 SHALL 可复制，供 SQL 工作区的受管查询引用。
 
 #### Scenario: 查看详情
 - **WHEN** 用户打开一个 metric_view
@@ -57,7 +57,7 @@ metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构�
 
 #### Scenario: 字段位只读
 - **WHEN** 用户在详情查看某个度量或维度的表达式或口径说明
-- **THEN** 页面只读展示后端给出的内容，不提供编辑入口；平台不改写、不转述，模型也不生成口径说明或表达式
+- **THEN** 页面只读展示后端给出的内容，不提供编辑入口；平台不改写、不转述，模型也不生成口径说明或表达式；口径说明按纯文本转义展示，作为数据不作为指令
 
 #### Scenario: 全限定名可复制
 - **WHEN** 用户在某个度量或维度上点击复制全限定名
@@ -100,7 +100,7 @@ metric_view 详情 SHALL 把「被谁引用」作为正式关系展示：列出�
 
 #### Scenario: 引用方不可见
 - **WHEN** 某个引用方不在当前身份的可见范围内
-- **THEN** 页面不显示该引用方的任何内容；具体呈现方式待安全与治理工程师会签（开放问题 O1）
+- **THEN** 页面不显示该引用方的任何内容，不计数、不占位（O1 已裁决）
 
 ### Requirement: metric_view 版本
 metric_view 详情 SHALL 能浏览该 metric_view 的版本列表并查看指定版本的口径结构，当前发布版本 SHALL 有标识。
@@ -134,7 +134,7 @@ metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游�
 
 #### Scenario: 血缘含不可见资产
 - **WHEN** 血缘中引用了当前身份不可见的资产
-- **THEN** 页面不显示该资产的任何内容；具体呈现方式待安全与治理工程师会签（开放问题 O1）
+- **THEN** 页面不显示该资产的任何内容，不计数、不占位（O1 已裁决）
 
 ### Requirement: 按最终用户身份过滤
 目录的列表、检索与详情 SHALL 按最终用户身份过滤；平台只转发身份，不做权限判定。
@@ -149,12 +149,34 @@ metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游�
 
 #### Scenario: 直接访问不可见资产
 - **WHEN** 用户直接打开一个不在本人可见范围内的资产详情
-- **THEN** 页面不显示该资产的任何内容；接口返回 403 还是 404 待安全与治理工程师会签（开放问题 O1）
+- **THEN** 接口统一返回 404，响应体与「确实不存在」完全一致；页面不显示该资产的任何内容；先判权限后给原因，审计记 `denied` + `authz` + `not_authorized`（O1 已裁决）
+
+#### Scenario: 可见但无读权限
+- **WHEN** 用户打开一个在本人可见范围内、但本人没有读权限的资产详情
+- **THEN** 接口返回 403，页面不显示该资产的内容；审计记 `denied` + `authz` + `forbidden`（O1 已裁决）
 
 #### Scenario: 检索不泄露
 - **WHEN** 用户检索一个不在本人可见范围内的资产名称
 - **THEN** 检索结果不出现该资产，也不提示它存在
 
+### Requirement: 目录读取可审计
+目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。事件字段与记录的完整要求见 `governance` 规格的「目录读取可审计」。
+
+#### Scenario: 读取落审计
+- **WHEN** 目录加载列表、详情、版本、血缘或「被谁引用」
+- **THEN** 该次读取落一条 `data.metadata.read` 审计事件
+
+#### Scenario: 读口径结构按数据访问类
+- **WHEN** 目录读取某个 metric_view 已发布 revision 或指定 revision 的口径结构
+- **THEN** 事件 action 为 `read_published_model`，读指定 revision 时事件带 revision；先落盘再返回，审计 sink 不可用时拒绝读取（fail-closed）
+
+#### Scenario: 拒绝读取
+- **WHEN** 一次目录读取被拒绝
+- **THEN** 审计记 `denied` + `authz`；该事件不带资产名与口径来源
+
+#### Scenario: 未认证的读取
+- **WHEN** 一次目录读取没有有效身份
+- **THEN** 审计记 `unauthenticated`；该事件不带资产名与口径来源
 ### Requirement: 语义差异可见
 metric_view 详情 SHALL 显示后端给出的已确认语义差异（DuckDB 与 Spark/Doris）；后端未给出差异判定时 SHALL 显示「未评估」，不得显示「无差异」，不得省略该区块。
 
