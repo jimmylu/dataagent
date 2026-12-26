@@ -1,12 +1,12 @@
 # Databricks 产品对标调研（只读，Free Edition）
 
-> 调研方式：owner 已登录的 Databricks 工作区，GUI 只读巡检（`orca computer`，后台驱动，未升前台）。
-> 调研日期：2026-12-26。事实与推断分开写；没亲眼看到的标「未验证」。
+> 调研方式：owner 已登录的 Databricks 工作区，GUI 只读巡检（`orca computer`，后台驱动；2026-12-27 owner 授权后有两次切到前台打开弹层，见第 14 节）。
+> 调研日期：2026-12-26 至 2026-12-27。事实与推断分开写；没亲眼看到的标「未验证」。
 > 本报告不含 owner 的数据（行数据、邮箱、令牌、连接串、内部主机名），只记界面结构、功能、文案、字段名、URL 路径。
 
 ## 0. 结论速览
 
-> 范围说明：本速览与第 11 节只基于已巡检的第 1、2 节（Genie / Genie Agents）。第 3—10 节（Metric view、Catalog、Genie Code、SQL Editor、Dashboards、AI/ML、权限）**因调研期间 Mac 屏幕锁定未能巡检**，见第 13 节；相关结论待补。
+> 范围说明：本速览与第 11 节基于已巡检的第 1—5、9 节（Genie / Genie Agents / Metric view / Genie Code / Catalog / 顶栏与侧栏入口）。第 6—8、10 节（SQL Editor、Dashboards、AI/ML、权限与身份）只有入口名称，页面内容未巡检，见第 13 节。
 
 1. **事实**：Genie 的资产在界面上叫 `Genie Agent`，入口是侧栏 Analytics → Genie Agents（`/genie`），详情 URL 仍是 `/genie/rooms/<id>`。Databricks 用横幅把 **Genie One** 定位成「面向业务团队的 AI 同事，跨 agent、dashboard、文档的统一对话入口」。
 2. **事实**：agent 的知识上下文是「资产 + 字段级元数据」两层。Resources → Knowledge 里表与 metric view **平级**；点进单资产配置后，metric view 被拆成 **Measures** 与 **Fields** 两组分别治理，字段级有 description、`Synonyms`、`Format assistance`、`Entity matching` 四类标签。
@@ -20,6 +20,12 @@
 10. **事实**：Monitor 的 `Activity digest` 四个指标是 Total questions / Unique users / Thumbs up / Thumbs down（带环比）；`Question history` 按 Conversation type / Rating / Request / User / Status 筛选。
 11. **事实**：拒答没有结构化机制——owner 把「无法计算的口径要说明并给替代分析」写进 instructions；基准里这样答的「毛利率」题被判 `Good`。
 12. **事实**：agent 绑定一个 SQL Warehouse（`Serverless Starter Warehouse`）；Chat 支持附件（CSV、XLSX）；`Connectors` 接外部应用（见到 Slack、Google Drive 图标）。
+13. **事实**：Catalog 侧 metric view 详情页同样按 **Measures (N) / Fields (N)** 分组，表格列 `Name` / `Comment` / `Tags` / `Row details`；Row details 弹层给出 `Type`、`Format`（结构化：类型 + 币种 + 缩写 + 小数位）、`Synonyms`、`Expression` 和复制全限定名。
+14. **事实**：Catalog 侧**没有** Genie 的 `Format assistance` 与 `Entity matching` 两类标签——它们是 Genie 知识配置层的概念；Catalog 的 `Format` 是 metric view YAML 里定义的展示格式。
+15. **事实**：metric view 定义是声明式 YAML（`version` 1.1 / `source` / `joins` / `dimensions` / `measures`，度量项含 `name`、`expr`、`comment`、`display_name`、`format`、`synonyms`）。详情页只有 5 个页签（Overview / Details / Permissions / Lineage / Insights），**没有版本历史、没有 History / Quality / Sample Data**（表详情页有）。
+16. **事实**：权限是 Unity Catalog 的 privilege 模型（`Principal` / `Privilege` / `Object`；`MANAGE` / `MODIFY` / `READ METADATA` / `SELECT`），按 catalog 继承；治理动作名有 `Assign certification`、`Manage access request destinations`、`Create wiki`。Lineage 把下游 `Genie Agent` 列为正式的下游资产类型。
+17. **事实**：Catalog 树里 metric view 与表同在 schema 的 `Tables (N)` 分组下，靠图标与类型标签区分；同 schema 还有 `Skills (N)` 分组。筛选维度 `Type` / `Tag` / `Domain` / `Location` / `Owners` / `Certification` + `Show only objects I can query`。
+18. **事实**：度量与字段的 Comment 有 `AI generate` 入口（未点）。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -383,13 +389,13 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 11. 对标建议（P0 / P1 / P2）
 
-> 依据：只来自第 1、2 节的已巡检事实（第 3—10 节未巡检）。每条写「借鉴什么 → 对我们的含义」；我方判断标「推断」。
+> 依据：来自第 1—5、9 节的已巡检事实（第 6—8、10 节未巡检）。每条写「借鉴什么 → 对我们的含义」；我方判断标「推断」。
 
 ### P0（目录两类资产 tables + metric_view；Genie One 零 SQL 问数）
 
 1. **借鉴**：Genie 把 metric view 与表在 Knowledge 里平级，但配置时拆成 **Measures** 与 **Fields** 两组，字段级有 description、`Synonyms`、`Format assistance`、`Entity matching`。
    **对我们的含义**：目录只保留 `tables` 与 `metric_view` 时，metric_view 详情不能只列列名与类型；应按「度量 / 维度」分组，每个度量与维度至少有 description 与同义词两个字段位。这是「口径来自受治理的 metric view」的前提——治理的最小单位是度量/维度级元数据，而不是资产级注释。
-   *注：这是从 Genie 侧的单资产配置页看到的；Catalog 侧 metric view 详情页未巡检，Databricks 是否在目录里也这样分组未验证。*
+   *注：Catalog 侧 metric view 详情页已巡检（见 3.2），同样按 Measures / Fields 分组；但 Catalog 侧只有 Comment / Tags / Synonyms / Format / Expression / Type，没有 `Format assistance` 与 `Entity matching`（见 3.3）。*
 
 2. **借鉴**：Genie 对 metric view 提问时生成 `MEASURE(...)` SQL，不自己写聚合；但 owner 的 Examples 直接对物理表写普通聚合 SQL。
    **对我们的含义**：零 SQL 问数要让 agent 只能引用度量名，聚合由 metric view 定义决定。我方需要一条可检查的规则（推断）：生成 SQL 或示例 SQL 里出现对 metric_view 底层表的聚合，即视为口径越界。Databricks 侧未看到这类校验。
@@ -399,6 +405,15 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 4. **借鉴**：平台给内置度量（`count`）自动生成了描述。
    **对我们的含义**：metric_view 接入目录时，缺 description 的度量/维度由平台生成草稿描述并标「自动生成，待确认」，降低治理起步成本。（我方设计，推断。）
+
+5. **借鉴**：Catalog 侧 Row details 把一个度量的元数据收敛成 `Type` / `Format` / `Synonyms` / `Expression` 四项，并提供全限定名复制（见 3.3）。
+   **对我们的含义**：P0 的 metric_view 详情里，每个度量与维度的字段位定为：显示名、口径说明（comment）、同义词、格式、类型、表达式（只读展示）；全限定名可复制，供 SQL 工作区的受管查询引用。表达式只读展示、不在此处编辑——口径定义的编辑权在后端。
+
+6. **借鉴**：metric view 没有版本历史页签，只有 YAML 里的 `version` 字段（见 3.4）。
+   **对我们的含义**：我们的 `revision` + `publication` 版本协商（ADR-009 决策 5）比 Databricks 现状更严；目录详情页要把 revision 与发布时间显式展示，并标出答案引用的是哪个 revision，不能只显示定义。
+
+7. **借鉴**：Lineage 把下游 `Genie Agent` 列为正式的下游资产类型（见 3.6）；权限页只有对象级 privilege，没有列级/行级入口（见 3.5）。
+   **对我们的含义**：目录详情页把「被谁引用」（agent、仪表盘、受管查询）做成正式关系；行级过滤与列掩码由后端按用户执行是我们的差异点，Genie One 的答案在命中受限时要说清原因，不能静默少行。
 
 ### P1（评测、监控、反馈闭环）
 
@@ -436,15 +451,12 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 12. 看不到的清单
 
-**因 GUI 不可读未能巡检（不是权限不足；原因见第 13 节 A）**
-- Catalog 里 metric view 详情页：页签（Overview / Definition / Lineage 等）、是否也按 Measures / Fields 分组、字段级是否有 description / Synonyms / Format assistance / Entity matching 四类标签、权限与治理信息名称、版本或历史信息。
-- Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
-- Catalog 目录浏览器结构（层级、对象类型页签、资产详情页的页签与动作名称）、搜索与筛选、权限/治理入口名称。
-- Genie Code 的界面结构（只看到顶栏入口按钮）。
+**未巡检（不是权限不足；原因见第 13 节 A）**
 - SQL Editor / Queries / Query History 的界面结构与动作名称（只看到侧栏入口名）。
 - Dashboards 列表与详情结构（只看到侧栏入口名）。
 - AI/ML 各入口页面结构（只看到侧栏入口名）。
 - 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
+- Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
 
 **按硬规则主动不看**
 - Verify identity、账户设置、计费、身份相关页面。
@@ -462,11 +474,12 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 13. 未验证清单
 
-**A. 因 GUI 不可读未能巡检（两轮）**
-- 第一轮（约 19:34—19:45）：Mac 屏幕锁定或休眠，`orca computer get-app-state` 对 Chrome 窗口 147 连续返回 `screen_locked`。
-- 第二轮（19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`list-windows` 显示 `isOffscreen: true`，同应用的另一个窗口同样 offscreen）。页面导航（点侧栏 Catalog、返回、重新加载）后文档不渲染，窗口是白屏、无 accessibility 内容；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝（会占用前台，硬规则禁止 `--restore-window`）。19:56 读到的只有导航完成前的旧页面，顶栏与侧栏结构据此写入第 9 节。
-- 受影响：第 3—10 节的页面内容全部未巡检；只补到入口名称与 URL。
-- 继续条件：owner 把 Chrome 窗口 147 切到当前 Space（或把当前 Space 切到该窗口所在 Space），页面能正常渲染后，按 Metric view → Catalog → Genie Code → SQL Editor → Dashboards → 权限 的顺序继续。
+**A. 巡检受阻与中断记录**
+- 第一轮（12-26 约 19:34—19:45）：Mac 屏幕锁定或休眠，`orca computer get-app-state` 对 Chrome 窗口 147 连续返回 `screen_locked`。
+- 第二轮（12-26 19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`isOffscreen: true`），页面不渲染；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝。只补到入口名称与 URL（第 9 节）。
+- 第三轮（12-27 00:56 起）：owner 解锁并授权切到前台后，窗口可读，第 3 节 Metric view、第 5 节 Catalog、第 4 节 Genie Code 巡检完成（见各节）。之后三轮接续 worker 先后因模型额度中断（MiniMax 429；WorkBuddy deepseek 429；OpenCode Zen Free 429），第 6—8、10 节未继续。
+- 第 6—8、10 节未能巡检的直接原因：侧栏分组（Analytics / Lakehouse / AI/ML）里的入口在 accessibility 树里只暴露为一个纯文本容器，没有可点的链接元素；地址栏 `set-value` 写入 `/sql/editor` 后 `Return` 未触发导航（前后台各试一次）。要继续需要 owner 在 Chrome 里点进对应页面，或由能占前台的 worker 操作。
+- 继续条件：owner 把窗口切到 SQL Editor / Dashboards / AI/ML 任一页面后告知，按 SQL Editor → Dashboards → AI/ML → 权限 的顺序读页面结构。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
@@ -482,7 +495,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - Genie 遇到歧义问题是否反问澄清；答错时的原文呈现。
 - `Add knowledge` 里 functions / sub-agents / files 的形态。
 - Connectors 支持的应用清单。
-- metric view 在 Catalog 侧的 YAML 定义与版本历史。
+- metric view 的 `Edit` 编辑器（YAML 编辑、校验、保存流程）、`AI generate`、`Create wiki`、`Assign certification` 表单（见 3.8）。
 
 ## 14. 越界风险记录
 
@@ -500,6 +513,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 身份/账户/计费：按规则不进入。
 
 **其他**
-- 未加 `--restore-window`，未把窗口升到前台。
+- 12-26 全程未加 `--restore-window`。12-27 owner 授权「切到前台」后加了两次：打开度量 Row details 弹层、点 `Show full details`；另有两次 `Return` 按键尝试地址栏导航（未触发导航）。除这几次外窗口在后台操作。
+- 打开 Catalog 详情页时右上出现 `Serverless Starter Warehouse has started.` 通知，是页面自身行为，未主动启动计算资源。
 - 截图只落在本地临时路径，未提交仓库。
 - 报告只写界面结构、功能、文案标签、字段名、URL 路径；未抄行数据、数值、邮箱、令牌、连接串、内部主机名、owner 的 instructions 原文。
