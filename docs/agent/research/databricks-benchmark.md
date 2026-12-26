@@ -127,7 +127,22 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
   - `Type` 出现 `Chat` 与 `Agent` 两种，推断分别对应「在 space 内对话」与「经由 Agent 入口（如 Genie One）提问」，未验证。
 - 点问题行打开会话抽屉（见 1.3）。
 
-**Benchmark**（见下，待补）
+**Benchmark**（URL `/genie/rooms/<id>/benchmarks`；运行详情 `/genie/rooms/<id>/benchmarks/<runId>`）
+- 顶部动作：`Generate with Genie`（用 Genie 自动生成基准题，未点）、`Assisted agent optimization`、`Add benchmark`。
+- 运行：`Run all benchmarks` + 下拉（`Open dropdown`，未展开，推断是「只跑选中/新增的题」）。
+- 两个页签：`Questions (5)` / `Runs`。
+- **Questions**：搜索框 `Search questions and answers`；表格列 `Question` / `Evaluation criteria` / `Actions`。
+  - 一道基准题 = **问题 + 评估标准（自然语言 rubric）+ SQL example（可选，ground truth SQL）**。
+  - 评估标准是自由文本（owner 写了「必须两级关联」「必须明确说明数据限制并给替代分析」「必须指出最高/最低是谁」这类可判定的句子），SQL 以代码块展示（`Show all N lines` / `Copy SQL`）。
+  - 表单（`Update question`，已取消未保存）：`Question`（占位符 `e.g. "What was our ARR over the last 4 years?"`）、`Evaluation criteria`（占位符 `e.g. "Check that the response includes year-over-year comparison"`，带 `More information` 提示）、`Run`（试跑 SQL，未点）、`SQL example (optional)`（说明：`The ground truth SQL statement that correctly answers your benchmark question`）。
+- **Runs**：表格列 `Status`（`Completed`）/ `Run`（时间戳链接）/ `Mode`（`Agent`）/ `Accuracy`（`1 / 1 correct (100%)`、`4 / 4 correct (100%)`）/ `Created by` / `Actions`（`Delete evaluation run`，未点）；支持勾选批量删除。
+- **Run details**：面包屑 `<agent> / Benchmarks / Run details`；标题 = 运行时间 + `Agent` 模式标签；右上 `4 / 4 correct (100%)` + `Start new run (0)`（disabled）。
+  - 左栏：`Filter: All scores`、`Select all`、题目列表（每题带评分图标）。
+  - 右栏：题目标题 → `Assessment:` + 评分标签 **`Good`**（带铅笔，可人工改判）+ `Show evaluation criteria` → 该次运行的完整回答（`Thought process`、正文、图表、`Show code`、末尾 `1 source` 引用）。
+  - 事实：评分是**每题一个标签**（`Good`；其他取值未验证），汇总成 `N / N correct (%)`；评估依据是自然语言 rubric + ground truth SQL。
+- **答不了的问题在基准里的呈现（事实）**：owner 的「毛利率」基准题，回答的结构是「明确说明无法计算 + 原因 → 替代分析（图表 + 排名 + 关键发现）→ 建议（需要补什么数据）」，被判 `Good`。说明 Genie 的「拒答」是模型按 instructions 自组织的长文，没有固定的拒答模板/结构化字段。
+
+**对标我们**：我们的 60 题 ≥90% 与 Databricks 的「≥5 题 + ≥80%」是同一类门槛，但 Databricks 把门槛做成了**产品内的阶段进度条（Prepare context → Evaluation → Ready）**，并把「评测不过 → 推荐动作 → 一键优化」串成闭环；这比一个 CI 数字更产品化。
 
 ## 2. Genie Agents
 
