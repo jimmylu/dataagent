@@ -33,12 +33,12 @@
 
 评测与 e2e 钉 `as_of`（可复现是试点门槛的硬要求）；`genie seed` 默认仍用今天，演示数据保持新鲜。
 
-已落地部分（item 64，位于分支 `jimmylu/fix-seed-anchor`，提交 `716656a`；该分支尚未合入 `origin/main`）：
+已落地部分（item 64，已合入 `origin/main`，PR #22，合并提交 `dcda29e`）：
 
-- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:29` 读取，`:32-35` 解析与非法值拒绝；只在 `resolve_as_of`（`:20-35`）内读取，无其他读取点。
-- `genie seed --as-of`：`src/genie/cli.py:190-194` 定义参数，`:199` 消费，`:203-204` 落库并回显锚点。
-- 测试与 e2e 钉 `2026-12-24`：常量 `DEMO_AS_OF`（`src/genie/backends/seed.py:17`）钉住该日期，钉点为 `tests/conftest.py:20`、`tests/e2e/serve.py:51`、`tests/test_backend.py:11`、`tests/test_semantic.py:14`、`tests/test_session_startup.py:34` 与 `tests/test_snapshot_digest.py`；字面量 `2026-12-24` 出现在 `tests/test_cli.py:54,56,61`。
-- CLI 不传时回退今天：`src/genie/backends/seed.py:29-31`（优先级为显式参数 > 环境变量 > `date.today()`），`seed_demo_db` 在 `:45` 统一走该解析。
+- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:42` 读取，`:45-48` 解析与非法值拒绝；只在 `resolve_as_of`（`:33-48`）内读取，无其他读取点。
+- `genie seed --as-of`：`src/genie/cli.py:189-193` 定义参数，`:198` 消费，`:202-203` 落库并回显锚点。
+- 测试与 e2e 钉 `2026-12-24`：常量 `DEMO_AS_OF`（`src/genie/backends/seed.py:17`）钉住该日期，钉点为 `tests/conftest.py:20`、`tests/e2e/serve.py:51`、`tests/test_backend.py:11`、`tests/test_semantic.py:14`、`tests/test_session_startup.py:34` 与 `tests/test_snapshot_digest.py`；字面量 `2026-12-24` 出现在 `tests/test_cli.py:54,56`，`:61` 为 `date(2026, 12, 24)` 构造。
+- CLI 不传时回退今天：`src/genie/backends/seed.py:40-44`（优先级为显式参数 > 环境变量 > `date.today()`），`seed_demo_db` 在 `:58` 统一走该解析。
 
 尚未落地部分：评测（`src/genie/evals/`）未钉也未记录 `as_of`，属决策 2 的评测侧要求，见「影响」。
 
