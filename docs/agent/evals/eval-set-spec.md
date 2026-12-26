@@ -185,7 +185,7 @@ pending_conflicts:
 - 由此：上月 = `[2026-11-01, 2026-12-01)`；今年 = `[2026-01-01, 2026-12-25)`；最近 30 天 = `[2026-11-25, 2026-12-25)`。
 - 题集元数据记录 `data_snapshot`：seed 锚点、逻辑摘要、摘要算法版本、生成 commit；文件 sha256 仅作记录。期望值 = 在该快照上、用解析后的绝对区间算出的静态结果。
 - **逻辑内容在固定锚点下可复现**（据 `docs/agent/evals/data-snapshot-reproducibility.md`，2026-12-26）：锚点 `today = 2026-12-24` 下 customers 200 / products 20 / orders 800，`order_date` 2026-06-28 至 2026-12-24，无 NULL；规范化摘要三次一致，并与仓库现有 `data/demo.duckdb` 一致。
-- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：主检出（`5412fa8`）上所有调用点都不传锚点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`，以及 `tests/test_backend.py:11`、`tests/test_session_startup.py:34`、`tests/test_semantic.py:14`），跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化与逻辑摘要工具已在本地分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地：`seed.py` 新增 `GENIE_SEED_AS_OF`、`DEMO_AS_OF = 2026-12-24` 与 `resolve_as_of`（显式参数优先，其次环境变量，都不传仍回退 `date.today()`），`genie seed` 新增 `--as-of`，上述五处测试与 e2e 调用点改为显式传 `DEMO_AS_OF`，新增 `src/genie/backends/digest.py`（`logical_digest`、`export_digest`），`duckdb` 钉为 `==2.0.1`。该分支未推送、未合入 main；合入前入库检查不能自动执行。
+- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：主检出（`5412fa8`）上所有调用点都不传锚点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`，以及 `tests/test_backend.py:11`、`tests/test_session_startup.py:34`、`tests/test_semantic.py:14`），跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化与逻辑摘要工具已在本地分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地：`seed.py` 新增 `GENIE_SEED_AS_OF`、`DEMO_AS_OF = 2026-12-24` 与 `resolve_as_of`（显式参数优先，其次环境变量，都不传仍回退 `date.today()`），`genie seed` 新增 `--as-of`，上述五处测试与 e2e 调用点改为显式传 `DEMO_AS_OF`，新增 `src/genie/backends/digest.py`（`logical_digest`、`export_digest`），`duckdb` 钉为 `==2.0.1`。该分支已推送为 PR #22（head `716656a`），评审判「需改 1 项」（`src/genie/workspace/seed.py` 的样例 `sample-recent-orders` 用 `CURRENT_DATE - INTERVAL 30 DAY`，钉住锚点后自 2027-01-24 起返回 0 行），修复提交待落地，未合入 main；合入前入库检查不能自动执行。
 - **数据文件不在仓库里**（`.gitignore:18` 忽略 `data/*.duckdb`），但 **CI 不依赖它**：python 作业与 web-e2e 都现场 seed 到临时目录，没有作业假设 `data/demo.duckdb` 已存在。
 - 快照或数据变更 → 全部题重算并 diff；diff 非空须逐题裁决，属语义回归，不静默更新。
 - **有效性检查**：每题解析后的区间与数据快照必须有交集且至少 1 行；否则该题期望为空集，判为无效题，不得入库。空集题只在回归与边界层专门设计。
@@ -213,15 +213,18 @@ pending_conflicts:
 理由：数据稀疏时不同区间可能同值（「上月」与「上上月」都为空或同值），只比结果集会把错的区间判对；空集结果尤其危险。
 
 ### 4.4 运行时兜底：注入固定「今天」
-- 评测 runner 把提示词与运行环境的「今天」固定为 `as_of`，使任何仍写 `current_date` 的路径得到同一区间。现有 runner、service、`runtime/prompts.py`、`semantic/context.py` 都没有日期注入点（已核实），这是新增项。
+- 评测 runner 把提示词里的「今天」固定为 `as_of`，并把期望 SQL 里的当前日期函数（`CURRENT_DATE`、`now()`、`today()`）改写为 `DATE 'as_of'` 字面量。现有 runner、service、`runtime/prompts.py`、`semantic/context.py` 都没有日期注入点（已核实），这是新增项。
 - **`as_of` 必须由平台 / 合同侧显式传入**（2026-12-27 裁定）：主检出 `src/` 与 `crates/` 全仓 `as_of` 零命中（已核实），后端没有表达式级当前日期，平台侧不能从后端取。
 - **评测记录必须记 `as_of`**（2026-12-27 裁定）：现在只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57-58`、`:120-121`，已核实）。
-- **分环境**（2026-12-27 项目经理裁定）：评测与 e2e 钉 `as_of`（可复现），`genie seed` 默认仍用今天（演示数据保持新鲜）。因此评测运行的数据必须用钉住锚点 seed（`GENIE_SEED_AS_OF=2026-12-24` 或 `genie seed --as-of 2026-12-24`）；用默认 seed 的数据跑评测时 `as_of` ≠ `data_snapshot.seed_anchor`，按 §4.2 报警，该轮不进门槛。
+- **分环境**（2026-12-27 项目经理裁定）：评测与 e2e 钉 `as_of`（可复现），`genie seed` 默认仍用今天（演示数据保持新鲜）。因此评测运行的数据必须用钉住锚点 seed（`GENIE_SEED_AS_OF=2026-12-24` 或 `genie seed --as-of 2026-12-24`）；评测入口校验 `SELECT MAX(order_date) FROM sales.orders` 等于 `as_of`，不等就拒绝运行，错误信息给出实际 MAX 值并提示 `genie seed --as-of {as_of}`（2026-12-27 项目经理与数据架构师裁定；§4.2 的「报警、该轮不进门槛」改为 fail-fast）。
 - 这是兜底，不是主要手段：60 题题面本身是绝对的。注入只用于原相对时间题面的链路回归，结果不进门槛分母。
+- **实现范围**（2026-12-27 项目经理裁定，数据架构师确认）：`src/genie/evals/service.py`（记录加 `as_of`、`_summary` 暴露、传给 runner）、`src/genie/evals/runner.py`（`benchmark_runner` / `run_benchmarks` 加可选 `as_of`，执行期望 SQL 前用 sqlglot 改写当前日期函数）、`src/genie/runtime/builder.py` 与 `src/genie/runtime/prompts.py`（`system_prompt` 注入「当前日期：{as_of}。数据截至该日，相对时间以它为准。」，`as_of` 为空时输出与现在逐字相同）、`src/genie/cli.py`（`genie evaluate --as-of`，缺省 `resolve_as_of()`）、`web/src/lib/api/types.ts`（`as_of` 声明为可选）。无 `as_of` 的旧记录摘要返回 null，不回填，视为未钉。实现分支必须包含 item 64 的 `resolve_as_of`（PR #22）。
+- **模型提交的 SQL 不改写**（2026-12-27 项目经理裁定，数据架构师确认）：不在 `sql_guard` 路径里做日期改写。模型若仍写 `current_date`，按真实今天执行，由 §4.5 的探针与静态检测报出来。
 
 ### 4.5 漂移探针
-- 每次评测跑两遍：`today = as_of` 与 `today = as_of + 1 天`。60 题的期望值与判分结果必须完全不变；变了说明有题漏锚定，该题判无效并报警。
+- 每次评测跑两遍：运行参数 `as_of` 与 `as_of + 1 天`（提示词注入与期望 SQL 改写都跟着变）。60 题的静态期望与判分结果必须完全不变；变了说明有题漏锚定，该题判无效并报警。原相对时间题面（B1、B4、B6、E1）的链路回归期望在第二遍会变，只报告、不判漏锚定。
 - 探针固定数据快照（同一 seed 锚点、同一逻辑摘要），只改运行环境的「今天」。若数据按另一锚点重新 seed，`order_date` 会整体平移——那是数据变更，走 §4.2 的重算与 diff，不是漂移探针。
+- **探针覆盖不到模型 SQL 里的引擎侧当前日期**：两遍在同一天跑，DuckDB 的 `current_date` 两遍相同，所以模型 SQL 直接写 `CURRENT_DATE` / `now()` 的题，探针两遍比不出来。因此每轮加一项静态检测：用 sqlglot 扫模型提交的 SQL，含当前日期函数的题在报告里标 `current_date_in_model_sql` 并单列，该题本轮视为未钉住（不改写 SQL、不改判分）。
 
 ### 4.6 后端侧对应
 - 绝对区间用受管查询的字面量日期过滤表达，不需要 `current_date` / `INTERVAL`。
@@ -262,11 +265,11 @@ pending_conflicts:
 ## 7. 待定与未验证
 
 - **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
-- **seed 锚点显式化与逻辑摘要工具**已在本地分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地，未推送、未合入 main；合入前入库检查不能自动执行。`digest_algo` 的定义以 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖 schema、列类型、表与列注释、每表行数与按全列排序的全部行，`export_digest` 是 `EXPORT DATABASE` 目录哈希；工具不带算法版本号，`digest_algo` 是规格侧标签，算法定义变更时升版。锚点 2026-12-24 下的参考摘要（item 64 worker 实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以合入版本实跑值为准。
+- **seed 锚点显式化与逻辑摘要工具**已在分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地，已推送为 PR #22（2026-12-27），评审判「需改 1 项」（样例 `sample-recent-orders` 的 `CURRENT_DATE` 自 2027-01-24 起返回 0 行），修复提交待落地，未合入 main；合入前入库检查不能自动执行。`digest_algo` 的定义以 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖 schema、列类型、表与列注释、每表行数与按全列排序的全部行，`export_digest` 是 `EXPORT DATABASE` 目录哈希；工具不带算法版本号，`digest_algo` 是规格侧标签，算法定义变更时升版。锚点 2026-12-24 下的参考摘要（item 64 worker 实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以合入版本实跑值为准。
 - **毛销售额是否纳入后端 metric view**：owner 待裁。裁决前「销售额」按毛销售额理解，题面避免使用（§4.7）。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
 - **R 集原因错的门槛**：待项目经理与 owner 定。
-- **`as_of` 传入、注入与记录尚未落地**（§4.4）：平台 / 合同侧传入 `as_of`、runner 注入「今天」、评测记录记 `as_of`。落地前 4 条相对时间种子（B1、B4、B6、E1）的基线不可复现。
+- **`as_of` 传入、注入与记录尚未落地**（§4.4）：平台 / 合同侧传入 `as_of`、runner 注入「今天」、评测记录记 `as_of`。落地前 4 条相对时间种子（B1、B4、B6、E1）的基线不可复现。实现范围已裁定（§4.4），等 PR #22 的修复提交落地后在同一分支追加。
 - **浮点容差与数值归一尚未实现**（§3）：`compare_results` 仍是无容差的全等。容差取值（相对与绝对各 1e-9）已由项目经理采纳（2026-12-27）。
 - **B1、B4、E1 的分母处置**：已采纳（项目经理，2026-12-27）——与 B6 同一规则，`as_of` 落地前标 `baseline_status: unreproducible_until_as_of`、不进 A∪B 45 题分母。
 - **缺月不补行、date_trunc 跨引擎归一**已裁（2026-12-27），本规格只记录裁定；按协作约定，语义规则集由我与数据架构师、安全与治理工程师共同会签，会签在 ADR-010 上做（项目经理确认，2026-12-27）。
