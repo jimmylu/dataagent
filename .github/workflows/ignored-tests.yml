@@ -1,0 +1,261 @@
+name: ignored-tests
+
+# `#[ignore]` 独立采集，**不是门禁**：
+#   - 不监听 pull_request，不 needs quality 的 rust-gate，任何 PR 都不会因为它变红；
+#   - 作业级 continue-on-error，只归档每组结果与耗时，不设任何阈值；
+#   - 环境没准备好时显式标为「环境阻塞」，既不算通过也不算失败，也不能当作兼容通过。
+# 分组与测试名从 specs/ignored-tests.toml 派生，新增 `#[ignore]` 后由
+# scripts/check_ignored_tests.py 保证清单与源码一一对应。
+on:
+  workflow_dispatch:
+  schedule:
+    # 每天 18:23 UTC，约等于北京时间次日 02:23。
+    - cron: '23 18 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ignored-tests
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: 采集 ${{ matrix.group }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - postgresql
+          - doris
+          - postgresql-doris
+          - external-images
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # 读取 specs/ignored-tests.toml 需要 tomllib。
+          python-version: '3.12'
+      - name: Toolchain
+        run: rustup show
+      - name: 缓存 target/ 与 cargo 源
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ignored-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'crates/**/*.rs') }}
+          restore-keys: |
+            ignored-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+            ignored-${{ runner.os }}-
+
+      - name: 从清单派生本组测试
+        id: filters
+        continue-on-error: true
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          python3 - "$GROUP" > "results/$GROUP/filters.txt" <<'PY'
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          group = sys.argv[1]
+          registry = tomllib.loads(Path('specs/ignored-tests.toml').read_text(encoding='utf-8'))
+          groups = {item['id']: item['group'] for item in registry['reason']}
+          for entry in registry['ignored_test']:
+              if groups[entry['reason']] != group:
+                  continue
+              module = entry['module']
+              print(f"{module}::{entry['test']}" if module else entry['test'])
+          PY
+          python3 - "$GROUP" > "results/$GROUP/reasons.txt" <<'PY'
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          group = sys.argv[1]
+          registry = tomllib.loads(Path('specs/ignored-tests.toml').read_text(encoding='utf-8'))
+          for item in registry['reason']:
+              if item['group'] == group:
+                  print(f"{item['id']}\t{item['label']}")
+          PY
+          count=$(grep -c . "results/$GROUP/filters.txt" || true)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "本组测试 $count 项"
+          cat "results/$GROUP/filters.txt"
+
+      - name: 环境预检
+        id: preflight
+        continue-on-error: true
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          : > "results/$GROUP/preflight.log"
+          status=0
+          log() { echo "$*" | tee -a "results/$GROUP/preflight.log"; }
+
+          need_pg_tools() {
+            if ! command -v initdb >/dev/null 2>&1; then
+              log "安装 PostgreSQL 工具"
+              sudo apt-get update >> "results/$GROUP/preflight.log" 2>&1 \
+                && sudo apt-get install -y postgresql postgresql-contrib >> "results/$GROUP/preflight.log" 2>&1 || return 1
+              # apt 装的二进制在 /usr/lib/postgresql/<版本>/bin，不在 runner 用户的 PATH 上。
+              for dir in /usr/lib/postgresql/*/bin; do
+                [ -d "$dir" ] || continue
+                echo "$dir" >> "$GITHUB_PATH"
+                PATH="$dir:$PATH"
+              done
+              export PATH
+            fi
+            for binary in initdb pg_ctl psql pg_dump pg_restore; do
+              command -v "$binary" >/dev/null 2>&1 || { log "缺少 $binary"; return 1; }
+            done
+            log "PostgreSQL 工具可用：$(command -v initdb)"
+          }
+          need_docker() {
+            docker info >> "results/$GROUP/preflight.log" 2>&1 || { log "docker 不可用"; return 1; }
+            log "docker 可用"
+          }
+          need_doris_image() {
+            docker pull apache/doris:all-in-one-4.1.3 >> "results/$GROUP/preflight.log" 2>&1 \
+              || { log "拉取 apache/doris:all-in-one-4.1.3 失败"; return 1; }
+            log "Doris 镜像就绪"
+          }
+
+          case "$GROUP" in
+            postgresql)        need_pg_tools || status=1 ;;
+            doris)             need_docker && need_doris_image || status=1 ;;
+            postgresql-doris)  need_pg_tools && need_docker && need_doris_image || status=1 ;;
+            external-images)   need_pg_tools && need_docker || status=1 ;;
+            *) log "未知分组 $GROUP"; status=1 ;;
+          esac
+          echo "ok=$([ "$status" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: 采集（只记录，不判定）
+        id: run
+        if: steps.preflight.outputs.ok == 'true' && steps.filters.outputs.count != '' && steps.filters.outputs.count != '0'
+        continue-on-error: true
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          mapfile -t filters < "results/$GROUP/filters.txt"
+          command="cargo test --workspace --all-features --locked --lib --tests -- --include-ignored --test-threads=1 --exact ${filters[*]}"
+          echo "$command" > "results/$GROUP/command.txt"
+          start=$(date +%s)
+          echo "started_at=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          cargo test --workspace --all-features --locked --lib --tests -- \
+            --include-ignored --test-threads=1 --exact "${filters[@]}" \
+            > "results/$GROUP/cargo-test.log" 2>&1
+          code=$?
+          end=$(date +%s)
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          echo "duration=$((end - start))" >> "$GITHUB_OUTPUT"
+          echo "finished_at=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          tail -n 40 "results/$GROUP/cargo-test.log"
+          exit "$code"
+
+      - name: 归类并写结果
+        if: always()
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          GROUP="$GROUP" \
+          EXPECTED="${{ steps.filters.outputs.count }}" \
+          PREFLIGHT_OK="${{ steps.preflight.outputs.ok }}" \
+          RAN="${{ steps.run.outcome }}" \
+          EXIT_CODE="${{ steps.run.outputs.exit_code }}" \
+          DURATION="${{ steps.run.outputs.duration }}" \
+          STARTED="${{ steps.run.outputs.started_at }}" \
+          FINISHED="${{ steps.run.outputs.finished_at }}" \
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          group = os.environ['GROUP']
+          expected = int(os.environ.get('EXPECTED') or 0)
+          base = Path('results') / group
+          log = (base / 'cargo-test.log').read_text(encoding='utf-8', errors='replace') if (base / 'cargo-test.log').is_file() else ''
+          results = re.findall(r'test result: \w+\. (\d+) passed; (\d+) failed;', log)
+          passed = sum(int(item[0]) for item in results)
+          failed = sum(int(item[1]) for item in results)
+          ran = passed + failed
+          exit_code = os.environ.get('EXIT_CODE') or ''
+          blocked = ''
+          failure = ''
+          if os.environ.get('PREFLIGHT_OK') != 'true':
+              status = '环境阻塞'
+              blocked = '环境预检未通过，见 preflight.log'
+          elif expected == 0:
+              status = '环境阻塞'
+              blocked = '清单里没有该分组的测试，采集不完整'
+          elif os.environ.get('RAN') != 'success' and not exit_code:
+              status = '环境阻塞'
+              blocked = '采集步骤没有启动，见各步骤日志'
+          elif 'error: could not compile' in log or 'error[E' in log:
+              status = '失败'
+              failure = '编译失败，无法采集'
+          elif ran < expected:
+              status = '环境阻塞'
+              blocked = f'只执行了 {ran}/{expected} 项，其余测试没有进入运行'
+          elif exit_code == '0':
+              status = '通过'
+          else:
+              status = '失败'
+              failure = f'{failed} 项用例失败，退出码 {exit_code}'
+          payload = {
+              'group': group,
+              'status': status,
+              'environment_blocked': status == '环境阻塞',
+              'blocked_reason': blocked,
+              'failure_reason': failure,
+              'reasons': [line.split('\t')[0] for line in (base / 'reasons.txt').read_text(encoding='utf-8').splitlines() if line],
+              'expected_tests': expected,
+              'executed_tests': ran,
+              'passed': passed,
+              'failed': failed,
+              'exit_code': exit_code,
+              'duration_seconds': int(os.environ.get('DURATION') or 0),
+              'started_at': os.environ.get('STARTED') or '',
+              'finished_at': os.environ.get('FINISHED') or '',
+              'command': (base / 'command.txt').read_text(encoding='utf-8').strip() if (base / 'command.txt').is_file() else '',
+              'note': '只采集结果，不设阈值；环境阻塞不能计为兼容通过。',
+          }
+          (base / 'status.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          summary = Path(os.environ['GITHUB_STEP_SUMMARY'])
+          with summary.open('a', encoding='utf-8') as handle:
+              handle.write(f"### ignored-tests / {group}\n\n")
+              handle.write(f"- 状态：{status}\n")
+              if blocked:
+                  handle.write(f"- 阻塞原因：{blocked}\n")
+              if failure:
+                  handle.write(f"- 失败原因：{failure}\n")
+              handle.write(f"- 执行 {ran}/{expected} 项，通过 {passed}，失败 {failed}，退出码 {exit_code or '—'}\n")
+              handle.write(f"- 耗时 {payload['duration_seconds']} 秒\n")
+              handle.write("- 环境阻塞既不算通过也不算失败，不能计为兼容通过。\n")
+          print(json.dumps(payload, ensure_ascii=False, indent=2))
+          PY
+
+      - name: 归档本组结果
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ignored-tests-${{ matrix.group }}
+          path: results/${{ matrix.group }}
+          if-no-files-found: warn

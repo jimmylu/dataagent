@@ -1,0 +1,530 @@
+# `#[ignore]` 登记清单：受版本控制，机器可读，由 scripts/check_ignored_tests.py 校验。
+#
+# 字段：file + module + test 定位被忽略的测试（module 是测试二进制内的模块路径，根模块为空串）；
+# reason 取自下方 [[reason]] 受控枚举，attribute 必须与源码里的 `#[ignore = "..."]` 文本逐字一致；
+# group 是 .github/workflows/ignored-tests.yml 的采集分组，四个取值由校验脚本固定；
+# slice 是所属切片（specs/<slice>/）；last_verified 是有据可查的最后验证日期（YYYY-MM-DD）；
+# evidence 是证据文件路径。两项都没有可查记录时一律写「未验证」，不得推断或补写。
+#
+# 分类口径：只有当 evidence.md 里有明确日期、且记录点名该测试的 `--ignored`/`--include-ignored` 运行并给出结果时，
+# 才填 last_verified 与 evidence；只按过滤器批量运行、或文档没有日期的记录不算。
+schema = 1
+
+[[reason]]
+id = "temporary-postgresql"
+attribute = "requires temporary PostgreSQL"
+label = "临时 PostgreSQL"
+group = "postgresql"
+
+[[reason]]
+id = "docker-doris-image"
+attribute = "requires Docker and the local Doris 4.1.3 image"
+label = "Docker + 本地 Doris 4.1.3 镜像"
+group = "doris"
+
+[[reason]]
+id = "temporary-postgresql-and-doris"
+attribute = "requires temporary PostgreSQL and Docker with Doris 4.1.3"
+label = "临时 PostgreSQL + Docker Doris 4.1.3"
+group = "postgresql-doris"
+
+[[reason]]
+id = "temporary-postgresql-pg-dump-restore"
+attribute = "requires temporary PostgreSQL with pg_dump and pg_restore"
+label = "临时 PostgreSQL + pg_dump/pg_restore"
+group = "postgresql"
+
+[[reason]]
+id = "temporary-postgresql-loopback-sockets"
+attribute = "requires temporary PostgreSQL and loopback sockets"
+label = "临时 PostgreSQL + loopback sockets"
+group = "postgresql"
+
+[[reason]]
+id = "local-initdb-pg-ctl-psql-non-root"
+attribute = "requires local initdb, pg_ctl, psql and a non-root account"
+label = "本地 initdb/pg_ctl/psql + 非 root 账号"
+group = "postgresql"
+
+[[reason]]
+id = "docker-images-and-temporary-postgresql"
+attribute = "requires Docker images and temporary PostgreSQL"
+label = "Docker 镜像 + 临时 PostgreSQL"
+group = "external-images"
+
+[[reason]]
+id = "temporary-postgresql-statement-logging"
+attribute = "requires temporary PostgreSQL with statement logging"
+label = "临时 PostgreSQL + statement logging"
+group = "postgresql"
+
+[[reason]]
+id = "local-postgresql-tools-and-doris"
+attribute = "requires local PostgreSQL tools and Docker with Doris 4.1.3"
+label = "本地 PostgreSQL 工具 + Docker Doris 4.1.3"
+group = "postgresql-doris"
+
+[[reason]]
+id = "local-docker-apache-doris-all-in-one"
+attribute = "requires local Docker and apache/doris:all-in-one-4.1.3"
+label = "本地 Docker + apache/doris:all-in-one-4.1.3"
+group = "doris"
+
+[[ignored_test]]
+file = "crates/metric-catalog/tests/provider_sync.rs"
+module = ""
+test = "sync_paging"
+reason = "temporary-postgresql"
+slice = "059-catalog-provider"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-catalog/tests/provider_sync.rs"
+module = ""
+test = "sync_partial_failure"
+reason = "temporary-postgresql"
+slice = "059-catalog-provider"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-catalog/tests/provider_sync.rs"
+module = ""
+test = "sync_permission_change"
+reason = "temporary-postgresql"
+slice = "059-catalog-provider"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-catalog/tests/provider_sync.rs"
+module = ""
+test = "sync_resume"
+reason = "temporary-postgresql"
+slice = "059-catalog-provider"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-catalog/tests/provider_sync.rs"
+module = ""
+test = "sync_commit"
+reason = "temporary-postgresql"
+slice = "059-catalog-provider"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog.rs"
+module = ""
+test = "postgres_revisions"
+reason = "local-initdb-pg-ctl-psql-non-root"
+slice = "038-model-catalog"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog.rs"
+module = ""
+test = "postgres_lineage"
+reason = "local-initdb-pg-ctl-psql-non-root"
+slice = "039-lineage-check"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/acceptance/end_to_end.rs"
+module = "acceptance::end_to_end"
+test = "stock_detail_end_to_end"
+reason = "temporary-postgresql-and-doris"
+slice = "063-catalog-acceptance"
+last_verified = "2026-12-22"
+evidence = "specs/063-catalog-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/acceptance/isolation.rs"
+module = "acceptance::isolation"
+test = "fault_isolation"
+reason = "temporary-postgresql-and-doris"
+slice = "063-catalog-acceptance"
+last_verified = "2026-12-22"
+evidence = "specs/063-catalog-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/acceptance/observability.rs"
+module = "acceptance::observability"
+test = "audit_and_status"
+reason = "temporary-postgresql-and-doris"
+slice = "063-catalog-acceptance"
+last_verified = "2026-12-22"
+evidence = "specs/063-catalog-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/acceptance/scale.rs"
+module = "acceptance::scale"
+test = "catalog_scale"
+reason = "temporary-postgresql-statement-logging"
+slice = "063-catalog-acceptance"
+last_verified = "2026-12-22"
+evidence = "specs/063-catalog-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/acceptance/upgrade.rs"
+module = "acceptance::upgrade"
+test = "packaged_upgrade_and_restore"
+reason = "temporary-postgresql-pg-dump-restore"
+slice = "063-catalog-acceptance"
+last_verified = "2026-12-22"
+evidence = "specs/063-catalog-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance.rs"
+module = "governance"
+test = "workspace_access"
+reason = "temporary-postgresql"
+slice = "041-service-governance"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance.rs"
+module = "governance"
+test = "sql_publication_race"
+reason = "temporary-postgresql-loopback-sockets"
+slice = "047a-sql-console"
+last_verified = "2026-12-16"
+evidence = "specs/047a-sql-console/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance.rs"
+module = "governance"
+test = "controlled_queries"
+reason = "temporary-postgresql-loopback-sockets"
+slice = "041-service-governance"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/evolution.rs"
+module = "governance::evolution"
+test = "dependents_visibility"
+reason = "temporary-postgresql"
+slice = "058-schema-evolution"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/evolution.rs"
+module = "governance::evolution"
+test = "evolution_lifecycle"
+reason = "temporary-postgresql-and-doris"
+slice = "058-schema-evolution"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/external.rs"
+module = "governance::external"
+test = "external_entries"
+reason = "temporary-postgresql"
+slice = "060-gravitino-integration"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/external.rs"
+module = "governance::external"
+test = "gravitino_live"
+reason = "docker-images-and-temporary-postgresql"
+slice = "060-gravitino-integration"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/external/unity.rs"
+module = "governance::external::unity"
+test = "unity_entries"
+reason = "temporary-postgresql"
+slice = "061-unity-catalog-integration"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/external/unity.rs"
+module = "governance::external::unity"
+test = "unity_live"
+reason = "docker-images-and-temporary-postgresql"
+slice = "061-unity-catalog-integration"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/lifecycle.rs"
+module = "governance::lifecycle"
+test = "ddl_lifecycle"
+reason = "temporary-postgresql"
+slice = "042-asset-lifecycle"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/lifecycle.rs"
+module = "governance::lifecycle"
+test = "upgrade_backup"
+reason = "temporary-postgresql-pg-dump-restore"
+slice = "042-asset-lifecycle"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/objects.rs"
+module = "governance::objects"
+test = "object_pages"
+reason = "temporary-postgresql"
+slice = "055-unified-discovery"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/objects.rs"
+module = "governance::objects"
+test = "object_versions"
+reason = "temporary-postgresql"
+slice = "055-unified-discovery"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/objects/namespaces.rs"
+module = "governance::objects::namespaces"
+test = "pinned_registered_table"
+reason = "temporary-postgresql"
+slice = "056-catalog-name-resolution"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/objects/namespaces.rs"
+module = "governance::objects::namespaces"
+test = "namespace_admission"
+reason = "temporary-postgresql"
+slice = "056-catalog-name-resolution"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+module = "governance::registration"
+test = "registered_permissions"
+reason = "temporary-postgresql-and-doris"
+slice = "057-dynamic-source-binding"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+module = "governance::registration"
+test = "register_permissions"
+reason = "temporary-postgresql"
+slice = "054-doris-metadata-discovery"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+module = "governance::registration"
+test = "register_table"
+reason = "temporary-postgresql-and-doris"
+slice = "054-doris-metadata-discovery"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+module = "governance::registration"
+test = "registered_execution"
+reason = "temporary-postgresql-and-doris"
+slice = "057-dynamic-source-binding"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registry.rs"
+module = "governance::registry"
+test = "registry_upgrade"
+reason = "temporary-postgresql-pg-dump-restore"
+slice = "053-catalog-registry"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registry.rs"
+module = "governance::registry"
+test = "registry_rollback"
+reason = "temporary-postgresql"
+slice = "053-catalog-registry"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registry.rs"
+module = "governance::registry"
+test = "registry_write"
+reason = "temporary-postgresql"
+slice = "053-catalog-registry"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registry.rs"
+module = "governance::registry"
+test = "registry_declared_dependency"
+reason = "temporary-postgresql"
+slice = "053-catalog-registry"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/governance/registry.rs"
+module = "governance::registry"
+test = "registry_history"
+reason = "temporary-postgresql"
+slice = "053-catalog-registry"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/catalog/managed.rs"
+module = "managed"
+test = "managed_inventory"
+reason = "local-postgresql-tools-and-doris"
+slice = "040-managed-publications"
+last_verified = "2026-12-22"
+evidence = "specs/040-managed-publications/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query.rs"
+module = ""
+test = "queries_local_doris"
+reason = "docker-doris-image"
+slice = "029-doris-query-cli"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "business_end_to_end"
+reason = "docker-doris-image"
+slice = "031-doris-business-e2e"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "period_queries"
+reason = "docker-doris-image"
+slice = "032-period-comparison"
+last_verified = "2026-12-14"
+evidence = "specs/032-period-comparison/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "closing_sum_queries"
+reason = "docker-doris-image"
+slice = "037-semi-additive"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "fixed_grain_queries"
+reason = "docker-doris-image"
+slice = "036-fixed-grain-share"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "ranking_queries"
+reason = "docker-doris-image"
+slice = "035-ranking-top-n"
+last_verified = "2026-12-15"
+evidence = "specs/043-doris-service-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "rolling_queries"
+reason = "docker-doris-image"
+slice = "034-rolling-window"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "to_date_queries"
+reason = "docker-doris-image"
+slice = "033-period-to-date"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/business.rs"
+module = "http::business"
+test = "business_session_recovery"
+reason = "docker-doris-image"
+slice = "031-doris-business-e2e"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-cli/tests/query/http.rs"
+module = "http"
+test = "http_queries_local_doris"
+reason = "docker-doris-image"
+slice = "030-doris-query-api"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+module = ""
+test = "executes_doris_candidates"
+reason = "local-docker-apache-doris-all-in-one"
+slice = "014-doris-execution-parity"
+last_verified = "2026-12-15"
+evidence = "specs/043-doris-service-acceptance/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-doris/src/tests.rs"
+module = "tests"
+test = "cancels_only_owned_connection"
+reason = "docker-doris-image"
+slice = "030-doris-query-api"
+last_verified = "2026-12-14"
+evidence = "specs/030-doris-query-api/evidence.md"
+
+[[ignored_test]]
+file = "crates/metric-doris/src/tests.rs"
+module = "tests"
+test = "executes_bound_queries"
+reason = "docker-doris-image"
+slice = "028-doris-execution-policy"
+last_verified = "未验证"
+evidence = "未验证"
+
+[[ignored_test]]
+file = "crates/metric-doris/src/tests.rs"
+module = "tests"
+test = "executes_readonly_queries"
+reason = "docker-doris-image"
+slice = "027-doris-readonly-execution"
+last_verified = "未验证"
+evidence = "未验证"
