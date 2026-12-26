@@ -86,7 +86,7 @@ notes: ''
 
 入库前置（ADR-009 决策 8）：每题必须带口径来源标注（`metric_source`）与生成条件，否则入库即成为第二份无版本口径权威。缺标注的题不入库、不计分。
 
-**数据快照可复现是题集入库的前置条件**：按 `data_snapshot` 记录的 seed 锚点与摘要算法版本重新 seed，必须得到相同的 `logical_digest`；不一致即拒绝入库。**禁止用 `.duckdb` 文件 sha256 作快照身份**——同一逻辑内容每次生成的文件 sha256 都不同（差异在文件头校验和、随机库标识与 catalog 元数据，数据页一致）。快照身份用逻辑摘要：表清单、列类型、行数、按主键或全列排序后的内容哈希，或 `EXPORT DATABASE` 目录哈希。`file_sha256` 只作记录，不参与判定。摘要算法变更 → `digest_algo` 升版，全部题重算并 diff。依据：`docs/agent/evals/data-snapshot-reproducibility.md`（2026-12-26 只读核实，未入库）。
+**数据快照可复现是题集入库的前置条件**：按 `data_snapshot` 记录的 seed 锚点与摘要算法版本重新 seed，必须得到相同的 `logical_digest`；不一致即拒绝入库。**禁止用 `.duckdb` 文件 sha256 作快照身份**——同一逻辑内容每次生成的文件 sha256 都不同（差异在文件头校验和、随机库标识与 catalog 元数据，数据页一致）。快照身份用逻辑摘要：表清单、列类型、行数、按主键或全列排序后的内容哈希，或 `EXPORT DATABASE` 目录哈希。`file_sha256` 只作记录，不参与判定。摘要算法变更 → `digest_algo` 升版，全部题重算并 diff。依据：`docs/agent/evals/data-snapshot-reproducibility.md`（2026-12-26 只读核实，随本规格同分支入库）。
 
 ## 3. 判分口径
 
