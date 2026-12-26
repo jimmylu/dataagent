@@ -269,8 +269,33 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 4. Genie Code
 
-- 事实（入口）：顶栏右侧有 `Genie Code` 按钮（pop up button，未展开）；侧栏没有 Genie Code 项。
-- 未巡检：界面结构与能做什么（见第 13 节）。
+### 4.1 入口与两种形态（事实）
+
+- 入口：顶栏右侧 `Genie Code` pop up button（侧栏没有 Genie Code 项）。
+- 点击后在**右侧打开停靠面板**（不离开当前页面）；面板右上 `Open full page` 可切到**全页**。
+- 全页 URL：`/editor/folders/workspace?mode=chat&agent_session=virtual-1&contextId=workspace&o=<workspaceId>`，页面标题 `Genie Code`；切全页时顶部弹通知 `Opened in full page` + `Always open in full page` / `Don't ask again` / `Close notification`。
+- 事实：Genie Code 复用 **Editor / Workspace** 的壳（全页里 `New tab`、`Exit full page`、`Show editor`、`Hide top navigation bar`、`Workspace` / `Catalog`、`Add asset`），定位是「在编辑器的对话模式里跑多步数据与 AI 任务」。
+
+### 4.2 停靠面板结构（事实）
+
+- 面板顶栏：`Open full page`、`Chats ▾`、`New chat`、`Schedules`、`More options`（⋮）、`Close`。
+- 会话标签：`New chat`（带 `More actions`）+ 历史会话标签页（可横向滚动）+ `N more open chats` 下拉。
+- 空态主体：Genie Code 图标 + 标题 `Genie Code` + 副标题 **`Run multi-step data and AI tasks`**。
+- 输入框：`Genie Code Input Box`，占位提示 **`@ for objects, / for commands, ↑↓ for history`**；左下 `Add to chat`（`+`），右下 `Submit prompt`（空输入 disabled）。
+- 建议按钮（空态）：`What can Genie Code do?`、`Browse this catalog`、`Find tables`（会带上当前 Catalog 上下文）。
+
+### 4.3 全页结构（事实）
+
+- 左侧聊天栏：`Genie Code` 标题、`Search chats`、`Close chat bar`、`More options`、`New chat`、`Schedules`、`Customizations`。
+- 主区空态：标题 **`What can I help you build?`**；输入框同上（`@ for objects, / for commands, ↑↓ for history`）；上下文选择器 **`Space`**（菜单项：`No Spaces yet`（disabled）、`New space`）；按钮 `Assets`、`Data`、`Customize`。
+- 建议按钮：`What can Genie Code do?`、`Find some data`、`Analyze some data`、`Schedule a task`。
+- 事实：Genie Code 的产品形态是「带 `@` 对象引用 / `/` 命令 / 历史 / 定时任务 / 自定义 / Space 上下文的对话式数据工程助手」，与 Genie Agent（面向业务问数）是两套入口；Genie 的反馈行有 `Diagnose with Genie Code` 说明它也被当作问数排障工具（见 1.3）。
+
+### 4.4 未验证（按只读规则未发 prompt）
+
+- Genie Code 实际执行链路（生成 SQL/Notebook/Job、是否自动启动计算、产物落点）。
+- `Schedules` / `Customizations` / `More options` 菜单内容；`Space` 的具体作用（推断是任务上下文/工作区）。
+- 历史会话标签的具体内容（owner 数据，不抄）。
 
 ## 5. Catalog
 
