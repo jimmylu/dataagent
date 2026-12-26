@@ -109,12 +109,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .artifacts
+          if ! mkdir -p .artifacts; then
+            echo "::error title=环境阻塞（非门禁判定）::无法创建 .artifacts 目录，磁盘证据无法记录。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
           free_bytes() {
             df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }'
           }
-          before=$(free_bytes)
-          echo "disk_free_bytes_before_cleanup=${before}" | tee .artifacts/disk-preflight.txt
+          if ! before=$(free_bytes) || ! [[ "${before}" =~ ^[0-9]+$ ]]; then
+            echo "::error title=环境阻塞（非门禁判定）::无法测量清理前的可用磁盘（df 失败或输出无法解析为字节数）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+          if ! echo "disk_free_bytes_before_cleanup=${before}" | tee .artifacts/disk-preflight.txt; then
+            echo "::error title=环境阻塞（非门禁判定）::无法写入 .artifacts/disk-preflight.txt（证据文件不可写）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
 
           cleanup_path() {
             local path="$1"
@@ -154,11 +163,17 @@ jobs:
             fi
           fi
 
-          after=$(free_bytes)
-          {
+          if ! after=$(free_bytes) || ! [[ "${after}" =~ ^[0-9]+$ ]]; then
+            echo "::error title=环境阻塞（非门禁判定）::无法测量清理后的可用磁盘（df 失败或输出无法解析为字节数）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+          if ! {
             echo "disk_free_bytes_after_cleanup=${after}"
             echo "disk_reclaimed_bytes=$((after - before))"
-          } | tee -a .artifacts/disk-preflight.txt
+          } | tee -a .artifacts/disk-preflight.txt; then
+            echo "::error title=环境阻塞（非门禁判定）::无法把清理后的磁盘读数写入 .artifacts/disk-preflight.txt。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
       - name: Toolchain
         run: rustup show
       - name: 缓存 target/ 与 cargo 源
@@ -188,13 +203,8 @@ jobs:
           MIN_DISK_FREE_BYTES: '8589934592'
         run: |
           set -euo pipefail
-          free_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }')
-          {
-            echo "disk_free_bytes=${free_bytes}"
-            echo "rust_gate_min_disk_free_bytes=${MIN_DISK_FREE_BYTES}"
-          } | tee -a .artifacts/disk-preflight.txt
-          if (( free_bytes < MIN_DISK_FREE_BYTES )); then
-            message="rust-gate 构建前可用磁盘 ${free_bytes} bytes，低于最低阈值 ${MIN_DISK_FREE_BYTES} bytes（8 GiB）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。请在磁盘更充足的 runner 上重跑，并先看本作业日志里清理步骤记录的 disk_reclaimed_bytes。"
+          block() {
+            local message="$1"
             echo "::error title=环境阻塞（非门禁判定）::${message}" >&2
             {
               echo "## rust-gate 环境阻塞（非门禁判定）"
@@ -202,6 +212,22 @@ jobs:
               echo "${message}"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
+          }
+          if ! free_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }'); then
+            block "无法测量 rust-gate 构建前的可用磁盘（df 失败）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if ! [[ "${free_bytes}" =~ ^[0-9]+$ ]]; then
+            block "无法测量 rust-gate 构建前的可用磁盘（df 输出无法解析为字节数：'${free_bytes}'）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if ! {
+            echo "disk_free_bytes=${free_bytes}"
+            echo "rust_gate_min_disk_free_bytes=${MIN_DISK_FREE_BYTES}"
+          } | tee -a .artifacts/disk-preflight.txt; then
+            block "无法把构建前的磁盘读数写入 .artifacts/disk-preflight.txt（证据文件不可写）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if (( free_bytes < MIN_DISK_FREE_BYTES )); then
+            message="rust-gate 构建前可用磁盘 ${free_bytes} bytes，低于最低阈值 ${MIN_DISK_FREE_BYTES} bytes（8 GiB）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。请在磁盘更充足的 runner 上重跑，并先看本作业日志里清理步骤记录的 disk_reclaimed_bytes。"
+            block "${message}"
           fi
       - name: Shared local and CI gate
         run: python3 scripts/check.py
@@ -209,7 +235,11 @@ jobs:
         if: always()
         with:
           name: rust-gate-evidence
-          path: .artifacts/check.log
+          # 预检失败时 scripts/check.py 未执行、check.log 不存在；disk-preflight.txt 是唯一证据
+          # （disk_free_bytes / disk_reclaimed_bytes / 阈值），必须一起上传，否则复盘只能靠 gh api 拉作业日志。
+          path: |
+            .artifacts/check.log
+            .artifacts/disk-preflight.txt
           if-no-files-found: warn
 
   python:
