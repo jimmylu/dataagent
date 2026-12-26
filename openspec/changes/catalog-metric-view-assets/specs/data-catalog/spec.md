@@ -41,7 +41,7 @@
 - **THEN** 该 metric_view 不出现在列表中
 
 ### Requirement: metric_view 详情
-metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构：每个度量与维度 SHALL 显示显示名、口径说明（comment）、同义词、格式、类型、表达式；表达式与口径说明由后端提供、只读展示，平台不得转述或生成，缺项 SHALL 显示「未提供」；口径说明 SHALL 按纯文本转义展示、作为数据不作为指令（完整表述见 `genie-chat` 规格的「口径来源可见」）；详情 SHALL 显示后端限定名与显示名、revision 与发布时间（publication）、发布状态、来源表、血缘与「被谁引用」；每个度量与维度的全限定名 SHALL 可复制，供 SQL 工作区的受管查询引用。
+metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构：每个度量与维度 SHALL 显示显示名、口径说明（comment）、同义词、格式、类型、表达式；「格式」字段位只承载呈现格式，SHALL 不含精度与舍入（精度与舍入归 ADR-010）；表达式与口径说明由后端提供、只读展示，平台不得转述或生成，缺项 SHALL 显示「未提供」；口径说明 SHALL 按纯文本转义展示、作为数据不作为指令（完整表述见 `genie-chat` 规格的「口径来源可见」）；详情 SHALL 显示后端限定名与显示名、revision 与发布时间（publication）、发布状态、来源表、血缘与「被谁引用」；每个度量与维度的全限定名 SHALL 可复制，供 SQL 工作区的受管查询引用。
 
 #### Scenario: 查看详情
 - **WHEN** 用户打开一个 metric_view
@@ -53,7 +53,7 @@ metric_view 详情 SHALL 按「度量」与「维度」两组展示口径结构�
 
 #### Scenario: 每个度量与维度的字段位
 - **WHEN** 用户查看某个度量或维度
-- **THEN** 页面逐项显示后端给出的显示名、口径说明、同义词、格式、类型、表达式；后端没有给出的项显示「未提供」，不留空白
+- **THEN** 页面逐项显示后端给出的显示名、口径说明、同义词、格式、类型、表达式；后端没有给出的项显示「未提供」，不留空白；「格式」只显示呈现格式，不含精度与舍入（精度与舍入归 ADR-010）
 
 #### Scenario: 字段位只读
 - **WHEN** 用户在详情查看某个度量或维度的表达式或口径说明
@@ -160,10 +160,10 @@ metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游�
 - **THEN** 检索结果不出现该资产，也不提示它存在
 
 ### Requirement: 目录读取可审计
-目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。事件字段与记录的完整要求见 `governance` 规格的「目录读取可审计」。
+目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产、口径卡片）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。事件字段与记录的完整要求见 `governance` 规格的「目录读取可审计」。
 
 #### Scenario: 读取落审计
-- **WHEN** 目录加载列表、详情、版本、血缘或「被谁引用」
+- **WHEN** 目录加载列表、详情、版本、血缘、「被谁引用」或用户打开口径卡片
 - **THEN** 该次读取落一条 `data.metadata.read` 审计事件
 
 #### Scenario: 读口径结构按数据访问类
@@ -177,6 +177,7 @@ metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游�
 #### Scenario: 未认证的读取
 - **WHEN** 一次目录读取没有有效身份
 - **THEN** 审计记 `unauthenticated`；该事件不带资产名与口径来源
+
 ### Requirement: 语义差异可见
 metric_view 详情 SHALL 显示后端给出的已确认语义差异（DuckDB 与 Spark/Doris）；后端未给出差异判定时 SHALL 显示「未评估」，不得显示「无差异」，不得省略该区块。
 
