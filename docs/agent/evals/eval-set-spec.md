@@ -161,7 +161,7 @@ pending_conflicts:
 - 由此：上月 = `[2026-11-01, 2026-12-01)`；今年 = `[2026-01-01, 2026-12-25)`；最近 30 天 = `[2026-11-25, 2026-12-25)`。
 - 题集元数据记录 `data_snapshot`：seed 锚点、逻辑摘要、摘要算法版本、生成 commit；文件 sha256 仅作记录。期望值 = 在该快照上、用解析后的绝对区间算出的静态结果。
 - **逻辑内容在固定锚点下可复现**（据 `docs/agent/evals/data-snapshot-reproducibility.md`，2026-12-26）：锚点 `today = 2026-12-24` 下 customers 200 / products 20 / orders 800，`order_date` 2026-06-28 至 2026-12-24，无 NULL；规范化摘要三次一致，并与仓库现有 `data/demo.duckdb` 一致。
-- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：所有调用点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`）都不传锚点，跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化（`GENIE_SEED_AS_OF`、`genie seed --as-of`）与逻辑摘要工具另行落地；落地前入库检查不能自动执行。
+- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：所有调用点都不传锚点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`，以及 `tests/test_backend.py:11`、`tests/test_session_startup.py:34`、`tests/test_semantic.py:14`），跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化（`GENIE_SEED_AS_OF`、`genie seed --as-of`）与逻辑摘要工具另行落地；落地前入库检查不能自动执行。
 - **数据文件不在仓库里**（`.gitignore:18` 忽略 `data/*.duckdb`），但 **CI 不依赖它**：python 作业与 web-e2e 都现场 seed 到临时目录，没有作业假设 `data/demo.duckdb` 已存在。
 - 快照或数据变更 → 全部题重算并 diff；diff 非空须逐题裁决，属语义回归，不静默更新。
 - **有效性检查**：每题解析后的区间与数据快照必须有交集且至少 1 行；否则该题期望为空集，判为无效题，不得入库。空集题只在回归与边界层专门设计。
