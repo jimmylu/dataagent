@@ -13,14 +13,24 @@
 | 语义层后端（Metric View） | `crates/`、`specs/`、`scripts/`、`validation/`、`deploy/` | 只提供 HTTP API（`metric-server`）、命令行客户端 `metric` 与 Rust SDK | `specs/` 切片 |
 | 平台与智能体层（Genie） | `src/genie/`、`tests/`、`agents/`、`config/`、`web/` | 平台服务 `genie serve`（FastAPI）与 Web 前端（`web/`，由 `genie serve` 托管） | `openspec/` |
 
+**术语。** 本文「**后端**」指 Rust 语义层（`crates/`、`metric-server`、`metric` CLI）；「**平台层**」指 `genie serve` 与 `web/`。目标态下身份、授权、审计与执行（数据访问）都归后端；平台能力（智能体、Web 产品面、页面级助手）在目标态也归后端侧承载（后端新增的平台模式或独立 gateway 进程，见 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 1）。上表的两层是合并时的交付形态，不等于目标态的职责划分。
+
 ### 目标边界
 
 - **Rust 后端只提供 API 与 CLI。** 后端不建设 Web 前端，也不提供页面级交互；它的交互面就是 HTTP API、`metric` 命令和 Rust SDK。
 - **Web 前端属于 data_agent 产品层。** `web/` 的产品面与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
-- **数据访问只在 Rust 侧收口；平台层不持有数据后端。** 只读执行面归后端：DuckDB 以内嵌、单进程、只读连接的方式运行在后端（新增 `metric-duckdb`，与 `metric-doris` 同构）。平台侧 `src/genie/backends/duckdb_backend.py` 降级为本地演示数据（`data/*.duckdb`），不承载产品查询路径，并按 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 4 的退役条件删除。过渡期 SQL 语义口径唯一归属后端 emitter，平台侧不自行实现指标语义；口径权威来源与合并规则见 ADR-007 决策 5。
+- **数据访问只在 Rust 侧收口；平台层不持有数据后端。** 只读执行面归后端：DuckDB 以内嵌、单进程、只读连接的方式运行在后端（新增 `metric-duckdb`，与 `metric-doris` 同构）。平台侧 `src/genie/backends/duckdb_backend.py` 降级为本地演示数据（`data/*.duckdb`，配置路径 `data/demo.duckdb`，`.gitignore` 忽略、文件不在仓库内，运行时由 `genie seed` 生成），不承载产品查询路径，并按 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 4 的退役条件删除。过渡期 SQL 语义口径唯一归属后端 emitter，平台侧不自行实现指标语义；口径权威来源与合并规则见 ADR-007 决策 5。
 - **最终用户身份透传到后端。** 平台不得持有查询共享令牌，不做权限判定；行级过滤、列掩码与审计都在后端按用户执行。详见 ADR-007 决策 3。
 - 两层之间只通过 HTTP 合同接入，不互相链接代码。
 - `specs/` 的切片编号只属于后端，`openspec/changes/` 只属于平台层，两者互不复用；跨两层的改动在两边各留记录并互相引用。
+
+### 过渡期约束（草案）
+
+平台改为调用后端 emitter 之前（即身份透传与 `metric-duckdb` 两个切片落地前）：
+
+- **问数结果只作演示**：不作为产品口径，**不计入 60 题评测与试点验收**。
+- **试点门槛的评测**在 `metric-duckdb` 与身份透传两个切片落地后才开始。
+- 平台现有 SQL 路径在此期间冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」（与 ADR-007 决策 4 过渡期条款 (a) 一致）；切换到后端合同的前置是身份透传切片落地，未落地不得切换。
 
 ### 产品布局（草案）：两个视图
 
@@ -33,10 +43,16 @@ owner 已定的产品布局是**两个视图**：**Genie One 视图**（面向�
 
 > **双视图尚未落地**：现状是六个平铺页面（`web/src/app/routes.ts` 的 `productSurfaces`），`src/genie/one` 目前是路由智能体（`build_router`）而非视图；**最终映射待产品负责人确认**。
 
+补充（不进当前映射表）：
+
+- **Genie Code 归 Analytics and AI 视图**；它是否也出现在 Genie One 视图的规划里尚未写明，先不进映射。
+- **评测**在规划里属于 Analytics and AI 视图，但仓库只有 `src/genie/evals` 模块、没有独立页面，标注待定、不进当前映射。
+
 ### 产品约束（草案）
 
 - **数据目录只保留两类资产**：`tables` 与 `metric_view`。其他类型的资产不进数据目录。
 - **已确认的语义差异必须在产品里可见**：DuckDB 与 Spark/Doris 的已确认语义差异必须以口径说明的形式在产品里可见，**不得静默降级**。
+- **Genie One 视图零 SQL**：Genie One 视图不向用户暴露 SQL，口径来自受治理的 metric view。
 
 ## 切片状态与验证记录
 
@@ -44,7 +60,8 @@ owner 已定的产品布局是**两个视图**：**Genie One 视图**（面向�
 
 ### 合并现状（历史事实）
 
-- 平台层当前的数据后端是 DuckDB 只读实现（`src/genie/backends/duckdb_backend.py`，配置路径 `data/demo.duckdb`），**尚未调用后端 API**；后端层的执行引擎仍是 Doris。
+- 平台层当前的数据后端是 DuckDB 只读实现（`src/genie/backends/duckdb_backend.py`，配置路径 `data/demo.duckdb`，`.gitignore` 忽略、文件不在仓库内，运行时由 `genie seed` 生成），**尚未调用后端 API**；后端层的执行引擎仍是 Doris。
+- 平台产品查询今天经 `src/genie/tools/sql_tools.py` 的 `run_sql` 与 `run_trusted_asset` 直连平台 DuckDB。
 - 平台层当前在 Python 进程内自行生成并执行 SQL；后端 `metric-duckdb` 尚不存在。
 - 后端查询路由当前只认单一共享 Bearer（`METRIC_QUERY_TOKEN`），目录路由持 PostgreSQL 凭据；尚不支持最终用户身份透传。
 - 前端当前是六个平铺页面（`web/src/app/routes.ts`），`src/genie/one` 是路由智能体而非视图。
