@@ -76,7 +76,8 @@
 - 本 ADR 为草案；会签前不作为实现或排期依据。
 - 与冻结门禁（草案，尚未实现）的接口：冻结门禁不触碰语义判断；本 ADR 不改冻结范围与强度。
 - **跨层检测的启用顺序**：启用不得早于「60 题涉及的度量全部迁为已发布 metric view」（决策 8 解冻顺序第 2 步）；启用前先影子运行，只报告不拒答。仅以「metric_view 进目录」（第 1 步）为前置，会在第 2 步完成前启用，一开就是全量权威缺失拒答。
-- **跨层检测的口径输入今天不可得（后端核实）**：`GET /v1/assets/published/{name}` 只返回名称数组、无表达式；`revisions/{revision}` 含原始 YAML 但不是发布范围、需 `definition` 授权、消费方要自己解析；lineage 的 `expressions` 是 `#[serde(skip)]`；`models?after=` 只排除退役模型、不按已发布过滤（`head_revision` 可能从未发布），**不得作为「已发布模型列举」的证据**；055 硬合同写明描述仅含公开字段元数据，给 describe 加口径需显式 supersede 055。
+- **跨层检测的口径输入今天不可得（后端核实）**：`GET /v1/assets/published/{name}` 只返回名称数组、无表达式；`revisions/{revision}` 含原始 YAML 但不是发布范围、需 `definition` 授权、消费方要自己解析；lineage 的 `expressions` 是 `#[serde(skip)]`；`models?after=` 只排除退役模型、不按已发布过滤（`head_revision` 可能从未发布），**不得作为「已发布模型列举」的证据**；055 硬合同写明描述仅含公开字段元数据；只需针对「已发布口径可读」这一新增能力 supersede 055 的相关条款，**不动 describe**（055 的 describe 是 `/v1/catalog/objects/{target}`、用 per-object describe 位，与新端点无关）。
+- **口径只读端点的落点与授权审计（后端核实 + 项目经理裁定）**：端点落在 metric-server 的 **catalog 模式**，作为**新增只读路由** `/v1/assets/published/{name}/definition`（不是平台模式/gateway）——口径是授权相关资产，读口径必须走 catalog 的主体与许可位（`Principal`/`Session`/`Grants` 与 PostgreSQL 都在 metric-catalog），gateway 用服务身份代读不合适，且 gateway 今天既无主体也无目录连接。授权复用 `access.read`、**不新增许可位**；审计新增一个 action（`metric.events` 的 `action` 是自由 text，无需 DDL）。新增路由（无论落在哪个模式）一律采用统一错误体 envelope 与显式版本 header，既有路由的路径、请求体、响应体与错误码不变。排序：**口径端点先于多源绑定**——前者复用 `access.read` + 现成已发布范围 SQL + 无 DDL，后者要动许可模型、能力白名单与发射器。
 
 ### 8. 冻结例外与解冻顺序
 
