@@ -223,7 +223,7 @@
 - **O18 三条删除动作纳入冻结**（已裁决，裁决结论不变：删除视同修改冻结字段）：`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark` 过渡期同样被拒。理由：删除即修改冻结字段，且删除基准题会改动 60 题评测基线。例外不走解冻，走 ADR-009 决策 8 的例外登记 `config/freeze/exceptions.json`（尚未实现）：
   - 前置：该目录合入 main 前，引用它的例外登记一律判失败，不得放宽存在性断言。
   - `approval_ref` 指向本 change 目录 `openspec/changes/catalog-metric-view-assets`。
-  - 范围：本 change 的例外范围仅 `benchmarks` 字段且仅限本 change 目录内的题（与 ADR-009 决策 8、门禁草案 §3.8 一致）；`example_sql`、`trusted_assets`、`joins`、`column_values`、`knowledge_store.sql_expressions` 一律不在例外范围内，针对这些字段的删除被拒且没有例外路径；`instructions` 与 `knowledge_store.synonyms` 的单条删除属门禁 (b) 类（owner 裁决的错误映射纠正：仅限单条删除，不得新增、不得改写，须引用 owner 裁决记录 + 双签 + `expires_at`），由承载该删除的 change 声明范围并登记，不在本 change 范围内。「仅限本 change 目录内的题」按本 change 的 `tasks.md` 点名的题理解，待安全与治理工程师确认。
+  - 范围：本 change 的例外范围仅 `benchmarks` 字段且仅限本 change 目录内的题（与 ADR-009 决策 8、门禁草案 §3.8 一致）；`example_sql`、`trusted_assets`、`joins`、`column_values`、`knowledge_store.sql_expressions` 一律不在例外范围内，针对这些字段的删除被拒且没有例外路径；`instructions` 与 `knowledge_store.synonyms` 的单条删除属门禁 (b) 类（owner 裁决的错误映射纠正：仅限单条删除，不得新增、不得改写，须引用 owner 裁决记录 + 双签 + `expires_at`），由承载该删除的 change 声明范围并登记，不在本 change 范围内。题范围以本 change 目录的 `benchmark-exceptions.json` 的 `questions` 清单为准（只存 question key 的 sha256，不存题面原文；算法见门禁草案 §3.2），`tasks.md` 的题号只作人读交叉引用。
   - 到期：`expires_at` 必填；`expires_when` 若用，只能取封闭谓词集（`path_exists` / `path_absent` / `gate_mode_equals` / `adr_exists` / `all_of` / `any_of`，深度 ≤ 2），且必须同时带 `expires_at` 上限，取先到者。
   - 双签：例外要通过门禁，引用目录内还需有机器可读的双签记录（产品负责人 + 数据架构师各一条，`conclusion = approved`，两个不同 `signer`）；PR 描述不算记录。
 - **O19 术语映射的裁决人**（已裁决）：产品负责人裁决术语，数据架构师确认口径归属；涉及业务口径语义（如两个指标名是否同一口径）由 owner 拍板；不同指标名默认不同口径，不做隐式等同。
