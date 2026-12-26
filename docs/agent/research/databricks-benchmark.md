@@ -29,6 +29,7 @@
 19. **事实**：SQL Editor（`/editor/queries/<id>?contextId=sql-editor`）与 Genie Code 同壳：工具栏有 `Run query`、`Change catalog` / `Change schema`、warehouse 选择器、调度、`Save`、`Comments`、`Share`；编辑器内 `Generate with Genie Code`（⌘+I）；参数化查询是一等能力（`Add parameter` / `Parameters panel`）；查询有 `Version history`。
 20. **事实**：Dashboards 列表页（`/sql/dashboards`）的筛选维度有 `Domain`、`Certified`、`Popular`、`Favorited`、`Owned by me`、`Modified this week`；每行有 `Preview` 与 `Summarize`；创建入口支持从文件、Tableau、Power BI 导入。
 21. **事实**：Queries 列表页（`/sql/queries`）与 Dashboards 是同一套列表骨架（搜索、快速筛选开关、排序、视图、行内 `Favorite` / `Preview` / `Summarize`），筛选维度只有 `Owned by me` / `Modified this week` / `Favorited`。
+22. **事实**：Query History（`/sql/history`）按 `User` / 日期范围 / `Compute` / `Duration` / `Status` / `Statement` / `Source` / `Statement ID` 筛选，列 `Query` / `Started at` / `Duration` / `Source` / `Compute` / `User` / `Insights`；**在 Catalog Explorer 浏览资产详情会留下系统生成的 `describe` 查询**，来源标 `Databricks Catalog Explorer`。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -378,9 +379,20 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 事实：Queries 与 Dashboards 列表页是同一套列表骨架（搜索 + 快速筛选开关 + 排序 + 视图 + 行内 `Favorite` / `Preview` / `Summarize`），差别只在筛选维度：Queries 没有 `Domain` / `Certified` / `Popular`。
 - 按只读规则未做：未打开查询详情、未运行查询；`Show all filters` 展开后的完整筛选项未读到；`Preview` / `Summarize` 未点。
 
-### 6.3 Query History / SQL Warehouses
+### 6.3 Query History（事实，2026-12-27 owner 点进页面后读取）
 
-- 事实（入口）：侧栏 Lakehouse 分组下有 `Query History`、`SQL Warehouses`。
+- URL：`/sql/history?userId=<userId>&o=<workspaceId>`（默认按当前用户过滤）；标题 `Query History`。
+- 动作：`More`（⋮）、`Refresh`、`Refresh interval.`（自动刷新间隔）。
+- 筛选（从左到右）：`User`（多选，默认 `Me`）、日期范围（`Filter by date range`，占位 `Last 7 days`；结束日期；`Select date range preset`）、`Compute`（多选）、`Duration`、`Status`（多选）、`Statement`（多选）、`Source`（按钮）、`Statement ID`（文本）；旁边显示 `N queries` 计数与 `Reset filters`。
+- 表格列：`Query` / `Started at` / `Duration`（可排序）/ `Source` / `Compute` / `User` / `Insights` / `Select columns`。
+- 每行：查询文本可折叠（`Collapse toggle query text`）、开始时间、时长（按钮）、来源、计算资源（链接到 warehouse）、用户。
+- 事实：**在 Catalog Explorer 里浏览资产详情会在 Query History 里留下系统生成的查询**（注释行 `-- This is a system generated query from catalog explorer`，形态是 `describe table extended <catalog>.<schema>.<asset> as json` 与 `describe detail <catalog>.<schema>.<asset>`），来源标 `Databricks Catalog Explorer`。即目录浏览本身被当作查询记入历史。
+- 事实：历史的筛选维度是「谁（User）/ 从哪来（Source）/ 在哪个资源（Compute）/ 什么状态（Status）/ 哪条语句（Statement、Statement ID）/ 多久（Duration）/ 什么时间」，是执行审计，不是业务口径审计。
+- 按只读规则未做：未展开单条查询详情，未点 `More` / `Source` / `Refresh interval` 菜单。
+
+### 6.4 SQL Warehouses
+
+- 事实（入口）：侧栏 Lakehouse 分组下有 `SQL Warehouses`。
 - 未巡检：界面结构与动作名称（见第 13 节）。
 
 ## 7. Dashboards
@@ -489,7 +501,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 ## 12. 看不到的清单
 
 **未巡检（不是权限不足；原因见第 13 节 A）**
-- Query History / SQL Warehouses 的界面结构与动作名称（只看到侧栏入口名；SQL Editor 与 Queries 已巡检，见第 6 节）。
+- SQL Warehouses 的界面结构与动作名称（只看到侧栏入口名；SQL Editor、Queries、Query History 已巡检，见第 6 节）。
 - Dashboards 详情页结构（列表页已巡检，见第 7 节；打开详情会触发数据集查询，按只读规则未做）。
 - AI/ML 各入口页面结构（只看到侧栏入口名）。
 - 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
@@ -516,7 +528,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 第二轮（12-26 19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`isOffscreen: true`），页面不渲染；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝。只补到入口名称与 URL（第 9 节）。
 - 第三轮（12-27 00:56 起）：owner 解锁并授权切到前台后，窗口可读，第 3 节 Metric view、第 5 节 Catalog、第 4 节 Genie Code 巡检完成（见各节）。之后三轮接续 worker 先后因模型额度中断（MiniMax 429；WorkBuddy deepseek 429；OpenCode Zen Free 429），第 6—8、10 节未继续。
 - 第 6—8、10 节未能巡检的直接原因：侧栏分组（Analytics / Lakehouse / AI/ML）里的入口在 accessibility 树里只暴露为一个纯文本容器，没有可点的链接元素；地址栏 `set-value` 写入 `/sql/editor` 后 `Return` 未触发导航（前后台各试一次）。要继续需要 owner 在 Chrome 里点进对应页面，或由能占前台的 worker 操作。
-- 继续条件：owner 把窗口切到 Query History / AI/ML 任一页面后告知，按 Query History → AI/ML → 权限 的顺序读页面结构（SQL Editor、Queries 与 Dashboards 列表页已于 12-27 读取，见第 6、7 节）。
+- 继续条件：owner 把窗口切到 AI/ML 任一入口页面后告知，按 AI/ML → 权限 的顺序读页面结构（SQL Editor、Queries、Query History 与 Dashboards 列表页已于 12-27 读取，见第 6、7 节）。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
