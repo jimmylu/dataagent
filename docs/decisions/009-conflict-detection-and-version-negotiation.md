@@ -34,6 +34,9 @@
 - Genie One 视图：冲突或口径缺失时明确拒答，并说明缺哪个口径；不返回自由 SQL 结果。
 - Analytics and AI 视图：显示冲突条目与权威来源（模型名 + `revision` + `publication`）。
 - 事件层：冲突相关事件带 `metric_source` 与 `asset.version`；版本不齐备的事件不得声明为权威口径解释。
+- **L1 平台侧自检的提示方式：重复与矛盾分开处理。**
+- **重复定义**（两条条目表达同一口径，例如 `knowledge_store.synonyms` 的 `销售额` 与 `knowledge_store.sql_expressions` 的 `净销售额`）：不阻断查询，但不得静默。Agent 构建器与定义编辑页在保存时列出冲突条目对（字段 + 条目）并要求选择以哪一条为准或标记为待迁 metric view；运行时在口径说明里显示「该口径在平台侧存在重复定义，权威待迁 metric view」；事件带 `metric_source=platform_metric_expression` 且不得声明 `authoritative`。
+- **矛盾定义**（两条条目对同一指标给出不同算法）：Genie One 必须拒答并说明口径不可确定；Analytics and AI 视图显示两条条目与差异。L1 冲突不等于口径缺失，因此不因重复定义拒答；拒答只用于矛盾或权威缺失。
 
 ### 4. 名称映射与显示名
 
