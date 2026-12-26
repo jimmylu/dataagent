@@ -1,7 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { useUiStore } from '@/app/state/ui';
+
+// findBy* / waitFor 默认只等 1000ms，与 testTimeout 无关；挂载整个应用壳的首屏等待在机器忙时会被击穿。
+configure({ asyncUtilTimeout: 3000 });
 
 /**
  * jsdom 不实现 matchMedia；这里给一个可按宽度切换的默认实现。
