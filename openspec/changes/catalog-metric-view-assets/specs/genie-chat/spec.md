@@ -3,11 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: 口径来源可见
-每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的版本；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示。
+每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的 revision（ADR-009 决策 5）；Genie One 答案的结构化引用 SHALL 标出所用 metric_view 的 revision；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示。
 
 #### Scenario: 答案带口径来源
 - **WHEN** 一轮回答完成
-- **THEN** 该轮每条答案显示所依据的 metric_view 后端限定名与实际使用的版本
+- **THEN** 该轮每条答案的结构化引用显示所依据的 metric_view 后端限定名与实际使用的 revision
+
+#### Scenario: 结构化引用标出 revision
+- **WHEN** 用户在 Genie One 会话查看答案里的结构化引用
+- **THEN** 引用里标出所用 metric_view 的 revision；引用不是只出现在自然语言叙述里
 
 #### Scenario: 口径说明可见
 - **WHEN** 用户在 Genie One 会话查看答案
@@ -27,7 +31,7 @@
 
 #### Scenario: Genie One 的口径卡片
 - **WHEN** 用户在 Genie One 会话点击答案里的口径来源
-- **THEN** 页面在 Genie One 视图内显示口径卡片：自然语言说明、维度与度量名称列表、版本、语义差异提示，不含表达式，不跨视图跳转
+- **THEN** 页面在 Genie One 视图内显示口径卡片：自然语言说明、维度与度量名称列表、revision、语义差异提示，不含表达式，不跨视图跳转
 
 #### Scenario: 口径卡片上的语义差异提示
 - **WHEN** 口径卡片显示语义差异提示
