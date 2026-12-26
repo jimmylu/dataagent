@@ -298,6 +298,7 @@ jobs:
           EXPECTED="${{ steps.filters.outputs.count }}" \
           REGISTRY="${{ steps.registry.outcome }}" \
           SELFTEST="${{ steps.selftest.outcome }}" \
+          FILTERS="${{ steps.filters.outcome }}" \
           PREFLIGHT_OK="${{ steps.preflight.outputs.ok }}" \
           RAN="${{ steps.run.outcome }}" \
           EXIT_CODE="${{ steps.run.outputs.exit_code }}" \
@@ -328,6 +329,9 @@ jobs:
               status = '清单校验失败'
               incomplete = ('scripts/check_ignored_tests.py 或反向场景自测未通过，见 registry-check.log 与 selftest.log；'
                             '清单校验失败不是环境阻塞，也不得用于回填。')
+          elif os.environ.get('FILTERS') != 'success':
+              status = '采集不完整'
+              incomplete = '派生过滤器失败（清单或过滤器不匹配，不是环境问题；需人工核对 filters 步骤日志）'
           elif os.environ.get('PREFLIGHT_OK') != 'true':
               status = '环境阻塞'
               blocked = '环境预检未通过，见 preflight.log'
