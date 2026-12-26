@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
 pub(crate) mod registry;
-use registry::{Admission, Registry};
+use registry::{Admission, Cancellation, Registry};
 
 pub fn query_routes(reader: BoundReader, token: &str) -> Result<Router, Error> {
     if !(32..=128).contains(&token.len()) || !token.bytes().all(|byte| byte.is_ascii_alphanumeric())
@@ -82,13 +82,16 @@ async fn handle(
 ) -> Response {
     let headers = request.headers();
     let mut credentials = headers.get_all(header::AUTHORIZATION).iter();
-    let token = credentials
+    let presented = credentials
         .next()
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "));
-    if credentials.next().is_some()
-        || !token.is_some_and(|value| Sha256::digest(value)[..] == service.token)
-    {
+    // 令牌只以 SHA-256 摘要形式保存；同一摘要既是鉴权凭据，也是任务的提交方标记。
+    let identity: Option<[u8; 32]> = presented.map(|value| Sha256::digest(value).into());
+    let Some(identity) = identity.filter(|digest| *digest == service.token) else {
+        return failure(StatusCode::UNAUTHORIZED, None, "UNAUTHORIZED", "auth");
+    };
+    if credentials.next().is_some() {
         return failure(StatusCode::UNAUTHORIZED, None, "UNAUTHORIZED", "auth");
     }
     let Ok(Path((source, raw))) = path else {
@@ -103,7 +106,7 @@ async fn handle(
         return failure(StatusCode::BAD_REQUEST, None, "INVALID_QUERY_ID", "request");
     };
     if request.method() == Method::DELETE {
-        return service.cancel(id);
+        return service.cancel(id, identity);
     }
     if !super::is_json(headers) {
         return failure(
@@ -114,18 +117,23 @@ async fn handle(
         );
     }
     let deadline = tokio::time::Instant::now() + service.reader.timeout();
-    match tokio::time::timeout_at(deadline, service.submit(id, request)).await {
+    match tokio::time::timeout_at(deadline, service.submit(id, request, identity)).await {
         Ok(response) if tokio::time::Instant::now() < deadline => response,
         _ => execution_error(id, Error::Timeout),
     }
 }
 
 impl Service {
-    fn cancel(&self, id: Uuid) -> Response {
-        let Ok(found) = self.registry.lock().map(|mut registry| registry.cancel(id)) else {
+    /// 取消仅对提交该任务的身份生效；他人任务与未知任务同样返回 404。
+    fn cancel(&self, id: Uuid, identity: [u8; 32]) -> Response {
+        let Ok(outcome) = self
+            .registry
+            .lock()
+            .map(|mut registry| registry.cancel(id, identity))
+        else {
             return internal(id);
         };
-        if !found {
+        if outcome != Cancellation::Accepted {
             return failure(
                 StatusCode::NOT_FOUND,
                 Some(id),
@@ -140,7 +148,7 @@ impl Service {
             .into_response()
     }
 
-    async fn submit(self: Arc<Self>, id: Uuid, request: Request) -> Response {
+    async fn submit(self: Arc<Self>, id: Uuid, request: Request, identity: [u8; 32]) -> Response {
         let bytes = match Bytes::from_request(request, &()).await {
             Ok(bytes) => bytes,
             Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
@@ -160,7 +168,7 @@ impl Service {
             .registry
             .lock()
             .map_err(|_| ())
-            .map(|mut registry| registry.register(id, handle.clone()));
+            .map(|mut registry| registry.register(id, handle.clone(), identity));
         match admission {
             Err(_) => return internal(id),
             Ok(Ok(())) => {}
@@ -223,5 +231,100 @@ impl Service {
         };
         let result = self.reader.execute_controlled(&request, control)?;
         Ok(Json(result.response(&id.to_string())?).into_response())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{Body, to_bytes};
+    use metric_doris::{ItemsBinding, Limits, LocalReader};
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    const TOKEN: &str = "0123456789abcdefghijklmnopqrstuvwxyz";
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    /// 绑定不建立连接，可在离线状态下构造服务。
+    fn reader() -> Result<BoundReader, Error> {
+        LocalReader::new(
+            1,
+            "secret",
+            Limits {
+                rows: 10,
+                bytes: 4096,
+                timeout_secs: 3,
+            },
+        )?
+        .bind_items(ItemsBinding {
+            table: "sales_detail".into(),
+            grain: Some(true),
+            columns: ["bucket", "price", "quantity", "cost", "buyer", "amount"]
+                .into_iter()
+                .map(|name| (name.to_string(), true))
+                .collect(),
+        })
+    }
+
+    fn service() -> TestResult<Arc<Service>> {
+        Ok(Arc::new(Service {
+            reader: reader()?,
+            token: Sha256::digest(TOKEN).into(),
+            registry: Mutex::default(),
+        }))
+    }
+
+    async fn body(response: Response) -> TestResult<Value> {
+        Ok(serde_json::from_slice(
+            &to_bytes(response.into_body(), 1024).await?,
+        )?)
+    }
+
+    /// 提交方可取消；非同一方被拒且任务保持活动；未知任务返回 404。
+    #[test]
+    fn cancel_binds_to_submitter() -> TestResult {
+        let service = service()?;
+        let submitter = service.token;
+        let other: [u8; 32] = Sha256::digest("another-token").into();
+        let id = Uuid::new_v4();
+        let unknown = Uuid::new_v4();
+        service
+            .registry
+            .lock()
+            .map_err(|_| "registry")?
+            .register(id, control().0, submitter)
+            .map_err(|_| "register")?;
+
+        let rejected = service.cancel(id, other);
+        assert_eq!(rejected.status(), StatusCode::NOT_FOUND);
+        assert!(service.registry.lock().map_err(|_| "registry")?.active(id));
+
+        let accepted = service.cancel(id, submitter);
+        assert_eq!(accepted.status(), StatusCode::ACCEPTED);
+
+        let missing = service.cancel(unknown, submitter);
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        Ok(())
+    }
+
+    /// 路由层：有效令牌对未知任务返回 404，且不回显令牌。
+    #[tokio::test]
+    async fn delete_unknown_query_is_not_found() -> TestResult {
+        let app = query_routes(reader()?, TOKEN)?;
+        let id = Uuid::new_v4();
+        let request = Request::builder()
+            .method(Method::DELETE)
+            .uri(format!("/v1/query/local/{id}"))
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(Body::empty())?;
+        let response = app.oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let value = body(response).await?;
+        assert_eq!(value["query_id"], id.to_string());
+        assert_eq!(value["error"]["code"], "QUERY_NOT_FOUND");
+        assert_eq!(value["error"]["stage"], "execute");
+        assert!(!value.to_string().contains(TOKEN));
+        Ok(())
     }
 }

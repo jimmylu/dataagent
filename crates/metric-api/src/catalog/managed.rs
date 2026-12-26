@@ -20,7 +20,7 @@ use uuid::{Uuid, Variant};
 
 use crate::query::{
     Disconnect,
-    registry::{Admission, CAPACITY, Registry},
+    registry::{Admission, CAPACITY, Registry, UNBOUND},
 };
 
 #[derive(Clone, Copy)]
@@ -262,7 +262,7 @@ impl Managed {
             session
                 .cancel(&managed.deployment, &id.to_string(), active)
                 .await?;
-            managed.jobs()?.cancel(id);
+            managed.jobs()?.cancel(id, UNBOUND);
             Ok(())
         })
         .await
@@ -280,7 +280,7 @@ impl Managed {
             let ids = session.revoke(&managed.deployment, &model, &bytes).await?;
             let mut jobs = managed.jobs()?;
             for raw in ids {
-                jobs.cancel(query_id(&raw)?);
+                jobs.cancel(query_id(&raw)?, UNBOUND);
             }
             Ok(())
         })
@@ -359,7 +359,7 @@ impl Managed {
             if jobs.count() >= self.quota && !jobs.active(id) {
                 return Err(Error::Unavailable);
             }
-            jobs.register(id, handle.clone())
+            jobs.register(id, handle.clone(), UNBOUND)
                 .map_err(|status| match status {
                     Admission::Duplicate => Error::Conflict,
                     _ => Error::Unavailable,

@@ -13,7 +13,7 @@ metric-doris = { path = "../metric-doris" }
 metric-interop = { path = "../metric-interop" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 tokio = { workspace = true, features = ["sync", "time"] }
 uuid = "=1.29.3"
 [dev-dependencies]
