@@ -233,17 +233,50 @@ def ask(
         typer.echo(json.dumps(artifact.rows[:20], ensure_ascii=False, default=str))
 
 
+def _check_data_anchor(services: Services, as_of: object) -> None:
+    """Refuse to evaluate unless the demo data ends on the requested anchor."""
+    try:
+        result = services.backend.execute("SELECT MAX(order_date) FROM sales.orders")
+        actual = result.rows[0][0] if result.rows else None
+    except Exception as exc:
+        typer.echo(f"error: 无法读取数据锚点：{exc}；请先运行 `genie seed --as-of {as_of}`", err=True)
+        raise typer.Exit(code=1) from exc
+    if hasattr(actual, "date") and callable(actual.date):
+        actual = actual.date()
+    if actual != as_of:
+        actual_text = actual.isoformat() if hasattr(actual, "isoformat") else str(actual)
+        typer.echo(
+            f"error: 数据锚点不一致：sales.orders 的 MAX(order_date) 是 {actual_text}，"
+            f"期望 {as_of}；请先运行 `genie seed --as-of {as_of}`",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def evaluate(
     agent_id: str,
     min_accuracy: float = typer.Option(
         0.0, "--min-accuracy", help="Exit with code 1 below this accuracy"
     ),
+    as_of: str | None = typer.Option(
+        None,
+        "--as-of",
+        help="数据截止日期 YYYY-MM-DD；缺省取 GENIE_SEED_AS_OF，再缺省取今天",
+    ),
 ) -> None:
     """Run the agent's benchmarks and print accuracy."""
     services = _services()
     agent = _agent_or_exit(services, agent_id)
-    results = run_benchmarks(agent, services, build_model(services.settings))
+    try:
+        anchor = resolve_as_of(parse_as_of(as_of) if as_of else None)
+    except ValueError as exc:
+        typer.echo(f"无效的日期：{exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    _check_data_anchor(services, anchor)
+    results = run_benchmarks(
+        agent, services, build_model(services.settings), as_of=anchor
+    )
     typer.echo(report(results))
     if accuracy(results) < min_accuracy:
         raise typer.Exit(code=1)
