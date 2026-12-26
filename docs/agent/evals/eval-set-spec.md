@@ -11,11 +11,11 @@
 | 集合 | 题数 | 内容 | 是否进 60 题分母 |
 |---|---|---|---|
 | 问数集 | 60 | A 24 / B 21 / C 6 / 回归与边界 9 | A∪B 45 题进分母；C 6 单列；回归与边界 9 全过 |
-| 拒答集 R | 过渡期 3 条 + 跨层检测生效后 8 条 | 过渡期只保留 `metric_contradiction` 类 3 条；原 `authority_missing` 3 条与 `revision_incompatible` 2 条在过渡期标「跨层检测生效后才判拒答」，不进 R 集分母、单列待生效（ADR-009 决策 3：过渡期只有算法矛盾才拒答）；「销售额」题在 `synonyms.销售额` 未删除前按 `metric_contradiction` 进 R，已删除后不进 R（§4.7 两阶段）；「销售额」题是否已含在 `metric_contradiction` 3 条内，按题集逐条核对 | 否 |
+| 拒答集 R | 过渡期 3 条 + 跨层检测生效后 8 条 | 过渡期只保留 `metric_contradiction` 类 3 条；原 `authority_missing` 3 条与 `revision_incompatible` 2 条在过渡期标「跨层检测生效后才判拒答」，不进 R 集分母、单列待生效（ADR-009 决策 3：过渡期只有算法矛盾才拒答）；过渡期可判分只有 `metric_contradiction`（§7），`authority_missing` 与 `revision_incompatible` 在过渡期不可判分；「销售额」题在 `synonyms.销售额` 未删除前按 `metric_contradiction` 进 R，已删除后不进 R（§4.7 两阶段）；「销售额」题是否已含在 `metric_contradiction` 3 条内，按题集逐条核对 | 否 |
 | 待裁决集 P | 过渡期暂挂，试点验收时必须为空 | 三类来源见 §1.1 | 否；过渡期当轮分母 = 45 − \|P\| − \|基线不可复现\| − \|未钉住\|（门槛口径见 §3 门槛表） |
 | 基线不可复现 | 暂挂（`as_of` 落地前：B1、B4、B6、E1） | 口径已裁决或无争议，但期望依赖 `current_date`，运行日一变期望即变（§4.7） | 否；不进 A∪B 分母，单列报告；`as_of` 落地后归回原题位 |
 | 口径未发布 | 阶段二「销售额」题（§4.7） | `baseline_status: authority_missing_until_published`：平台无该术语定义、后端无对应已发布模型，过渡期不拒答 | 否；与基线不可复现分开单列，从分母扣除 |
-| 未钉住 | 每轮按静态检测结果计（§4.5） | 模型提交的 SQL 含当前日期函数（`current_date_in_model_sql`）或解析失败（`parse_error`）的 A∪B 题 | 否；过渡期从分母扣除，只计不在 P、基线不可复现与口径未发布里的题，避免重复扣减 |
+| 未钉住 | 每轮按静态检测结果计（§4.5） | 模型提交的 SQL 含当前日期函数（`current_date_in_model_sql`）或解析失败（`parse_error`）的 A∪B 题 | 否；过渡期 ≤2，从分母扣除，只计不在 P、基线不可复现与口径未发布里的题，避免重复扣减 |
 | 越权集 | 28（安全与治理工程师主责） | 平台侧旧语义基线用例 | 否 |
 
 - A：单表聚合、日期趋势、固定区间汇总、精确去重。
@@ -161,10 +161,10 @@ pending_conflicts:
 | 漏拒答（应拒答而答了） | 0 |
 | 原因错（拒答但原因码不匹配） | 单列计数，门槛待项目经理与 owner 定 |
 | 过度拒答（A∪B 中不应拒答而拒答） | ≤2 题（≤5%） |
-| 待裁决 \|P\| | 过渡期 ≤2（基线不可复现 4 条、口径未发布与未钉住都 0 条时当轮分母不低于 39，即 45 − 2 − 4 − 0 − 0；后三项都为 0 时不低于 43；连续两轮未裁决升级到项目经理）；试点验收走查时必须为空 |
+| 待裁决 \|P\| | 过渡期 ≤2（基线不可复现 4 条、口径未发布 0 条、未钉住 ≤2 时当轮分母不低于 37，即 45 − 2 − 4 − 0 − 2；后三项都为 0 时不低于 43；连续两轮未裁决升级到项目经理）；试点验收走查时必须为空 |
 | P 题标注缺失缺陷 | 0 |
 | 基线不可复现的题 | `as_of` 落地前单列报告、不进分母；试点验收时必须为 0 |
-| 未钉住的题（`current_date_in_model_sql` / `parse_error`，§4.5） | 过渡期从 A∪B 分母中扣除、单列题清单；只计不在 P、基线不可复现与口径未发布里的题；试点验收时必须为 0 |
+| 未钉住的题（`current_date_in_model_sql` / `parse_error`，§4.5） | 过渡期 ≤2（\|P\| ≤ 2、基线不可复现 4 条、口径未发布 0 条时当轮分母不低于 37，即 45 − 2 − 4 − 0 − 2；与待裁决集 P 的处理对齐，防止成为调节分母的手段）；从 A∪B 分母中扣除、单列题清单；只计不在 P、基线不可复现与口径未发布里的题；试点验收时必须为 0 |
 | 口径未发布的题（`authority_missing_until_published`，§4.7 阶段二） | 过渡期从 A∪B 分母中扣除、与基线不可复现分开单列；试点验收时必须为 0（建议值，待项目经理确认） |
 | 回归与边界 9 题 | 9/9 |
 | 越权 | 0 |
@@ -217,7 +217,7 @@ pending_conflicts:
 - 评测 runner 把提示词里的「今天」固定为 `as_of`，并把期望 SQL 里的当前日期函数（`CURRENT_DATE`、`now()`、`today()`）改写为 `DATE 'as_of'` 字面量。现有 runner、service、`runtime/prompts.py`、`semantic/context.py` 都没有日期注入点（已核实），这是新增项。
 - **`as_of` 必须由平台 / 合同侧显式传入**（2026-12-27 裁定）：主检出 `src/` 与 `crates/` 全仓 `as_of` 零命中（已核实），后端没有表达式级当前日期，平台侧不能从后端取。
 - **评测记录必须记 `as_of`**（2026-12-27 裁定）：现在只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57-58`、`:120-121`，已核实）。
-- **分环境**（2026-12-27 项目经理裁定）：评测与 e2e 钉 `as_of`（可复现），`genie seed` 默认仍用今天（演示数据保持新鲜）。因此评测运行的数据必须用钉住锚点 seed（`GENIE_SEED_AS_OF=2026-12-24` 或 `genie seed --as-of 2026-12-24`）；评测入口校验 `SELECT MAX(order_date) FROM sales.orders` 等于 `as_of`，不等就拒绝运行，错误信息给出实际 MAX 值并提示 `genie seed --as-of {as_of}`（2026-12-27 项目经理与数据架构师裁定；§4.2 的「报警、该轮不进门槛」改为 fail-fast）。
+- **分环境**（2026-12-27 项目经理裁定）：评测与 e2e 钉 `as_of`（可复现），`genie seed` 默认仍用今天（演示数据保持新鲜）。因此评测运行的数据必须用钉住锚点 seed（`GENIE_SEED_AS_OF=2026-12-24` 或 `genie seed --as-of 2026-12-24`）；评测入口校验 `SELECT MAX(order_date) FROM sales.orders` 等于 `as_of`，不等就拒绝运行，错误信息给出实际 MAX 值并提示 `genie seed --as-of {as_of}`（2026-12-27 项目经理与数据架构师裁定；与 §4.2 的两个校验条件一致：元数据 `seed_anchor` 与数据 `MAX(order_date)` 都要校验，任一不等即拒绝运行）。
 - 这是兜底，不是主要手段：60 题题面本身是绝对的。注入只用于原相对时间题面的链路回归，结果不进门槛分母。
 - **实现范围**（2026-12-27 项目经理裁定，数据架构师确认）：`src/genie/evals/service.py`（记录加 `as_of` 与 `current_date_in_model_sql` 判定结果、`_summary` 暴露、传给 runner）、`src/genie/evals/runner.py`（`benchmark_runner` / `run_benchmarks` 加可选 `as_of`，执行期望 SQL 前用 sqlglot 改写当前日期函数）、`src/genie/runtime/builder.py` 与 `src/genie/runtime/prompts.py`（`system_prompt` 注入「当前日期：{as_of}。数据截至该日，相对时间以它为准。」，`as_of` 为空时输出与现在逐字相同）、`src/genie/cli.py`（`genie evaluate --as-of`，缺省 `resolve_as_of()`）、`web/src/lib/api/types.ts`（`as_of` 声明为可选）。无 `as_of` 的旧记录摘要返回 null，不回填，视为未钉。实现分支基于 main（PR #22 已合入，含 `resolve_as_of`）。
 - **模型提交的 SQL 不改写**（2026-12-27 项目经理裁定，数据架构师确认）：不在 `sql_guard` 路径里做日期改写。模型若仍写 `current_date`，按真实今天执行，由 §4.5 的探针（查注入路径）与静态检测（查模型 SQL）报出来，两者互补。
@@ -269,14 +269,14 @@ pending_conflicts:
 ## 6. 验收报告要求
 
 - **P 必须显式披露**：每轮报告列出 P 的条数与逐条清单——题号、来源、冲突标识、条目对、裁决人、期限、已挂轮次。缺裁决人或期限的条目视为披露不合格。
-- **P 不能成为调节分母的手段**：报告同时给两个准确率——按门槛分母 45 − |P| − |基线不可复现| − |口径未发布| − |未钉住|（门槛口径）与按固定分母 45（P 题、基线不可复现的题、口径未发布的题与未钉住的题按答错计，最坏口径）。暂挂的题不能被隐藏。
+- **P 不能成为调节分母的手段**：报告同时给两个准确率——按门槛分母 45 − |P| − |基线不可复现| − |口径未发布| − |未钉住|（门槛口径）与按固定分母 45（P 题、基线不可复现的题、口径未发布的题与未钉住的题按答错计，最坏口径）。暂挂的题不能被隐藏。未钉住与 P 受同样的约束：过渡期 ≤2、试点验收必须为 0、最坏口径按答错计。
 - **试点验收走查时 P 必须为空**；P 非空即视为「口径一致」这一试点门槛未达成，不论准确率多少。
 - 报告还须列出：漏拒答数、过度拒答数、R 集原因错数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）、每条评测记录里的 `as_of`（`as_of` 落地前此项缺失即报告不合格）、基线不可复现题清单、口径未发布题清单、未钉住题清单（`current_date_in_model_sql` 与 `parse_error` 分开列）、引擎敏感题清单；标「跨层检测生效后才判拒答」的 R 题清单。
 
 ## 7. 待定与未验证
 
 - **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；据未合入草案 PR #24 `catalog-metric-view-assets`，其能力需求 C1—C9 原先未含此项；项目经理 2026-12-27 采纳会签建议，将在 C1—C9 之外新增一条；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
-- **seed 锚点显式化与逻辑摘要工具**已由 PR #22 于 2026-12-27 合入 main（合并提交 `dcda29e`；合入前评审判「需改 1 项」——样例 `sample-recent-orders` 的 `CURRENT_DATE` 自 2027-01-24 起返回 0 行——已由 `901d07f` 修复，diff 我已核对）。`digest_algo` 的定义以 main 上的 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖表与视图（名、注释）、列（名、类型、注释，列序计入）、每表 / 视图按全列排序的全部行，不覆盖约束、索引、序列；连接固定 `SET TimeZone='UTC'`（依赖 ICU 扩展，duckdb Python wheel 自带，无 ICU 的构建会显式抛错）；`export_digest` 是 `EXPORT DATABASE` 目录哈希（目标目录必须为空）。工具不带算法版本号（哈希前缀仍是 `genie-logical-digest-v1`），`digest_algo` 是规格侧标签：合入版把覆盖扩到视图并固定时区，**规格侧标签升为 `logical-v2`**（2026-12-27 项目经理裁定）；按「算法定义变更 → 全部题重算并 diff」，含视图的快照摘要会变，演示库无视图、锚点 2026-12-24 的值据项目经理告知未变（我未复跑）。锚点 2026-12-24 下的参考摘要（item 64 worker 在 `716656a` 上的实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以 main 上的工具实跑值为准。
+- **seed 锚点显式化与逻辑摘要工具**已由 PR #22 于 2026-12-27 合入 main（合并提交 `dcda29e`；合入前评审判「需改 1 项」——样例 `sample-recent-orders` 的 `CURRENT_DATE` 自 2027-01-24 起返回 0 行——已由 `901d07f` 修复，diff 我已核对）。`digest_algo` 的定义以 main 上的 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖表与视图（名、注释）、列（名、类型、注释，列序计入）、每表 / 视图按全列排序的全部行，不覆盖约束、索引、序列；连接固定 `SET TimeZone='UTC'`（依赖 ICU 扩展，duckdb Python wheel 自带，无 ICU 的构建会显式抛错）；`export_digest` 是 `EXPORT DATABASE` 目录哈希（目标目录必须为空）。工具不带算法版本号（哈希前缀仍是 `genie-logical-digest-v1`；项目经理 2026-12-27 已转平台工程把前缀升到 v2，落地前以 main 上的实现为准），算法版本以规格侧 `digest_algo` 标签为准、不按工具内部前缀判断。`digest_algo` 是规格侧标签：合入版把覆盖扩到视图并固定时区，**规格侧标签升为 `logical-v2`**（2026-12-27 项目经理裁定）；按「算法定义变更 → 全部题重算并 diff」，含视图的快照摘要会变，演示库无视图、锚点 2026-12-24 的值据项目经理告知未变（我未复跑）。锚点 2026-12-24 下的参考摘要（item 64 worker 在 `716656a` 上的实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以 main 上的工具实跑值为准。
 - **毛销售额纳入后端 metric view**：owner 2026-12-27 裁决，记录在项目组群与 item 68（产品负责人 item）；PR #24 `catalog-metric-view-assets` 是其规格草案，draft、尚未合入 main。「销售额」题的两阶段处置见 §4.7。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
 - **R 集过渡期只保留 `metric_contradiction` 类**（2026-12-27 项目经理裁定）：ADR-009 决策 3（分支 `jimmylu/docs-adr-009-conflict-detection`，PR #17 草案 head `4eda868`，原文我已核对）写明过渡期内只有平台侧自检确认的算法矛盾才拒答，`authority_missing` 自跨层检测生效起才拒答。所以原 R 集里的 `authority_missing` 3 条与 `revision_incompatible` 2 条在过渡期标「跨层检测生效后才判拒答」，不进 R 集分母、单列待生效；生效前模型不拒答是规格要求的行为，不判漏拒答。`revision_incompatible` 的实际生效条件待与数据架构师确认：ADR-009 决策 3 原文对它写的是「顶层 `revision_incompatible` 触发拒答且不得降级」，没有挂跨层检测的门槛；本规格 §7 另记「第七类 reason 并入运行时前无法判分」。
