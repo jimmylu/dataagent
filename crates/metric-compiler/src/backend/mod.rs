@@ -165,6 +165,12 @@ pub enum Reason {
     ReadBlocked,
     UnverifiedCombination,
     UnverifiedLocal,
+    /// 请求的目录含多张表；受管读取器只绑定一张表。
+    MultiSourceUnsupported,
+    /// 请求的表名不等于读取器绑定的逻辑表名。
+    SourceMismatch,
+    /// 语义层不支持的请求语法（编译阶段 `ErrorCode::UnsupportedSyntax`）。
+    UnsupportedSyntax,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -16,11 +16,15 @@ impl Error {
         let code = match self {
             Error::Configuration => return ("SOURCE_CONFIGURATION", "source"),
             Error::InvalidRequest => return ("INVALID_REQUEST", "compile"),
+            // 拆分前编译语法拒绝同样走 `InvalidRequest`：码串与阶段保持不变。
+            Error::Rejected(Reason::UnsupportedSyntax) => return ("INVALID_REQUEST", "compile"),
             Error::Rejected(reason) => {
                 let code = match reason {
                     Reason::DataLoss => "DATA_LOSS",
                     Reason::MissingSourceFact => "MISSING_SOURCE_FACT",
                     Reason::ReadBlocked => "READ_BLOCKED",
+                    // 拆分前这两个判定与读被阻断同为 `ReadBlocked`，码串与阶段保持不变。
+                    Reason::MultiSourceUnsupported | Reason::SourceMismatch => "READ_BLOCKED",
                     Reason::UnknownBuild => "UNKNOWN_BUILD",
                     Reason::UnverifiedCombination => "UNVERIFIED_COMBINATION",
                     _ => "POLICY_BLOCKED",

@@ -104,7 +104,7 @@ fn classification(error: Error) -> (StatusCode, &'static str) {
         Error::RetirementBlocked { .. } => (StatusCode::CONFLICT, "RETIREMENT_BLOCKED"),
         Error::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
         Error::Forbidden => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-        Error::NotFound | Error::NotAuthorized | Error::Retired => {
+        Error::NotFound | Error::NotAuthorized | Error::HiddenNotFound | Error::Retired => {
             (StatusCode::NOT_FOUND, "NOT_FOUND")
         }
         Error::Conflict => (StatusCode::CONFLICT, "CONFLICT"),

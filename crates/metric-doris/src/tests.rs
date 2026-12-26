@@ -370,6 +370,29 @@ fn preflight_all_queries() -> TestResult {
 }
 
 #[test]
+fn split_reasons_keep_external_classification() {
+    // 独立查询路径的码串与阶段必须与拆分前一致。
+    assert_eq!(
+        Error::Rejected(Reason::UnsupportedSyntax).classification(),
+        ("INVALID_REQUEST", "compile")
+    );
+    for reason in [Reason::MultiSourceUnsupported, Reason::SourceMismatch] {
+        assert_eq!(
+            Error::Rejected(reason).classification(),
+            ("READ_BLOCKED", "policy")
+        );
+    }
+    assert_eq!(
+        Error::Rejected(Reason::ReadBlocked).classification(),
+        ("READ_BLOCKED", "policy")
+    );
+    assert_eq!(
+        Error::InvalidRequest.classification(),
+        ("INVALID_REQUEST", "compile")
+    );
+}
+
+#[test]
 fn restricts_source_binding() -> TestResult {
     for table in ["", "a.b", "a`b", "a b", "a' OR 1", "a\n"] {
         assert!(matches!(
@@ -397,7 +420,22 @@ fn restricts_source_binding() -> TestResult {
         .replace("items", "sales_detail");
     assert_eq!(
         reader.execute(&input),
-        Err(Error::Rejected(Reason::ReadBlocked))
+        Err(Error::Rejected(Reason::SourceMismatch))
+    );
+    // 多表目录：拆分前与表名不符同为读被阻断。
+    let mut input = request()?;
+    let table = input.catalog.tables[0].clone();
+    input.catalog.tables.push(table);
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::MultiSourceUnsupported))
+    );
+    // 语义层不支持的语法：拆分前走「请求无效」，现在单独成判定原因。
+    let mut input = request()?;
+    input.query = "SELECT MEASURE(total) AS total FROM sales_metrics JOIN other ON true".into();
+    assert_eq!(
+        reader.execute(&input),
+        Err(Error::Rejected(Reason::UnsupportedSyntax))
     );
     let mut input = request()?;
     input.catalog.tables[0].columns.swap(0, 1);

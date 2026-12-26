@@ -15,6 +15,16 @@ const BUILD: &str = "doris-4.1.3-rc02-7126cf65d96";
 const DENIED: Error = Error::Rejected(Reason::ReadBlocked);
 const UNKNOWN_BUILD: Error = Error::Rejected(Reason::UnknownBuild);
 
+/// 编译失败按错误码分流：语义层不支持的语法单独成判定原因，其余仍是「请求无效」。
+/// `stage`/`path` 本轮不保留，对外码串与阶段由 `text::classification` 与
+/// `metric_api::catalog::managed` 的显式映射保持不变。
+fn compile_error(error: metric_compiler::CompileError) -> Error {
+    match error.code {
+        metric_compiler::ErrorCode::UnsupportedSyntax => Error::Rejected(Reason::UnsupportedSyntax),
+        _ => Error::InvalidRequest,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Permission {
     Fixed,
@@ -263,12 +273,12 @@ impl BoundReader {
             return Err(Error::Rejected(Reason::PolicyBlocked));
         }
         let [table] = request.catalog.tables.as_slice() else {
-            return Err(DENIED);
+            return Err(Error::Rejected(Reason::MultiSourceUnsupported));
         };
         if table.columns != self.columns {
             return Err(Error::Schema);
         }
-        let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
+        let plan = compile(request).map_err(compile_error)?;
         let matched = registered
             .iter()
             .filter_map(|input| compile(input).ok())
@@ -302,15 +312,15 @@ impl BoundReader {
         permission: Permission,
     ) -> Result<(CompiledQuery, DorisCandidate), Error> {
         let [table] = request.catalog.tables.as_slice() else {
-            return Err(DENIED);
+            return Err(Error::Rejected(Reason::MultiSourceUnsupported));
         };
         if table.name != self.logical {
-            return Err(DENIED);
+            return Err(Error::Rejected(Reason::SourceMismatch));
         }
         if table.columns != self.columns {
             return Err(Error::Schema);
         }
-        let plan = compile(request).map_err(|_| Error::InvalidRequest)?;
+        let plan = compile(request).map_err(compile_error)?;
         let fixed = self.approved.iter().any(|(_, approved)| {
             plan.logical_plan() == approved.logical_plan()
                 && plan.output_schema() == approved.output_schema()

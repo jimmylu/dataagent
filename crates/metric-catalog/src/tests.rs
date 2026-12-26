@@ -119,6 +119,10 @@ fn model_access() -> Result<(), Error> {
     assert_eq!(actor.model("sales_metrics"), Ok(()));
     assert_eq!(actor.definition("sales_metrics"), Err(Error::Forbidden));
     assert_eq!(actor.model("other"), Err(Error::NotAuthorized));
+    // 新端点专用 helper：不可见模型转成内部可区分信号，现有路径不变。
+    assert_eq!(actor.hidden_model("other"), Err(Error::HiddenNotFound));
+    assert_eq!(actor.hidden_model("sales_metrics"), Ok(()));
+    assert_eq!(actor.definition("sales_metrics"), Err(Error::Forbidden));
     assert!(
         !actor.managed.cancel_others
             && !actor.managed.recover
@@ -471,6 +475,7 @@ fn audit_reason_mapping() {
     );
     for (error, reason) in [
         (Error::NotAuthorized, Reason::NotAuthorized),
+        (Error::HiddenNotFound, Reason::NotAuthorized),
         (Error::Retired, Reason::InvalidState),
         (Error::Policy(Reason::PolicyBlocked), Reason::PolicyBlocked),
         (

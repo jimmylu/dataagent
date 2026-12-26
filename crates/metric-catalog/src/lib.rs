@@ -170,6 +170,10 @@ pub enum Error {
     NotFound,
     /// 授权拒绝，对外仍按 404 返回：模型不在主体的 access 列表，或跨工作区访问。
     NotAuthorized,
+    /// 内部可区分信号：模型对主体不可见（被授权隐藏或按不存在处理）。
+    /// 仅供新 definition 端点通过专用 helper 使用；对外仍按 404 返回，
+    /// 现有路径继续使用精确的 `NotFound` / `NotAuthorized`。
+    HiddenNotFound,
     /// 资源已退役，对外同样按 404 返回。
     Retired,
     Conflict,
@@ -209,6 +213,7 @@ impl Error {
             Self::Forbidden => Reason::Forbidden,
             Self::NotFound => Reason::NotFound,
             Self::NotAuthorized => Reason::NotAuthorized,
+            Self::HiddenNotFound => Reason::NotAuthorized,
             Self::Retired => Reason::InvalidState,
             Self::Conflict => Reason::Conflict,
             Self::TooLarge => Reason::RequestTooLarge,
@@ -373,6 +378,18 @@ impl Principal {
             return Err(Error::Forbidden);
         }
         Ok(())
+    }
+
+    /// 新 definition 端点专用：把 `model()` 的不可见结果转成内部可区分的 `HiddenNotFound`。
+    /// `Principal::model` 本身与现有调用方（store/graph/lifecycle/evolution）保持精确变体不变，
+    /// `definition()` 的 403 `Forbidden` 不经过这里。
+    #[allow(dead_code)]
+    pub(crate) fn hidden_model(&self, name: &str) -> Result<(), Error> {
+        match self.model(name) {
+            Ok(()) => Ok(()),
+            Err(Error::NotFound) | Err(Error::NotAuthorized) => Err(Error::HiddenNotFound),
+            Err(error) => Err(error),
+        }
     }
 }
 

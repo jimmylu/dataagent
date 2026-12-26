@@ -427,6 +427,18 @@ impl Managed {
             dispatch?;
             result.map_err(|error| match error {
                 DorisError::ByteLimit if response_limit => Error::ResponseByteLimit,
+                // 拆分前编译语法拒绝走 `InvalidRequest`：受管 SQL 提交仍为 422 INVALID_QUERY。
+                DorisError::Rejected(metric_compiler::backend::Reason::UnsupportedSyntax)
+                    if sql =>
+                {
+                    Error::InvalidQuery
+                }
+                // 拆分前多表目录与表名不符同为 `Rejected(ReadBlocked)`：仍为 422 POLICY_BLOCKED，
+                // 审计原因改为新变体名。
+                DorisError::Rejected(
+                    reason @ (metric_compiler::backend::Reason::MultiSourceUnsupported
+                    | metric_compiler::backend::Reason::SourceMismatch),
+                ) => Error::Policy(Reason::PolicyRejected(reason)),
                 DorisError::InvalidRequest if sql => Error::InvalidQuery,
                 other => classify(other),
             })
@@ -532,6 +544,7 @@ mod tests {
                 (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
             ),
             (Error::NotAuthorized, (StatusCode::NOT_FOUND, "NOT_FOUND")),
+            (Error::HiddenNotFound, (StatusCode::NOT_FOUND, "NOT_FOUND")),
             (Error::Retired, (StatusCode::NOT_FOUND, "NOT_FOUND")),
             (
                 Error::TooLarge,
@@ -545,8 +558,37 @@ mod tests {
             "denied:authz:not_authorized:NOT_FOUND"
         );
         assert_eq!(
+            Error::HiddenNotFound.reason().audit("NOT_FOUND"),
+            "denied:authz:not_authorized:NOT_FOUND"
+        );
+        assert_eq!(
             Error::Retired.reason().audit("NOT_FOUND"),
             "rejected:state:invalid_state:NOT_FOUND"
         );
+        // 读取器的新判定原因：受管路径对外码串不变，审计原因可区分。
+        for (reason, code) in [
+            (
+                metric_compiler::backend::Reason::MultiSourceUnsupported,
+                "POLICY_BLOCKED",
+            ),
+            (
+                metric_compiler::backend::Reason::SourceMismatch,
+                "POLICY_BLOCKED",
+            ),
+            (
+                metric_compiler::backend::Reason::UnsupportedSyntax,
+                "POLICY_BLOCKED",
+            ),
+        ] {
+            let error = Error::Policy(Reason::PolicyRejected(reason));
+            assert_eq!(
+                crate::catalog::classification(error),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED")
+            );
+            assert_eq!(
+                error.reason().audit(code),
+                format!("rejected:validation:{reason:?}:POLICY_BLOCKED")
+            );
+        }
     }
 }
