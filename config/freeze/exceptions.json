@@ -34,8 +34,8 @@
       "expiry_rule": "到期前必须清理本例外条目或重新双签；删除动作本身已在本次提交完成。",
       "audit": {
         "mode": "repository_change",
-        "change_ref": null,
-        "change_ref_note": "执行删除的提交哈希由紧随其后的提交回填（提交无法自引用自身哈希）；合入后补 PR 号。",
+        "change_ref": "3e50ecda2aae1110487a0f04f1b53dec6bf00d1b",
+        "change_ref_note": "执行删除的提交哈希；提交无法自引用自身哈希，故由本提交回填。合入后补 PR 号（pr_ref）。",
         "pr_ref": null,
         "note": "本次是仓库内容变更（git 提交），不经过 ActionRegistry，运行时动作路径不适用；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为本次的审计留痕。",
         "runtime_write_paths": "不变的是：运行时写路径（agent.set_knowledge、agent.update_definition、agent.save、草稿路由、add_*/remove_* 等）若再写 synonyms.销售额，冻结检查必须拒绝并写审计事件，那类必须进事件层。"
