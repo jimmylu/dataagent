@@ -34,6 +34,11 @@ class PolicyStore:
     def from_file(cls, path: Path) -> "PolicyStore":
         return cls(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
 
+    def replace(self, data: dict) -> None:
+        """Swap in another policy document; everything holding this store sees it at once."""
+        self._users = data.get("users", {})
+        self._groups = data.get("groups", {})
+
     def user(self, user_id: str) -> User:
         entry = self._users.get(user_id)
         if entry is None:

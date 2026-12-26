@@ -5,6 +5,7 @@ from genie.agents.registry import AgentRegistry
 from genie.backends.duckdb_backend import DuckDbBackend
 from genie.backends.seed import seed_demo_db
 from genie.semantic.context import select_context
+from tests.agents_dir import agents_dir_with_sales_only
 
 
 @pytest.fixture
@@ -81,8 +82,8 @@ def test_context_drops_unrelated_tables_when_over_the_cap(catalog):
     assert "## 表间关系" not in block
 
 
-def test_registry_lists_agents():
-    registry = AgentRegistry.load("agents")
+def test_registry_lists_agents(tmp_path):
+    registry = AgentRegistry.load(agents_dir_with_sales_only(tmp_path / "agents"))
     assert [a.id for a in registry.list()] == ["sales"]
 
 

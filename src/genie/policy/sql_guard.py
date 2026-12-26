@@ -10,7 +10,16 @@ DIALECT = "duckdb"
 
 
 class SqlGuardError(ValueError):
-    """Raised when a query is rejected; the message is safe to show the model."""
+    """Raised when a query is rejected; the message is safe to show the model.
+
+    ``reason`` and ``table`` let callers answer in their own terms (the platform
+    API tells "no such table" from "not your table") without parsing the message.
+    """
+
+    def __init__(self, message: str, reason: str = "", table: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.table = table
 
 
 class SqlGuard:
@@ -38,12 +47,14 @@ class SqlGuard:
         try:
             statements = sqlglot.parse(sql, read=DIALECT)
         except SqlglotError as exc:
-            raise SqlGuardError(f"could not parse the query: {exc}") from exc
+            raise SqlGuardError(f"could not parse the query: {exc}", "parse_error") from exc
         if len(statements) != 1:
-            raise SqlGuardError("only a single statement is allowed")
+            raise SqlGuardError("only a single statement is allowed", "multiple_statements")
         tree = statements[0]
         if not isinstance(tree, exp.Query):
-            raise SqlGuardError(f"only SELECT queries are allowed, got {type(tree).__name__}")
+            raise SqlGuardError(
+                f"only SELECT queries are allowed, got {type(tree).__name__}", "not_readonly"
+            )
         self._apply(tree, depth=0)
         tree = self._cap_limit(tree)
         return tree.sql(dialect=DIALECT)
@@ -70,13 +81,17 @@ class SqlGuard:
             if fq not in self.allowed_tables:
                 raise SqlGuardError(
                     f"table {fq} is not available; use a schema-qualified table "
-                    "from the agent's table list"
+                    "from the agent's table list",
+                    "not_available",
+                    fq,
                 )
             if not self.permissions.allows(fq):
-                raise SqlGuardError(f"table {fq} is not authorized for this user")
+                raise SqlGuardError(
+                    f"table {fq} is not authorized for this user", "not_authorized", fq
+                )
             columns = self.catalog.get(fq)
             if columns is None:
-                raise SqlGuardError(f"unknown table {fq}")
+                raise SqlGuardError(f"unknown table {fq}", "unknown_table", fq)
             select = exp.select(
                 *[
                     exp.alias_(

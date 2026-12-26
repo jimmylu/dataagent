@@ -15,6 +15,8 @@ class Settings:
     db_path: Path
     agents_dir: Path
     users_file: Path
+    workspace_dir: Path | None = None
+    web_dist: Path | None = None
     max_rows: int = 1000
     query_timeout_s: float = 10.0
     chat_tool_limit: int = 4
@@ -51,4 +53,6 @@ def load_settings(root: Path | None = None) -> Settings:
         db_path=root / "data" / "demo.duckdb",
         agents_dir=root / "agents",
         users_file=root / "config" / "users.yaml",
+        workspace_dir=Path(get("GENIE_WORKSPACE_DIR", str(root / "workspace"))),
+        web_dist=root / "web" / "dist",
     )

@@ -62,6 +62,15 @@ def test_trusted_asset_call_shows_name_and_params():
     assert "top_customers" in out and "n=3" in out
 
 
+def test_trusted_asset_call_shows_its_sql():
+    r, buf = make_renderer()
+    r.handle(
+        SqlCall(tool="run_trusted_asset", sql=SQL, asset="top_customers", params={"n": 3})
+    )
+    out = buf.getvalue()
+    assert "top_customers" in out and "n=3" in out and SQL in out
+
+
 def test_sql_result_renders_a_table():
     r, buf = make_renderer()
     r.handle(

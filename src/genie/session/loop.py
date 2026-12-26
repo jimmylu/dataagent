@@ -93,6 +93,12 @@ class Session:
             }
         return self._agent_names
 
+    def agents(self) -> dict[str, AgentDefinition]:
+        """The definitions whose trusted assets this session may run, keyed by id."""
+        if self.entry != "one":
+            return {self.agent.id: self.agent} if self.agent else {}
+        return {agent.id: agent for agent in accessible_agents(self.services, self.user_id)}
+
 
 def run_turn(session: Session, text: str, renderer: Renderer) -> None:
     """Run one question. A cancelled or failed turn leaves the history untouched."""
@@ -103,6 +109,7 @@ def run_turn(session: Session, text: str, renderer: Renderer) -> None:
         session.history + [question],
         session.context,
         agent_names=session.agent_names(),
+        agents=session.agents(),
     )
     try:
         for event in stream:

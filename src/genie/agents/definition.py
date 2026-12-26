@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from typing import Any
 
 import sqlglot
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlglot import exp
 
 from genie.backends.base import TableMeta
 from genie.policy.sql_guard import DIALECT, SqlGuard, SqlGuardError
 from genie.policy.store import Permissions
+from genie.validation import FieldErrors, field_error
 
 
 class Join(BaseModel):
@@ -47,11 +50,15 @@ class Benchmark(BaseModel):
     expected_sql: str | None = None
 
 
+AGENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+AGENT_ID_MESSAGE = "标识只能由小写字母、数字、下划线与连字符组成，以字母或数字开头，最长 64 个字符"
+
+
 class AgentDefinition(BaseModel):
-    id: str
-    name: str
-    description: str
-    tables: list[str]
+    id: str = Field(pattern=AGENT_ID.pattern)
+    name: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    tables: list[str] = Field(min_length=1)
     knowledge_store: KnowledgeStore = Field(default_factory=KnowledgeStore)
     instructions: str = ""
     example_sql: list[ExampleSql] = Field(default_factory=list)
@@ -59,21 +66,33 @@ class AgentDefinition(BaseModel):
     benchmarks: list[Benchmark] = Field(default_factory=list)
 
 
-def load_agent(path: Path, catalog: dict[str, TableMeta] | None = None) -> AgentDefinition:
-    """Load and validate one agent.yaml.
+class AgentInvalid(FieldErrors):
+    """A definition that fails the checks loading applies, with one error per field."""
+
+
+def validate_agent(
+    data: dict[str, Any], catalog: dict[str, TableMeta] | None = None
+) -> AgentDefinition:
+    """The checks every definition passes, whether it is loaded from disk or saved from the builder.
 
     With a catalog, tables must exist and every stored SQL statement must be a
     single read-only query over the agent's own tables, so a broken definition
     fails at startup rather than in the middle of a conversation.
     """
-    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    agent = AgentDefinition.model_validate(data)
+    try:
+        agent = AgentDefinition.model_validate(data)
+    except ValidationError as exc:
+        raise AgentInvalid([field_error(list(e["loc"]), e["msg"], e["type"]) for e in exc.errors()]) from exc
     if catalog is None:
         return agent
 
-    missing = [table for table in agent.tables if table not in catalog]
-    if missing:
-        raise ValueError(f"agent {agent.id}: tables not found in the database: {missing}")
+    errors = [
+        field_error(["tables", index], f"表不存在：{table}")
+        for index, table in enumerate(agent.tables)
+        if table not in catalog
+    ]
+    if errors:
+        raise AgentInvalid(errors)
 
     guard = SqlGuard(
         catalog={name: [c.name for c in meta.columns] for name, meta in catalog.items()},
@@ -81,24 +100,41 @@ def load_agent(path: Path, catalog: dict[str, TableMeta] | None = None) -> Agent
         allowed_tables=set(agent.tables),
     )
 
-    def check(sql: str, what: str) -> None:
+    def check(sql: str, loc: list[Any], what: str) -> None:
         try:
             guard.rewrite(sql)
         except SqlGuardError as exc:
-            raise ValueError(f"agent {agent.id}: {what} is invalid: {exc}") from exc
+            errors.append(field_error(loc, f"{what}不是单条只读查询，或引用了 agent 之外的表：{exc}"))
 
-    for example in agent.example_sql:
-        check(example.sql, f"example SQL for {example.question!r}")
-    for benchmark in agent.benchmarks:
+    for index, example in enumerate(agent.example_sql):
+        check(example.sql, ["example_sql", index, "sql"], "示例 SQL ")
+    for index, benchmark in enumerate(agent.benchmarks):
         if benchmark.expected_sql:
-            check(benchmark.expected_sql, f"expected SQL for {benchmark.question!r}")
-    for asset in agent.trusted_assets:
+            check(benchmark.expected_sql, ["benchmarks", index, "expected_sql"], "期望 SQL ")
+    for index, asset in enumerate(agent.trusted_assets):
+        try:
+            used = {
+                p.name for p in sqlglot.parse_one(asset.sql, read=DIALECT).find_all(exp.Placeholder)
+            }
+        except sqlglot.errors.ParseError as exc:
+            errors.append(field_error(["trusted_assets", index, "sql"], f"可信资产 SQL 无法解析：{exc}"))
+            continue
         declared = {param.name for param in asset.parameters}
-        used = {p.name for p in sqlglot.parse_one(asset.sql, read=DIALECT).find_all(exp.Placeholder)}
         if declared != used:
-            raise ValueError(
-                f"agent {agent.id}: trusted asset {asset.name}: declared parameters "
-                f"{sorted(declared)} do not match placeholders {sorted(used)}"
+            errors.append(
+                field_error(
+                    ["trusted_assets", index, "parameters"],
+                    f"可信资产 {asset.name}：声明的参数 {sorted(declared)} "
+                    f"与 SQL 中的占位符 {sorted(used)} 不一致",
+                )
             )
-        check(asset.sql, f"trusted asset {asset.name}")
+        check(asset.sql, ["trusted_assets", index, "sql"], "可信资产 SQL ")
+    if errors:
+        raise AgentInvalid(errors)
     return agent
+
+
+def load_agent(path: Path, catalog: dict[str, TableMeta] | None = None) -> AgentDefinition:
+    """Load and validate one agent.yaml."""
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return validate_agent(data, catalog)

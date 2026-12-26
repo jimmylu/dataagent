@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from genie.agents.definition import AgentDefinition
 from genie.runtime.context import GenieContext
 from genie.session.events import (
     AgentSelected,
@@ -29,6 +30,10 @@ class TurnStream:
     never parsed. Events from subagents carry a namespace and are rendered, but
     only the root graph's messages are recorded in `new_messages` for the
     session history.
+
+    `agents` holds the definitions this turn may run, keyed by id; it is what a
+    trusted asset call is resolved against. The entry agent is the one named by
+    the context until the turn delegates to another agent.
     """
 
     def __init__(
@@ -37,14 +42,27 @@ class TurnStream:
         messages: list[BaseMessage],
         context: GenieContext,
         agent_names: dict[str, str] | None = None,
+        agents: Mapping[str, AgentDefinition] | None = None,
     ) -> None:
         self._compiled = compiled
         self._messages = messages
         self._context = context
         self._agent_names = agent_names or {}
+        self._agents = agents or {}
+        self._current_agent = context.agent_id
+        self._iterator: Iterator[SessionEvent] | None = None
         self.new_messages: list[BaseMessage] = []
 
     def __iter__(self) -> Iterator[SessionEvent]:
+        self._iterator = self._events()
+        return self._iterator
+
+    def close(self) -> None:
+        """Stop consuming the graph stream. Safe before, during and after iteration."""
+        if self._iterator is not None:
+            self._iterator.close()
+
+    def _events(self) -> Iterator[SessionEvent]:
         config = {"configurable": {"thread_id": f"session-{uuid.uuid4().hex}"}}
         for namespace, mode, data in self._compiled.stream(
             {"messages": self._messages},
@@ -88,17 +106,28 @@ class TurnStream:
         if name == "task":
             agent_id = args.get("subagent_type", "")
             if agent_id in self._agent_names:
+                self._current_agent = agent_id
                 yield AgentSelected(agent_id=agent_id, name=self._agent_names[agent_id])
             else:
                 yield DelegationFailed(agent_id=agent_id)
         elif name == "run_sql":
             yield SqlCall(tool="run_sql", sql=args.get("sql", ""))
         elif name == "run_trusted_asset":
+            asset = args.get("name", "")
             yield SqlCall(
                 tool="run_trusted_asset",
-                asset=args.get("name", ""),
+                sql=self._asset_sql(self._current_agent, asset),
+                asset=asset,
                 params=args.get("params") or {},
             )
+
+    def _asset_sql(self, agent_id: str, asset: str) -> str:
+        """The SQL an agent's trusted asset runs; empty when it cannot be resolved."""
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            return ""
+        found = next((item for item in agent.trusted_assets if item.name == asset), None)
+        return found.sql if found else ""
 
 
 def _result(content: Any) -> SqlResult:

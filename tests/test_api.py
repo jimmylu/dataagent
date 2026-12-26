@@ -28,7 +28,7 @@ def api(env):
         def make(replies):
             model = ScriptedChatModel(replies=replies)
             return stack.enter_context(
-                TestClient(create_app(env.services, model_factory=lambda _settings: model))
+                TestClient(create_app(env.services, workspace_dir=env.workspace, web_dist=env.workspace / "no-dist", model_factory=lambda _settings: model, seed=False))
             )
 
         yield make

@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/* 深色是唯一主题；dark 变体绑定在 html.dark 上，供后续按需使用 dark: 前缀。 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * 设计 token 的值由 src/lib/theme.ts 的 applyTheme() 写到 :root 上，
+ * 这里只把 Tailwind 的命名空间映射到这些变量，组件里一律用语义类
+ * （bg-background、border-border、text-muted-foreground……），不写死颜色。
+ */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
+  --color-chart-8: var(--chart-8);
+
+  --font-sans: var(--genie-font-sans);
+  --font-mono: var(--genie-font-mono);
+
+  /* 密度：h-control 用于按钮与输入框，h-row 用于表格行与导航项。 */
+  --spacing-control: var(--genie-control-height);
+  --spacing-row: var(--genie-row-height);
+
+  --radius-sm: var(--genie-radius-sm);
+  --radius-md: var(--genie-radius-md);
+  --radius-lg: var(--genie-radius-lg);
+}
+
+@layer base {
+  /* 一像素细边框是控制台的基调：所有边框默认取 border token。 */
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--genie-font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
