@@ -13,7 +13,7 @@
 | 语义层后端（Metric View） | `crates/`、`specs/`、`scripts/`、`validation/`、`deploy/` | 只提供 HTTP API（`metric-server`）、命令行客户端 `metric` 与 Rust SDK | `specs/` 切片 |
 | 平台与智能体层（Genie） | `src/genie/`、`tests/`、`agents/`、`config/`、`web/` | 平台服务 `genie serve`（FastAPI）与 Web 前端（`web/`，由 `genie serve` 托管） | `openspec/` |
 
-**术语。** 本文「**后端**」指 Rust 语义层（`crates/`、`metric-server`、`metric` CLI）；「**平台层**」指 `genie serve` 与 `web/`。目标态下身份、授权、审计与执行（数据访问）都归后端；平台能力（智能体、Web 产品面、页面级助手）在目标态也归后端侧承载（后端新增的平台模式或独立 gateway 进程，见 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 1）。上表的两层是合并时的交付形态，不等于目标态的职责划分。
+**术语。** 本文「**后端**」指 Rust 语义层（`crates/`、`metric-server`、`metric` CLI）；「**平台层**」指 `genie serve` 与 `web/`。目标态下身份、授权、审计与执行（数据访问）都归后端。平台能力里的非流式平台 API（配置、目录读、治理等）在目标态由后端侧的平台模式或独立 gateway 进程承载；智能体、Web 产品面与页面级助手仍由平台层进程承载（聊天代理始终是独立进程，Web 由 `genie serve` 托管），平台层不再持有数据后端与权限判定（见 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 1、决策 2）。上表的两层是合并时的交付形态，不等于目标态的职责划分。
 
 ### 目标边界
 
