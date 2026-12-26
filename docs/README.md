@@ -65,7 +65,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，owner 于 2026-12-22 接受；ADR-006：三项停维传递依赖的书面风险例外与审查闸门（owner 于 2026-12-22 批准）；ADR-007：进程与模式边界（数据架构师随 PR #7 合入 `main`；产品负责人 2026-12-26 会签，覆盖决策 1—4；决策 5 以 ADR-009 修订后文本为准）；ADR-008：动作归属与动作注册表边界（已会签：产品负责人与数据架构师，2026-12-26；决策 1 动作归属由 owner 裁定）；ADR-009：口径冲突检测、提示方式、名称映射与版本协商（草案，数据架构师主笔，待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签；文件 docs/decisions/009-conflict-detection-and-version-negotiation.md，随 ADR-009 PR 合入） |
+| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，owner 于 2026-12-22 接受；ADR-006：三项停维传递依赖的书面风险例外与审查闸门（owner 于 2026-12-22 批准）；ADR-007：进程与模式边界（数据架构师随 PR #7 合入 `main`；产品负责人 2026-12-26 会签，覆盖决策 1—5；决策 5 以 ADR-009 修订后文本为准）；ADR-008：动作归属与动作注册表边界（已会签：产品负责人与数据架构师，2026-12-26；决策 1 动作归属由 owner 裁定）；ADR-009：口径冲突检测、提示方式、名称映射与版本协商（草案，数据架构师主笔，待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签；文件 docs/decisions/009-conflict-detection-and-version-negotiation.md，随 ADR-009 PR 合入） |
 | [plans/](plans/) | 设计与迭代计划、M6 架构复盘、M7 资产治理、M9 统一目录 |
 | [research/](research/) | 选型与调研记录 |
 | [blog/](blog/) | [Rust 代码阅读指引](blog/rust-code-reading-guide.md)、[对象校验说明](blog/serde-object-only.md) |
