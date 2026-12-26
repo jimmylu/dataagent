@@ -12,7 +12,9 @@
 > 修订记录（第五轮）：2026-12-26 按**安全与治理工程师的基线更正与三条发现**修订——① **授权调用点基线更正为 16 处**（不是 12 处；12 是入口路径数），键为「文件 + 所在符号 + 被调用者」、**不含行号**，口径用**集合相等**（增减都失败，**减少同样是失败**），落在同批冻结门禁草案；② **扫描类门禁遇到无法解析的文件必须判失败**（不得静默跳过），并写明解析器版本必须与 `requires-python` 一致；③ **新增「判定原因」字段** `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 vs 校验类的可还原分类），落到 §3.1、§3.3、§3.4、§3.5、§5.5、§7.2、§7.3——根因事实：`src/genie/api/queries.py:12-17` 的 `_refusal` 只按 `exc.table in catalog` 分流，**丢弃了 `SqlGuardError.reason`**，导致 `UNKNOWN_TABLE` 混装 `not_available`（授权）与 `unknown_table`（校验）、`FORBIDDEN` 混装 `not_authorized` 与 `not_available`；④ **引用安全侧已交付的词表与不变式**（`config/audit/event-vocabulary.json`、`config/audit/code-mapping.md`、`tests/test_audit_vocabulary.py`、**INV-11**），**删除本草案自拟的 `error_class` 子类初值表**（取值集合一律以词表为准，不另立一套）；已核对这三个文件**在本分支不存在**，按前几轮做法写成「安全侧交付物（未入库），路径待入库」，不代写、不搬运。
 > 修订记录（第六轮）：2026-12-26 按 **owner 定位裁定与安全侧三项裁决**修订——① **owner 已确认 metric_view 定位**（定义与裁决唯一在后端 metric_view；装配与提示词注入在智能体与平台层；平台不得另建口径定义、不得把后端资产复制成权威），落到 §3.6 新增块，**只改定性、不改判据**（`metric_source` 五取值、`authoritative` 规则、「唯一权威 = `backend_published_model` + `asset.version` 齐备」全部不变）；全文检索未发现把该定位写成「待确认 / 待评估 / 待 owner 确认」的表述。② **`action` 撞 H6305：采纳 ①，不采纳 ②**——平台原始 `action` **只留在平台侧事件存储与平台日志**，**不进入后端审计读出，也不进入任何被 H6305 断言覆盖的序列化输出**；**跨层只传 `event_type`**（受控词表值，**INV-10** 保证不含黑名单子串）；**不为字段命名放宽黑名单**；若将来要动 H6305，**前提是先有字段级白名单**（审计读出只序列化枚举出的字段），黑名单保留做值级兜底——**那是后端规格变更，走 `specs/` 并与 Rust 平台后端工程师会签，不在本次**；落到 §3.1 `action` 行、§5.5 末段、§7.3 第 8 项。③ **读 agent 定义必须进审计**（`agent.get_definition` / `agent.update_definition` 这类读定义动作，**实测可复现的越权读取**，泄露可信资产 SQL 与 `column_values`），词表新增事件类型 **`product.resource.read`**（**安全侧已并入 revision 2**），本文只引用、不代写；落到 §4.3 补充块。④ **`semantic_parts` 取值现在就改**（`select-list` → `projection-list`，基线新建、无兼容负担）、**INV-10 定为大小写不敏感**——落在同批冻结门禁草案 §1.5、§3.2。
 > 修订记录（第七轮）：2026-12-26 按**项目经理对 D 档的追加裁决（L 命名按全称引用）**修订——本文的**留存层级保留 L0 / L1 / L2**（安全侧 12 项裁决已按「L1 原文留存」定稿，改动会波及已交付文本与不变式编号，**本轮不改留存层命名**）；ADR-009 的检测分级**已由数据架构师改为不编号的全称「平台侧自检」「跨层检测」**，**§5.2 消歧规则加一句「检测分级不使用 L 编号，引用时写全称」**，并把 §0、§3.6、§4.1、§8 与第四轮修订记录里「检测 L1 / 检测 L2」的写法全部改为全称。**本文不改 ADR-009 正文**（改名提交已落地于分支 `jimmylu/docs-adr-009-conflict-detection` @ `8138345`，未推送）。
-> 修订记录（第八轮）：2026-12-26 按**安全侧词表 revision 4** 对齐不变式编号——**机器不变式一律按 INV-01—INV-13 引用**（词表 `vocabulary_version` 1、`revision` 4、13 条不变式），**删除本草案自拟的 1—6 条编号**、不改名；本文侧语义要求保留但**不编号**。**引用说明补 revision 4 的来历**：INV-01—INV-04 是双向的，无码错误面配不出合法 `outcome`；INV-06 澄清为「`unclassified` 可与任一非 success 的 `outcome` 并存，此时豁免 INV-01—INV-04 的 `outcome ⇒ error_class` 方向」；**编号不变**。**已知机器形态按安全侧文本引用**：**INV-09** `when {field: metric_source, prefix: platform_} ⇒ authoritative = false`（**无类别限制**，已从「仅数据访问类」扩到所有类别）、**INV-10** 黑名单子串匹配大小写不敏感、**INV-11** 归属校验失败必须记 `denied` + 授权类即使对外仍返回 404、**INV-13** `when {field: authoritative, equals: true} ⇒ {metric_source: backend_published_model, version_source: backend}`。**词表与校验测试未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交）：`tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——按「**待安全侧交付**」写，**不写具体哈希、不写行数**（原写法里的映射行数与通过数已删除，不再写具体数字）。落到 §3.3 词表归属段、§3.4 迁移记录、§3.5、§0 第 13 行、§7.2 第 8 项。
+> 修订记录（第八轮）：2026-12-26 按**安全侧词表 revision 4** 对齐不变式编号——**机器不变式一律按 INV-01—INV-13 引用**（词表 `vocabulary_version` 1、`revision` 4、13 条不变式），**删除本草案自拟的 1—6 条编号**、不改名；本文侧语义要求保留但**不编号**。**引用说明补 revision 4 的来历**：INV-01—INV-04 是双向的，无码错误面配不出合法 `outcome`；INV-06 澄清为「`unclassified` 可与任一非 success 的 `outcome` 并存，此时豁免 INV-01—INV-04 的 `outcome ⇒ error_class` 方向」；**编号不变**。**已知机器形态按安全侧文本引用**：**INV-09** `when {field: metric_source, prefix: platform_} ⇒ authoritative = false`（**无类别限制**，已从「仅数据访问类」扩到所有类别）、**INV-10** 黑名单子串匹配大小写不敏感、**INV-11** 归属校验失败必须记 `denied` + 授权类即使对外仍返回 404、**INV-13** `when {field: authoritative, equals: true} ⇒ {metric_source: backend_published_model, version_source: backend}`。**词表与校验测试未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交）：`tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——按「**待安全侧交付**」写，**不写具体哈希、不写行数**（原写法里的映射行数与通过数已删除，不再写具体数字）。落到 §3.3 词表归属段、§3.4 迁移记录、§3.5、§0 第 13 行、§7.2 第 8 项。**第九轮更正**：本条引用的 `revision` 4、「13 条不变式」与「INV-01—INV-13」**已按安全侧最新答复更新为 `revision` 7、按 INV 编号引用且不再断言条数**（`revision` 4 的「子类初值」是**码**的清单、不是类名清单），见第九轮修订记录。
+
+> 修订记录（第九轮）：2026-12-27 按**项目经理对 §7.3 的六项裁决**与**本轮更正**修订——① **401 与授权子类边界**：**401 记 `outcome = unauthenticated` + `error_class = authn`（身份未认证）；403 与用 404 掩盖的授权拒绝记 `outcome = denied` + `error_class = authz`（已认证但无权）；两者不得混**；② **30/180 天不分档**（维持 L1 原文 30 天、L0 事件 180 天，**试点前复核一次**）；③ **SSO 审计角色待身份切片（SSO 落地）定义**，草案**只留角色名与权限位占位**、不写成已定；④ **`guard_pass_backend_rejected_total` 采纳为指标**（guard 放行但后端拒绝）；⑤ **`unclassified` 归零计划**：与 `lossy_code` 同类——**试点前 `unclassified` 计数必须为 0**，过渡期允许存在但必须计数并有归零计划；⑥ **`decision_class` 采纳为独立字段**（不折叠进 `error_class`）、平台 `_refusal` 丢弃 `exc.reason` 的修复**归属 item 57（含工具路径）**、**后端 `actor` 本轮不改名、用 `actor{kind}`**、**item 41 排期在身份透传之前**（已裁）；**日志外发第三方需批准保持为约束，不改**。**更正（安全侧最新答复）**：`authn` / `authz` **已在词表内**——`config/audit/event-vocabulary.json` **`revision` 7** 的 `error_class` 是六个**类名**（`authz`＝`not_authorized` / `not_available` / `forbidden`；`authn`＝`missing_identity` / `unknown_identity` / `credential_invalid`；`validation` / `state` / `execution` / `unclassified`）；此前引用的「`revision` 4 子类初值」是**码**的清单、不是类名清单，且 `policy_blocked` 已在 revision 6 移除——**本文引用从 revision 4 全部更新为 `revision` 7、不再断言不变式条数**（第八轮修订记录与 §0 第 16 行、§3.4 迁移记录里残留的 revision 4 / 13 条不变式按本条更正），并与 **INV-01（`denied ⇔ authz`）**、**INV-02（`unauthenticated ⇔ authn`）** 一致；**INV-06 只豁免「`outcome ⇒ error_class`」这一个方向**，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes`。**只读核查（不改代码）**：仓库内**不存在无码 401**（平台 4 处、后端 3 处均带 `error.code`），潜在无码面是平台 legacy 路径上的框架层响应，处置为记 `unauthenticated` + `unclassified` 并**按 INV-12 补码**（安全侧在 `code-mapping.md` §6.1 补一行）。**`code-mapping.md` 保持「待安全侧交付」，入库后做一次引用核对（INV 编号与机器形态照抄、不改写）**。落到 §3.1、§3.3、§3.4、§3.5、§4.3、§4.4、§5.2、§6.2、§7.2、§7.3.1、§7.3.2、§0 第 17 行。
 
 ---
 
@@ -32,10 +34,11 @@
 | 10 | 已吸收安全与治理工程师 2026-12-26 的 9 项安全要求与 H6305 命名检查：指纹用 HMAC-SHA256 + 每部署密钥、L1 留存边界与 30/180 天、拒绝事件不带对象全名、身份切换 `session_ref`/`session_source`、`header-demo` 落 `end_user` 的四条与机器不变式、审计写入可靠性三类、`/metrics` 管理监听与日志分离、词表与机器不变式、422/401/403/5xx 进审计；已定项见 §7.2 | 已定（安全侧） |
 | 11 | 已按数据架构师 2026-12-26 的语义裁决修订：`metric_source` 五取值与「唯一权威 = `backend_published_model` + `asset.version` 齐备」、`unknown` 不得与 `authoritative: true` 并存、退役后两个平台取值必须为 0 事件但**不得删枚举**；`asset.version` 产生方改为后端权威、平台恒填 `version_source: missing` 且不得自造版本、新增 `version_source: backend_partial`；字段表补 `query_id` 与 `action`；`error_code` 保留后端实际错误码；`sql_ref.asset_ref` 明确为轻量引用、不得用于 L2 口径解释；规则见 §3.6 | 已裁决（数据架构师） |
 | 12 | **实现状态：草案，尚未实现**（与 ADR-009 统一标注）。本文未合入 main；`config/audit/event-vocabulary.json` 与安全侧交付物**未入库**；本文所有字段、结构化日志、`/metrics` 端点、correlation id 传递路径都是**待实现**，不是当前已生效的行为。**跨层检测按 ADR-009 决策 7 对齐**：**跨层检测**待前置满足后启用（跨层合同 v0.1 定稿含口径只读端点 + metric_view 进目录），**过渡期只做平台侧自检**；本文的**留存层 L0/L1/L2 保留**，ADR-009 的检测分级已改为**不编号的全称「平台侧自检」「跨层检测」**，**检测分级不使用 L 编号、引用时写全称**（§5.2） | 事实 + 约束 |
-| 13 | **拒绝性质必须可还原**：新增 `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 vs 校验类的可还原分类）；`error_class` **必须由 `decision_reason` 推导、不得由 `error_code` 推导**（`error_code` 混装）；`outcome != success` 时两者必须非空；授权拒绝优先于其他失败的不变式仍然成立；**INV-11**：归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404。取值集合与不变式编号一律以安全侧词表为准（**第八轮起按 INV-01—INV-13 引用**），**本草案自拟的 `error_class` 子类初值表与自拟不变式编号均已删除** | 已定（安全侧） |
+| 13 | **拒绝性质必须可还原**：新增 `decision_reason`（guard 判定原因本身）与 `decision_class`（授权类 vs 校验类的可还原分类）；`error_class` **必须由 `decision_reason` 推导、不得由 `error_code` 推导**（`error_code` 混装）；`outcome != success` 时两者必须非空；授权拒绝优先于其他失败的不变式仍然成立；**INV-11**：归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404。取值集合与不变式编号一律以安全侧词表为准（**按安全侧词表的 INV 编号引用，第九轮起引用 `revision` 7，不断言条数**），**本草案自拟的 `error_class` 子类初值表与自拟不变式编号均已删除** | 已定（安全侧） |
 | 14 | 已按 **owner 定位裁定与安全侧三项裁决**修订：**owner 已确认 metric_view 定位**——定义与裁决唯一在后端 metric_view，装配与提示词注入在智能体与平台层，平台不得另建口径定义、不得把后端资产复制成权威（§3.6，只改定性不改判据）；**`action` 撞 H6305 采纳 ①、不采纳 ②**——平台原始 `action` 只留在平台侧事件存储与平台日志，不进后端审计读出、不进任何被 H6305 断言覆盖的序列化输出，跨层只传 `event_type`（INV-10 保证不含黑名单子串），不为字段命名放宽黑名单（§3.1、§5.5、§7.3 第 8 项）；**读 agent 定义必须进审计**，词表新增 `product.resource.read`（安全侧已并入 revision 2，本文只引用，§4.3） | 已裁决（owner + 安全侧） |
 | 15 | 已按**项目经理对 D 档的追加裁决**修订命名消歧：本文的**留存层 L0 / L1 / L2 保留不变**（安全侧 12 项裁决已按「L1 原文留存」定稿，改动会波及已交付文本与不变式编号）；ADR-009 的检测分级已由数据架构师改为**不编号的全称「平台侧自检」「跨层检测」**，**检测分级不使用 L 编号，引用时写全称**；本文与同批草案不再出现「检测 L1 / 检测 L2」写法，引用检测分级一律写全称、引用留存层级一律写「留存层 L0 / L1 / L2」，两者不得混用。**本文不改 ADR-009 正文**（改名提交已落地于分支 `jimmylu/docs-adr-009-conflict-detection` @ `8138345`，未推送）。见 §5.2、§3.6、§4.1、§0、§8 | 已裁决 |
-| 16 | 已按**安全侧词表 revision 4** 对齐不变式编号：**机器不变式一律按 INV-01—INV-13 引用**（`vocabulary_version` 1、`revision` 4、13 条不变式），**本草案自拟的 1—6 条编号已删除**、不改名；引用说明补 revision 4 的来历（INV-01—INV-04 双向、INV-06 豁免 `outcome ⇒ error_class` 方向，编号不变）与已知机器形态（**INV-09** `metric_source` 前缀 `platform_` ⇒ `authoritative = false`，**无类别限制**；**INV-10** 黑名单匹配大小写不敏感；**INV-11** 归属校验失败记 `denied` + 授权类；**INV-13** `authoritative = true` ⇒ `backend_published_model` + `version_source: backend`）。**词表与校验测试未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），`tests/test_audit_vocabulary.py` 本机 9/9 通过；`code-mapping.md` 仍在收尾、按「待安全侧交付」写，**不写具体哈希、不写行数**。见 §3.3、§3.4、§3.5、§7.2 第 8 项 | 已定（安全侧） |
+| 16 | 已按**安全侧词表的 INV 编号**对齐（**第九轮引用更新为 `revision` 7**）：**机器不变式一律按 INV 编号引用**（`config/audit/event-vocabulary.json`，安全侧交付、未入库），**不断言不变式条数**，**本草案自拟的 1—6 条编号已删除**、不改名；引用说明补不变式的来历（INV-01—INV-04 双向、INV-06 豁免 `outcome ⇒ error_class` 方向，编号不变）与已知机器形态（**INV-09** `metric_source` 前缀 `platform_` ⇒ `authoritative = false`，**无类别限制**；**INV-10** 黑名单匹配大小写不敏感；**INV-11** 归属校验失败记 `denied` + 授权类；**INV-13** `authoritative = true` ⇒ `backend_published_model` + `version_source: backend`）。**词表与校验测试未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），`tests/test_audit_vocabulary.py` 本机 9/9 通过；`code-mapping.md` 仍在收尾、按「待安全侧交付」写，**不写具体哈希、不写行数**。（第九轮补 **INV-01** `denied ⇔ authz`、**INV-02** `unauthenticated ⇔ authn`、**INV-06** 只豁免 `outcome ⇒ error_class` 方向、**INV-12** 无码错误面必须补码，见 §3.5）见 §3.3、§3.4、§3.5、§7.2 第 8 项 | 已定（安全侧） |
+| 17 | 已按**项目经理对 §7.3 的六项裁决**（2026-12-27）与安全侧 `revision` 7 更正修订：**401 记 `unauthenticated` + `authn`、403 与用 404 掩盖的授权拒绝记 `denied` + `authz`，两者不得混**（与 INV-01 / INV-02 一致，`authn` / `authz` **已在词表 revision 7 内**，不是词表外取值）；**30/180 天不分档**、试点前复核一次；**SSO 审计角色待身份切片定义**（只留角色名与权限位占位）；**`guard_pass_backend_rejected_total` 采纳为指标**；**`unclassified` 与 `lossy_code` 同类、试点前计数必须为 0**（INV-06 只豁免 `outcome ⇒ error_class` 方向）；**`decision_class` 采纳为独立字段**、`_refusal` 修复归属 **item 57（含工具路径）**、后端 `actor` 本轮不改名用 `actor{kind}`、**item 41 排期在身份透传之前**；**日志外发第三方需批准保持为约束**。**只读核查结论**：仓库内**不存在无码 401**（平台 `src/genie/api/common.py:152`、`:156`、`src/genie/api/app.py:132`、`src/genie/actions/registry.py:207`；后端 `crates/metric-api/src/catalog.rs:105`、`:234`、`crates/metric-api/src/query.rs:92`；框架兜底 `src/genie/api/common.py:31`），潜在无码面是平台 legacy 路径的框架层响应。见 §3.1、§3.5、§4.3、§4.4、§5.2、§6.2、§7.3.1、§7.3.2 | 已裁决 |
 
 **实现状态（与 ADR-009 统一标注：草案，尚未实现）**
 
@@ -106,11 +109,11 @@
 | `resource` | object `{type, id}` | 必填（产品操作类） | 平台 | 沿用 `ResourceRef`（`src/genie/workspace/audit.py:18-24`）；后端无此概念，数据访问类填 `null` |
 | `metric_source` | enum `backend_published_model`/`platform_metric_expression`/`platform_context_only`/`platform_freeform_sql`/`unknown` | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1（五取值）**：`backend_published_model`（唯一权威）；`platform_metric_expression`（平台侧**含口径**的来源：`sql_expressions`、`instructions` 中的口径规则、`trusted_assets` 中决定数字怎么算的部分）；`platform_context_only`（平台侧**不含口径**的来源：`synonyms` 的纯术语项、`joins`、`column_values`、`tables`、`name`、`description`、纯参数化可信资产、示例与基准题的非口径部分）；`platform_freeform_sql`（SQL 工作区人写 SQL）；`unknown`。规则见 §3.6 |
 | `authoritative` | bool | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1**：后端 `backend_published_model` 且 `asset.version` 齐备（至少 `revision` + `publication`）才可为 `true`；**平台任何取值都不得 `authoritative: true`**；**`unknown` 不得与 `authoritative: true` 并存**。平台过渡期直连路径恒 `false`（见 §4.1、§3.6） |
-| `outcome` | enum `success`/`denied`/`rejected`/`failed`/`cancelled`/`timeout`/`unauthenticated` | 必填 | 两侧各自 | 平台 `result=success` → `success`；`result=failure` → 先填 `failed` + `error_class: "unclassified"`（现状只有自由文本）；查询历史 `status=rejected` → `rejected`；后端 `outcome` 是结果词（`accepted`/`success`）→ `success`，是错误码 → 按码映射到 `denied`/`failed` 并把原值放 `error_code`。**安全要求 8**：新增 `unauthenticated`（对应 401），词表与不变式见 §3.5 |
-| `error_class` | enum（受控词表，安全侧维护） | 必填（`outcome != success`） | 两侧各自 | **取值集合以安全侧词表为准，本文不列初值、不另立一套**（`config/audit/event-vocabulary.json`，安全侧交付、**未入库**；映射见 `config/audit/code-mapping.md`）。**必须由 `decision_reason` 推导，不得由 `error_code` 推导**（`error_code` 混装，见 `decision_reason` 行）。无法判定时按词表规定的未分类取值处理，并计数 `events_unclassified_total`、有归零计划 |
+| `outcome` | enum `success`/`denied`/`rejected`/`failed`/`cancelled`/`timeout`/`unauthenticated` | 必填 | 两侧各自 | 平台 `result=success` → `success`；`result=failure` → 先填 `failed` + `error_class: "unclassified"`（现状只有自由文本）；查询历史 `status=rejected` → `rejected`；后端 `outcome` 是结果词（`accepted`/`success`）→ `success`，是错误码 → 按码映射到 `denied`/`failed` 并把原值放 `error_code`。**安全要求 8**：新增 `unauthenticated`（对应 401），词表与不变式见 §3.5。**已裁决（项目经理，2026-12-27）**：**401 记 `outcome = unauthenticated` + `error_class = authn`（身份未认证）；403 与用 404 掩盖的授权拒绝记 `outcome = denied` + `error_class = authz`（已认证但无权）；两者不得混**。`authn` / `authz` **已在安全侧词表内**（revision 7 的 `error_class` 六个类名：`authz` / `authn` / `validation` / `state` / `execution` / `unclassified`），与 **INV-01（`denied ⇔ authz`）**、**INV-02（`unauthenticated ⇔ authn`）** 一致 |
+| `error_class` | enum（受控词表，安全侧维护） | 必填（`outcome != success`） | 两侧各自 | **取值集合以安全侧词表为准，本文不列初值、不另立一套**（`config/audit/event-vocabulary.json`，安全侧交付、**未入库**；映射见 `config/audit/code-mapping.md`）。**必须由 `decision_reason` 推导，不得由 `error_code` 推导**（`error_code` 混装，见 `decision_reason` 行）。无法判定时按词表规定的未分类取值处理，并计数 `events_unclassified_total`、有归零计划。**已裁决（项目经理，2026-12-27）**：**revision 7 的 `error_class` 是六个类名**——`authz`（`not_authorized` / `not_available` / `forbidden`）、`authn`（`missing_identity` / `unknown_identity` / `credential_invalid`）、`validation`、`state`、`execution`、`unclassified`；**401 用 `authn`、403 与 404 掩盖的授权拒绝用 `authz`，两者不得混**（与 INV-01 / INV-02 一致）。**`unclassified` 的约束**：**INV-06 只豁免「`outcome ⇒ error_class`」这一个方向**，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes`。**归零计划（已裁决）**：`unclassified` 与 `lossy_code` 同类——**试点前 `unclassified` 计数必须为 0**，否则审计不可信；**过渡期允许存在，但必须计数并有归零计划** |
 | `error_code` | string | 可选 | 两侧各自 | **数据架构师裁决 2**：后端保留 `metric.events.outcome` 的**实际错误码**（如 `RESOURCE_LIMIT`）；`ROW_LIMIT` / `BYTE_LIMIT` **只在独立查询路径**（`/v1/query/{source}/{id}`）出现，不属受管审计事件。平台保留 `ApiError.code` |
 | `decision_reason` | string（安全侧词表受控取值） | 必填（`outcome != success`） | 两侧各自 | **安全与治理工程师，2026-12-26**：**guard 的判定原因本身**，用于**还原拒绝性质**——只落 `error_code` 无法还原。平台填 `SqlGuardError.reason` 原值（`src/genie/policy/sql_guard.py` 现有六个取值：`parse_error` / `multiple_statements` / `not_readonly` / `not_available` / `not_authorized` / `unknown_table`）；后端填其等价原因。**取值集合以安全侧词表为准，本文不另立一套**。**现状根因（事实）**：`src/genie/api/queries.py:12-17` 的 `_refusal` 只按 `exc.table in catalog` 分流成 `UNKNOWN_TABLE`(422) / `FORBIDDEN`(403)，**丢弃了 `exc.reason`**——因此 `UNKNOWN_TABLE` 混装 `not_available`（授权）与 `unknown_table`（校验），`FORBIDDEN` 混装 `not_authorized` 与 `not_available` |
-| `decision_class` | enum（安全侧词表受控取值） | 必填（`outcome != success`） | 两侧各自 | **安全与治理工程师，2026-12-26**：**授权类 vs 校验类的可还原分类**（语义上区分「授权类 / 校验类 / 执行失败」）。取值与安全侧词表中 `error_class` 的**分组**一一对应（授权类 ↔ 授权子类、校验类 ↔ 校验子类、执行失败 ↔ 执行失败），**不新增独立取值集**；**具体取值集合由 `config/audit/event-vocabulary.json` 定义，本文不列初值**。与 `outcome` / `error_class` / `error_code` 的关系见 §3.5 |
+| `decision_class` | enum（安全侧词表受控取值） | 必填（`outcome != success`） | 两侧各自 | **安全与治理工程师，2026-12-26**：**授权类 vs 校验类的可还原分类**（语义上区分「授权类 / 校验类 / 执行失败」）。取值与安全侧词表中 `error_class` 的**分组**一一对应（授权类 ↔ 授权子类、校验类 ↔ 校验子类、执行失败 ↔ 执行失败），**不新增独立取值集**；**具体取值集合由 `config/audit/event-vocabulary.json` 定义，本文不列初值**。与 `outcome` / `error_class` / `error_code` 的关系见 §3.5。**已裁决（项目经理，2026-12-27）**：**`decision_class` 采纳为独立字段**（授权类 vs 校验类的可还原分类），**不折叠进 `error_class`**；平台 `_refusal` 丢弃 `exc.reason` 的修复**归属 item 57（含工具路径）** |
 | `duration_ms` | int ≥ 0 | 必填（数据访问类） | 两侧各自 | 平台沿用 `elapsed_ms`；后端沿用 `duration_ms` |
 | `duration_scope` | enum `request`/`transaction` | 必填（数据访问类） | 两侧各自 | 现状各自如实填（后端 `record_failure` 传请求总耗时、`mark` 走数据库默认事务内耗时）；统一后才能做跨层耗时对比 |
 | `row_count` | int 或 null | 可选 | 两侧各自 | 平台：SQL 工作区有；问数、仪表盘、目录样例、评测现状无 → `null`；后端：受管查询响应可给，过渡期允许 `null` |
@@ -147,7 +150,7 @@
 | `source` | `actor.producer` + `metric_source` | 本草案把「谁产生」（`actor.producer`）与「口径来源」（`metric_source`）分成两栏 |
 | — | `duration_ms` / `duration_scope` / `clock` / `version_source` / `correlation_source` / `authoritative` | 本草案新增：耗时口径、时钟源、资产版本缺失来源、correlation 来源、权威性标记，都是过渡期诚实标注所必需 |
 
-**词表归属（安全要求 8，已定）**：`event_type` / `outcome` / `error_class` / `error_code` / `decision_reason` / `decision_class` 由**安全与治理工程师维护一份、两侧共用、机器门禁校验**，落点 `config/audit/event-vocabulary.json`（项目经理裁决）。**该词表文件在本分支未入库**（`config/` 目前只有 `users.yaml`；`tests/` 下只有 `test_audit.py`；本地任何分支也未找到——安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，**尚未提交**）：`vocabulary_version` 1、`revision` 4、**13 条不变式 INV-01—INV-13**；校验测试 `tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**。**本草案只引用，不代写、不从别处搬运**；取值集合与不变式编号一律以词表为准，本文不列初值、不另立编号（§3.5）。
+**词表归属（安全要求 8，已定）**：`event_type` / `outcome` / `error_class` / `error_code` / `decision_reason` / `decision_class` 由**安全与治理工程师维护一份、两侧共用、机器门禁校验**，落点 `config/audit/event-vocabulary.json`（项目经理裁决）。**该词表文件在本分支未入库**（`config/` 目前只有 `users.yaml`；`tests/` 下只有 `test_audit.py`；本地任何分支也未找到——安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，**尚未提交**）：引用按**安全侧最新答复的 `revision` 7**（`error_class` 为六个类名 `authz` / `authn` / `validation` / `state` / `execution` / `unclassified`）；校验测试 `tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则，**无码 401 的兜底规则由安全侧在 §6.1 补一行**），**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**。**本草案只引用，不代写、不从别处搬运**；取值集合与不变式编号一律以词表为准，本文不列初值、不另立编号（§3.5）。**引用核对（待安全侧入库后做一次）**：入库后须把本文引用的 **INV 编号与机器形态照抄核对一遍、不改写**；在此之前本文的引用以安全侧答复文本为准。
 
 ### 3.4 版本与迁移
 
@@ -183,8 +186,9 @@
 | `0.1.0` | `sql_ref.asset_ref` 明确为**轻量引用**，不得用于 L2 口径解释 | 数据架构师裁决 2 |
 | `0.1.0` | **新增字段 `decision_reason`、`decision_class`** | 安全与治理工程师（2026-12-26）：`error_code` 混装 guard 判定原因，拒绝性质不可还原；必须落 guard 判定原因本身与授权/校验分类（§3.1、§3.5） |
 | `0.1.0` | **删除本草案自拟的 `error_class` 子类初值表**（授权类 / 校验类 / 其余 / 未分类四行） | 安全侧词表已交付（`config/audit/event-vocabulary.json`，未入库）；自拟取值等于第二份词表。**取值集合一律以安全侧词表为准**（§3.5） |
-| `0.1.0` | **删除本草案自拟的机器不变式编号（1—6 条）**，改为按安全侧词表 **INV-01—INV-13** 引用；本文侧语义要求保留但不编号、不改名 | 安全侧词表 revision 4 已稳定（13 条不变式，编号不变）；另立一套编号会与词表冲突（§3.5） |
-| `0.1.0` | 引用说明补 **INV-09**（`when {field: metric_source, prefix: platform_} ⇒ authoritative = false`，**无类别限制**）与 **INV-13**（`when {field: authoritative, equals: true} ⇒ {metric_source: backend_published_model, version_source: backend}`） | 安全侧词表 revision 4；INV-09 已从「仅数据访问类」扩到所有类别（§3.5） |
+| `0.1.0` | **删除本草案自拟的机器不变式编号（1—6 条）**，改为按安全侧词表的 **INV 编号**引用；本文侧语义要求保留但不编号、不改名 | 安全侧词表（引用按 `revision` 7；编号不变、不断言条数）；另立一套编号会与词表冲突（§3.5） |
+| `0.1.0` | 引用说明补 **INV-09**（`when {field: metric_source, prefix: platform_} ⇒ authoritative = false`，**无类别限制**）与 **INV-13**（`when {field: authoritative, equals: true} ⇒ {metric_source: backend_published_model, version_source: backend}`） | 安全侧词表（`revision` 7）；INV-09 已从「仅数据访问类」扩到所有类别（§3.5） |
+| `0.1.0` | 引用从 `revision` 4 更新到 **`revision` 7**：`error_class` 是六个**类名**（`authz` / `authn` / `validation` / `state` / `execution` / `unclassified`），**`authn` / `authz` 已在词表内**（401 记 `unauthenticated` + `authn`；403 与用 404 掩盖的授权拒绝记 `denied` + `authz`，两者不得混）；不变式按 **INV 编号**引用、**不再断言条数** | 项目经理裁决（2026-12-27）+ 安全侧最新答复；与 INV-01 / INV-02 一致（§3.5） |
 
 【约束】新增字段名与枚举值仍受 §5.5 的 H6305 子串黑名单约束（不得包含 `SELECT`、`definition`、`temporary`、`TOKEN`、`orders` 等）。
 
@@ -194,29 +198,34 @@
 
 | 交付物 | 状态 | 说明 |
 |---|---|---|
-| `config/audit/event-vocabulary.json` | **安全侧交付物（未入库），路径待入库** | 词表本体；`vocabulary_version` 1、`revision` 4、**13 条不变式（INV-01—INV-13）**；两侧实现只引用，不得各自维护第二份 |
-| `config/audit/code-mapping.md` | **待安全侧交付**（仍在收尾） | 收尾项：无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则；**哈希随后报**——本文**不写具体哈希、不写行数** |
+| `config/audit/event-vocabulary.json` | **安全侧交付物（未入库），路径待入库** | 词表本体；引用按**安全侧最新答复的 `revision` 7**（`error_class` 六个类名：`authz` / `authn` / `validation` / `state` / `execution` / `unclassified`）；不变式按 **INV 编号**引用；两侧实现只引用，不得各自维护第二份 |
+| `config/audit/code-mapping.md` | **待安全侧交付**（仍在收尾） | 收尾项：无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则、**无码 401 的兜底规则（安全侧在 §6.1 补一行）**；**哈希随后报**——本文**不写具体哈希、不写行数**；**入库后须做一次引用核对**（INV 编号与机器形态照抄、不改写） |
 | `tests/test_audit_vocabulary.py` | **安全侧交付物（未入库），路径待入库** | 安全侧报告本机 **9/9 通过**（含变异检查） |
 
 **本分支核对结论**：`config/audit/` 与 `tests/test_audit_vocabulary.py` **在本分支不存在**（`config/` 目前只有 `users.yaml`；`tests/` 下只有 `test_audit.py`），**在本地任何分支也未找到**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，**尚未提交**）。**本文只引用，不代写、不从别处搬运。**
 
 **本草案不列词表初值**：原草案自拟的 `error_class` 子类初值表（授权类 / 校验类 / 其余 / 未分类四行）**已删除**——安全侧词表已交付，自拟取值等于第二份词表。**取值集合一律以 `config/audit/event-vocabulary.json` 为准**。
 
-**机器不变式：按安全侧词表 INV-01—INV-13 引用（第八轮对齐）**
+**机器不变式：按安全侧词表的 INV 编号引用（第八轮对齐，第九轮按 revision 7 更新）**
 
-- **编号一律用安全侧词表的 INV-01—INV-13**（`config/audit/event-vocabulary.json`，`vocabulary_version` 1、`revision` 4、13 条不变式）。**本草案不另立编号、不改名**；原草案自拟的 1—6 条编号**已删除**。
-- **revision 4 的来历（写进引用说明，帮助评审理解）**：**INV-01—INV-04 是双向的**，无码错误面配不出合法 `outcome`；**INV-06 澄清为「`unclassified` 可与任一非 success 的 `outcome` 并存，此时豁免 INV-01—INV-04 的 `outcome ⇒ error_class` 方向」**。**编号不变。**
+- **编号一律用安全侧词表的 INV 编号**（`config/audit/event-vocabulary.json`，引用按**安全侧最新答复的 `revision` 7**）。**本草案不另立编号、不改名**；原草案自拟的 1—6 条编号**已删除**。**条数与机器形态一律以词表为准**，本文不断言条数。
+- **INV-01—INV-04 是双向的**，无码错误面配不出合法 `outcome`；**INV-06 澄清**：**只豁免「`outcome ⇒ error_class`」这一个方向**，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes`。**编号不变。**
 - **本文已知的机器形态（按安全侧文本引用，不改写）**：
+  - **INV-01**：`denied ⇔ authz`。
+  - **INV-02**：`unauthenticated ⇔ authn`。
+  - **INV-06**：`unclassified` 只豁免 `outcome ⇒ error_class` 方向，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes`。
   - **INV-09**：`when {field: metric_source, prefix: platform_} ⇒ authoritative = false`——**无类别限制**（已从「仅数据访问类」扩到**所有类别**）。
   - **INV-10**：黑名单子串匹配**大小写不敏感**——字段名与枚举值不得含 H6305 黑名单子串（§5.5）。
   - **INV-11**：**归属校验失败必须记 `denied` + 授权类，即使对外仍返回 404**（对外不泄露对象是否存在，事件层必须如实记授权拒绝）。
+  - **INV-12**：**无码错误面必须补码**——无码 401 记 `unauthenticated` + `unclassified` 并按 INV-12 补码（机器形态以词表为准；安全侧在 `code-mapping.md` §6.1 补一行）。
   - **INV-13**：`when {field: authoritative, equals: true} ⇒ {metric_source: backend_published_model, version_source: backend}`。
-- **其余不变式的机器形态以词表为准**；本文**不重复列举、不改写**。下列语义要求**保留为本文侧约束（不编号、不改名）**，其与 INV-01—INV-13 的对应关系**以词表为准**：
-  - `outcome = denied` **当且仅当** `error_class` 属授权子类；**授权拒绝优先于其他失败**（同一次请求既越权又执行失败时记 `denied`）——本条仍然成立。
-  - `outcome != success` 时 `error_class` **必须非空**；`outcome` 含 `unauthenticated`（对应 401），401 记 `unauthenticated` 而非 `denied`。
+- **其余不变式的机器形态以词表为准**；本文**不重复列举、不改写**。下列语义要求**保留为本文侧约束（不编号、不改名）**，其与 INV 编号的对应关系**以词表为准**：
+  - **授权拒绝优先于其他失败**（同一次请求既越权又执行失败时记 `denied`）。
+  - `outcome != success` 时 `error_class` **必须非空**。
+  - **已裁决（项目经理，2026-12-27）**：**401 记 `unauthenticated` + `authn`；403 与用 404 掩盖的授权拒绝记 `denied` + `authz`；两者不得混**（与 INV-01 / INV-02 一致）。
   - `outcome != success` 时 `decision_reason` 与 `decision_class` **必须非空**——否则拒绝性质不可还原。
   - `error_class` **必须由 `decision_reason` 推导，不得由 `error_code` 推导**（`error_code` 混装，见 §3.1 `decision_reason` 行）；`decision_class` 为授权类 **当且仅当** `error_class` 属授权子类。
-- **`code-mapping.md` 仍在收尾**：无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则；**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**。
+- **`code-mapping.md` 仍在收尾**：无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则、**无码 401 兜底（§6.1 补一行）**；**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**；**入库后做一次引用核对**（INV 编号与机器形态照抄、不改写）。
 
 **`end_user` 机器不变式**（安全要求 5）：`end_user.id` 非空**当且仅当** `end_user_source != absent`；后端过渡期 `end_user: null` + `end_user_source: absent`；**不得**用共享 Bearer 或目录身份填 `end_user`；后端事件里 `end_user.id` **不得等于** `actor.name`（安全侧原文写作 `actor.principal`，对应本草案裁决 5 后的 `actor.name`）。
 
@@ -291,7 +300,7 @@
 
 | 类别 | 现状（事实） | 目标事件 | 过渡期做法 |
 |---|---|---|---|
-| 拒绝（denial） | 平台：只有 `result="failure"` + 自由文本 `summary`，无判定码、无被拒对象；401 完全不写（`current_actor` 在依赖层抛错）。后端：`record_failure` 尽力而为，失败只计内存计数；401 不写（`crates/metric-api/src/catalog.rs` 取 session 前返回） | `data.query.denied` / `product.action.invoked` 且 `outcome=denied` + `error_class` 必填 | **安全要求 9**：运行时 422（冻结门禁）、401、403、5xx **都要进审计**；拒绝事件可做**有界聚合或限流**但**不得完全不记**；建议单列指标 `guard_pass_backend_rejected_total`。落盘可靠性按 §4.4 的三类语义 |
+| 拒绝（denial） | 平台：只有 `result="failure"` + 自由文本 `summary`，无判定码、无被拒对象；401 完全不写（`current_actor` 在依赖层抛错）。后端：`record_failure` 尽力而为，失败只计内存计数；401 不写（`crates/metric-api/src/catalog.rs` 取 session 前返回） | `data.query.denied` / `product.action.invoked` 且 `outcome=denied` + `error_class` 必填 | **安全要求 9**：运行时 422（冻结门禁）、401、403、5xx **都要进审计**；拒绝事件可做**有界聚合或限流**但**不得完全不记**。**已裁决（项目经理，2026-12-27）**：**`guard_pass_backend_rejected_total` 采纳为指标**（guard 放行但后端拒绝）；**401 记 `unauthenticated` + `authn`、403 与用 404 掩盖的授权拒绝记 `denied` + `authz`，两者不得混**。落盘可靠性按 §4.4 的三类语义 |
 | 导出（export） | 平台无导出功能（`web/src` 无下载/Blob 路径），但结果经响应、仪表盘、聊天记录、评测记录、Genie Code 步骤离开进程，均无「数据被取走」事件 | `data.export` / `product.audit.exported` | 先登记「结果离开进程」的候选路径清单（响应返回、加入仪表盘、Genie Code 步骤结果、评测记录、审计导出），事件类型先定义、写入点随功能落地。导出动作本身必须审计 |
 | 身份切换 | 纯前端行为（顶栏切换演示身份），服务端无会话概念，无事件；`X-User-Id` 自报，审计无法区分真实用户与冒充者 | `product.identity.switched`（含 `end_user` 前后值、`session_ref`/`session_source`、来源） | **安全要求 4**：`header-demo` 期间 `session_ref: null` + `session_source: "absent"`，事件 `authoritative: false`、**不作证据**；SSO 后取服务端签发会话标识的哈希或短 id，绝不存令牌或前缀（不变式见 §3.5） |
 | 策略变更 | `policy.*` 动作已进审计，但整份保存只有一条 `policy.save` + `summary="保存策略"`，无差异（差异在 revisions 快照里，无 API 暴露）；任何身份可写策略 | `product.policy.changed`（含变更前后版本号 + 差异摘要 + 审批引用） | 先落「策略版本号」（内容哈希）+ 变更条目数；差异明细是否入事件受 §5 脱敏约束（策略 SQL 含表全名）。策略版本号与差异口径【待裁决】 |
@@ -300,6 +309,13 @@
 
 - `agent.get_definition` / `agent.update_definition` 这类**读 agent 定义**的动作**必须进审计**——**实测可复现的越权读取**，会泄露**可信资产 SQL** 与 `column_values`。
 - 词表新增事件类型 **`product.resource.read`**（**安全侧已并入 revision 2**）；本文**引用**它，**不代写词表内容**。
+
+**【事实】401 是否总带 `error_code`（本轮只读核查，2026-12-27；不改代码）**
+
+- **平台（`src/genie/`）发出 401 的路径共 4 处，全部带 `error.code`**：`src/genie/api/common.py:152`（`MISSING_IDENTITY`）、`src/genie/api/common.py:156`（`UNKNOWN_USER`）、`src/genie/api/app.py:132`（`UNKNOWN_USER`）、`src/genie/actions/registry.py:207`（`UNKNOWN_USER`）。框架层 401 由 `src/genie/api/common.py:31` 的 `_HTTP_CODES[401] = "UNAUTHENTICATED"` 兜底填码（处理器在 `src/genie/api/common.py:86-92`）。
+- **后端（`crates/metric-api/`）发出 401 的路径共 3 处，全部带 `error.code = "UNAUTHORIZED"`**：`crates/metric-api/src/catalog.rs:105`（`Error::Unauthorized` 分类）、`crates/metric-api/src/catalog.rs:234`（取不到 session）、`crates/metric-api/src/query.rs:92`（Bearer 令牌不匹配或重复头）。`crates/metric-api/src/lib.rs`（compile 路由）无 401；两侧都**没有鉴权中间件层**（只有 `DefaultBodyLimit`），因此没有框架级无码 401。
+- **结论：当前仓库内不存在无码 401。**
+- **潜在无码面（今天不触发，必须写进 `code-mapping.md` §6.1 的兜底规则）**：平台 **legacy 路径**（`/api/v1/agents`、`/api/v1/agents/*`、`/api/v1/one/*`，判定见 `src/genie/api/common.py:42-47`）上 `StarletteHTTPException` 直接交给框架处理器（`src/genie/api/common.py:88`），响应体是 `{"detail": ...}`、**没有 `error.code`**；`src/genie` 内**没有任何 `HTTPException(` 抛出点**（`rg` 0 命中），所以今天不会产生无码 401，但一旦 legacy 路径引入框架层 401（例如第三方鉴权依赖）就会变成无码面。**无码 401 的处置**：记 `unauthenticated` + `unclassified` 并**按 INV-12 补码**（安全侧在 `code-mapping.md` §6.1 补一行）。
 
 ### 4.4 拒绝事件、对象全名与落盘可靠性（安全与治理工程师，2026-12-26）
 
@@ -317,7 +333,7 @@
 | 数据访问类 | **先落盘再返回**；sink 不可用时 **fail-closed 拒绝服务** |
 | 只读元数据浏览 | 允许写失败后**告警计数**，但必须进 `/metrics` 与 readiness |
 
-【事实】平台现状与三条都不符：成功审计在动作之后写且失败不回滚（`src/genie/actions/registry.py:229-236`）；失败审计写失败会掩盖原始错误（`src/genie/actions/registry.py:247-250`）；JSONL 追加无 fsync（`src/genie/workspace/audit.py:69-70`，对比 `workspace/store.py` 的 `write_atomic` 显式 fsync）。**这是行为变更，排期见 item 41。**
+【事实】平台现状与三条都不符：成功审计在动作之后写且失败不回滚（`src/genie/actions/registry.py:229-236`）；失败审计写失败会掩盖原始错误（`src/genie/actions/registry.py:247-250`）；JSONL 追加无 fsync（`src/genie/workspace/audit.py:69-70`，对比 `workspace/store.py` 的 `write_atomic` 显式 fsync）。**这是行为变更，排期见 item 41；已裁决（项目经理，2026-12-27）：item 41 排期在身份透传之前。**
 
 ---
 
@@ -361,9 +377,17 @@
 
 *安全要求 2（L1 原文留存）*
 
-- **访问边界**：归属用户 + 审计角色；`header-demo` 期间**只对归属用户**（按 `end_user.id` 匹配）；**治理视图只显示指纹与元信息**；SSO 后加审计角色。
+- **访问边界**：归属用户 + 审计角色；`header-demo` 期间**只对归属用户**（按 `end_user.id` 匹配）；**治理视图只显示指纹与元信息**；SSO 后加审计角色。**已裁决（项目经理，2026-12-27）**：**SSO 审计角色待身份切片（SSO 落地）定义**——本草案**只留角色名与权限位占位**，**不写成已定**。
+- **SSO 审计角色占位（已裁决，项目经理，2026-12-27）**：**待身份切片（SSO 落地）定义**——本草案**只留角色名与权限位占位，不写成已定**：
+
+| 占位项 | 占位值 | 说明 |
+|---|---|---|
+| 角色名 | `<audit-role-name>` | **待身份切片定义**；本草案不写死具体角色名 |
+| 权限位 | `<audit.read>` | **待身份切片定义**；权限位形态与授权来源未定 |
+| 生效时点 | SSO 落地后 | `header-demo` 期间**只对归属用户**（按 `end_user.id` 匹配），审计角色尚未生效 |
+
 - **读原文必须写 `product.audit.read` 事件**。
-- **留存期（策略值，owner 可复核，一行可改）**：L1 原文 **30 天**（到期删除、指纹保留）；L0 事件 **180 天**（项目经理裁决，2026-12-26）。
+- **留存期（策略值，owner 可复核，一行可改）**：L1 原文 **30 天**（到期删除、指纹保留）；L0 事件 **180 天**（项目经理裁决，2026-12-26）。**已裁决（项目经理，2026-12-27）**：**不分档**——维持 L1 原文 30 天、L0 事件 180 天，**试点前复核一次**。
 - **用户清空历史时**：原文随历史删除；**L0 事件保留且用户不可删**；清空本身记 `product.history.cleared` 事件。
 - **L1 是个人数据**：文件权限 `0600`、不在 web 静态目录、不进 git、备份同口径。
 - **L1 原文永不进模型上下文。**
@@ -444,8 +468,8 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
   - `denied_total{error_class, service}`（拒绝分类计数）
   - `duration_ms` 直方图（按 `event_type`）
   - `events_missing_correlation_total{service}` 与 `events_missing_end_user_total{service}`（过渡期进度指标：这两个计数归零即表示字段补齐）
-  - `events_unclassified_total{service}`（**安全要求 8**：`unclassified` 允许但必须计数，并有归零计划）
-  - `guard_pass_backend_rejected_total`（**安全要求 9** 建议单列：平台 guard 放行但后端拒绝的计数）
+  - `events_unclassified_total{service}`（**安全要求 8**：`unclassified` 允许但必须计数，并有归零计划。**已裁决（项目经理，2026-12-27）**：`unclassified` 与 `lossy_code` 同类——**试点前 `unclassified` 计数必须为 0**，否则审计不可信；过渡期允许存在但必须计数并有归零计划）
+  - `guard_pass_backend_rejected_total`（**已裁决（项目经理，2026-12-27）：采纳为指标**——guard 放行但后端拒绝的计数）
 - 禁止高基数标签：`end_user.id`、`correlation_id`、`asset.name`、`resource.id` 一律不得进指标标签（会打爆基数并变相泄露）。**安全要求 7**：标签值**不得含对象名、用户 id、SQL 片段**；`sql_ref.fingerprint` 不进指标标签。
 
 ### 6.3 correlation id 传递路径
@@ -496,7 +520,7 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 
 ## 7. 裁决与会签
 
-§7.1 是项目经理 2026-12-26 的裁决与落点；§7.2 是安全与治理工程师 2026-12-26 已定的安全要求与落点；§7.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §7.1、§7.2 的条目（例如是否引入 `tracing`/`metrics` 依赖、规范化实现放哪一侧）同样**未定**，不得当作已定。
+§7.1 是项目经理 2026-12-26 的裁决与落点；§7.2 是安全与治理工程师 2026-12-26 已定的安全要求与落点；**§7.3.1 是项目经理 2026-12-27 的六项裁决与落点，§7.3.2 是仍待会签的项**。正文里标【待裁决】且未出现在 §7.1、§7.2、§7.3.1 的条目（例如是否引入 `tracing`/`metrics` 依赖、规范化实现放哪一侧）同样**未定**，不得当作已定。
 
 ### 7.1 已裁决（项目经理，2026-12-26）
 
@@ -516,36 +540,45 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 | 安全要求 | 内容 | 落点 |
 |---|---|---|
 | 1 指纹 | HMAC-SHA256 + 每部署密钥，裸 SHA-256 不接受；密钥在事件库与 workspace 之外，不进仓库/事件/日志/指标标签；`fingerprint_version` 含密钥代次（`v1.k1`），轮换换新代次、旧指纹不重算，疑似泄露立即轮换否则年度；可截断 32 hex；不提供「输入任意 SQL 算指纹」接口；不展示给无审计角色用户；对象是 guard 重写之前的用户原始 SQL，重写后的 SQL 不进事件层也不进 L1 | §5.2「安全要求 1」块；§5.3 `fingerprint`、`fingerprint_version` 行；§5.4 第一行 |
-| 2 L1 原文留存 | 访问边界 = 归属用户 + 审计角色，header-demo 期间只对归属用户（按 `end_user.id` 匹配），治理视图只显示指纹与元信息，SSO 后加审计角色；读原文写 `product.audit.read`；留存原文 30 天（到期删除、指纹保留）、L0 事件 180 天（项目经理裁决，**策略值、owner 可复核**）；清空历史时原文随历史删除、L0 保留且用户不可删、清空记 `product.history.cleared`；L1 是个人数据（`0600`、不在 web 静态目录、不进 git、备份同口径）；原文永不进模型上下文 | §5.2 L1 行与「安全要求 2」块；§5.4 第四、六行 |
+| 2 L1 原文留存 | 访问边界 = 归属用户 + 审计角色，header-demo 期间只对归属用户（按 `end_user.id` 匹配），治理视图只显示指纹与元信息，SSO 后加审计角色；读原文写 `product.audit.read`；留存原文 30 天（到期删除、指纹保留）、L0 事件 180 天（项目经理裁决，**策略值、owner 可复核**）；清空历史时原文随历史删除、L0 保留且用户不可删、清空记 `product.history.cleared`；L1 是个人数据（`0600`、不在 web 静态目录、不进 git、备份同口径）；原文永不进模型上下文。**已裁决（项目经理，2026-12-27）**：**30/180 天不分档**（维持 L1 原文 30 天、L0 事件 180 天，**试点前复核一次**）；**SSO 审计角色待身份切片（SSO 落地）定义**，草案**只留角色名与权限位占位**、不写成已定 | §5.2 L1 行与「安全要求 2」块；§5.4 第四、六行；§7.3.1 裁决 2、3 |
 | 3 拒绝不带对象全名 | 事件层只带受控引用 `object_refs`（类型、数量、受控 id 或哈希）；全名只在有审计角色的视图里由目录解析且解析写事件；平台审计事件的 `summary` 去掉表名与查询片段，面向用户的错误响应可保留表名 | §3.1 `summary` 行；§4.4；§5.3 `object_refs` 行 |
 | 4 身份切换 | header-demo 期间 `session_ref: null` + `session_source: "absent"`，事件 `authoritative: false`、不作证据；SSO 后取服务端签发会话标识的哈希或短 id，绝不存令牌或前缀 | §3.1 `session_ref`、`session_source` 行；§3.5 成对不变式；§4.3 身份切换行 |
 | 5 header-demo 落 `end_user` | 四条同时满足（`end_user_source: "header-demo"` + `auth` 标未认证；消费者先判 `== "sso"` 才能当已认证；治理页显示来源并标「未认证」；不得作为「越权为 0」验收或对外承诺依据）；机器不变式（`end_user.id` 非空 ⟺ `end_user_source != absent`；后端 `null` + `absent`；不得用共享 Bearer 或目录身份填；后端 `end_user.id` 不得等于 `actor.name`） | §3.1 `end_user`、`end_user_source` 行；§3.5 |
-| 6 审计写入可靠性 | 按动作类型三种：状态变更类失败即回滚；数据访问类先落盘再返回、sink 不可用 fail-closed 拒绝服务；只读元数据浏览允许写失败后告警计数但必须进 `/metrics` 与 readiness。平台现状三条都不符，属行为变更，**排期见 item 41** | §4.4 |
+| 6 审计写入可靠性 | 按动作类型三种：状态变更类失败即回滚；数据访问类先落盘再返回、sink 不可用 fail-closed 拒绝服务；只读元数据浏览允许写失败后告警计数但必须进 `/metrics` 与 readiness。平台现状三条都不符，属行为变更，**排期见 item 41**。**已裁决（项目经理，2026-12-27）：item 41 排期在身份透传之前** | §4.4；§7.3.1 裁决 6 |
 | 7 `/metrics` 与日志 | `/metrics` 单独管理监听（`127.0.0.1` 或内网）+ 运维凭据、不上用户面端口，同进程时要求运维 bearer 且不进 CORS；标签禁高基数且标签值不得含对象名、用户 id、SQL 片段；日志不放 `sql_ref.fingerprint`；`message` 不得含令牌、SQL 原文、对象全名；审计不得只经应用日志留存（落盘与日志分离）；日志外发第三方需批准 | §6.1、§6.2 |
-| 8 词表 | `event_type`/`outcome`/`error_class`/`error_code` 由安全侧维护一份、两侧共用、机器门禁校验，落点 `config/audit/event-vocabulary.json`（项目经理裁决，**内容由安全侧交付**）；命名采纳 `end_user`、`outcome`+`error_class`+`error_code`、`sql_ref`，安全侧 `subject`、`decision`+`result`、`query_ref` 作废，`scope` 只作聚合名；机器不变式；`unclassified` 允许但必须计数 `events_unclassified_total` 并有归零计划；数据访问类补 `mask_applied`、`masked_column_count`、`policy_version`。**第八轮对齐**：词表 `vocabulary_version` 1、`revision` 4、**13 条不变式 INV-01—INV-13**；校验测试 `tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——按「**待安全侧交付**」写，**不写具体哈希、不写行数**。**词表与校验测试在本分支未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），本文只引用、不代写；**本草案自拟的 `error_class` 子类初值表与自拟不变式编号均已删除**（取值与编号一律以词表为准）；新增 `decision_reason` / `decision_class` 两个字段 | §3.1 `outcome`、`error_class`、`decision_reason`、`decision_class` 与三个新字段行；§3.3 对齐表与词表归属段；§3.4 迁移记录；§3.5；§5.5 自查；§6.2 指标集 |
-| 9 拒绝类事件覆盖 | 运行时 422、401、403、5xx 都要进审计；拒绝事件可做有界聚合或限流但不得完全不记；建议单列 `guard_pass_backend_rejected_total` | §4.3 拒绝行；§6.2 指标集 |
+| 8 词表 | `event_type`/`outcome`/`error_class`/`error_code` 由安全侧维护一份、两侧共用、机器门禁校验，落点 `config/audit/event-vocabulary.json`（项目经理裁决，**内容由安全侧交付**）；命名采纳 `end_user`、`outcome`+`error_class`+`error_code`、`sql_ref`，安全侧 `subject`、`decision`+`result`、`query_ref` 作废，`scope` 只作聚合名；机器不变式；`unclassified` 允许但必须计数 `events_unclassified_total` 并有归零计划；数据访问类补 `mask_applied`、`masked_column_count`、`policy_version`。**第八轮对齐**：不变式按 **INV 编号**引用（条数与机器形态一律以词表为准）；校验测试 `tests/test_audit_vocabulary.py` 本机 **9/9 通过**；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则、**无码 401 兜底在 §6.1 补一行**），**哈希随后报**——按「**待安全侧交付**」写，**不写具体哈希、不写行数**，**入库后做一次引用核对（INV 编号与机器形态照抄、不改写）**。**第九轮（2026-12-27）按安全侧最新答复更新到 `revision` 7**：`error_class` 是六个**类名**——`authz`（`not_authorized` / `not_available` / `forbidden`）、`authn`（`missing_identity` / `unknown_identity` / `credential_invalid`）、`validation`、`state`、`execution`、`unclassified`；**`authn` / `authz` 已在词表内，不是词表外取值**（与 INV-01 `denied ⇔ authz`、INV-02 `unauthenticated ⇔ authn` 一致）；**`unclassified` 的约束**：INV-06 只豁免「`outcome ⇒ error_class`」方向，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes`；**归零计划**：与 `lossy_code` 同类，**试点前计数必须为 0**，过渡期允许存在但必须计数并有归零计划。**词表与校验测试在本分支未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），本文只引用、不代写；**本草案自拟的 `error_class` 子类初值表与自拟不变式编号均已删除**（取值与编号一律以词表为准）；新增 `decision_reason` / `decision_class` 两个字段（**`decision_class` 已裁决为独立字段**） | §3.1 `outcome`、`error_class`、`decision_reason`、`decision_class` 与三个新字段行；§3.3 对齐表与词表归属段；§3.4 迁移记录；§3.5；§5.5 自查；§6.2 指标集；§7.3.1 裁决 1、5、6 |
+| 9 拒绝类事件覆盖 | 运行时 422、401、403、5xx 都要进审计；拒绝事件可做有界聚合或限流但不得完全不记；建议单列 `guard_pass_backend_rejected_total`。**已裁决（项目经理，2026-12-27）**：**`guard_pass_backend_rejected_total` 采纳为指标**（guard 放行但后端拒绝）；**401 记 `unauthenticated` + `authn`、403 与用 404 掩盖的授权拒绝记 `denied` + `authz`，两者不得混** | §4.3 拒绝行；§6.2 指标集；§7.3.1 裁决 1、4 |
 | H6305 命名 | 安全侧新增字段不含黑名单子串；`statement_kind`/`single-select` 改名 `query_shape`/`single`；本草案全部字段名与枚举值自查通过 | §5.5 自查块；§3.4 迁移记录 |
 | 10 读 agent 定义进审计（本轮新增） | **读 agent 定义（`agent.get_definition` / `agent.update_definition` 这类）必须进审计**——**实测可复现的越权读取**，会泄露**可信资产 SQL** 与 `column_values`；词表新增事件类型 **`product.resource.read`**（**安全侧已并入 revision 2**），本文只引用、不代写词表内容 | §4.3「补充」块 |
-| `action` 撞 H6305（本轮裁决） | **采纳 ①，不采纳 ②**：平台原始 `action` 只留在平台侧事件存储与平台日志，不进入后端审计读出、也不进入任何被 H6305 断言覆盖的序列化输出；跨层只传 `event_type`（受控词表值，INV-10 保证不含黑名单子串）；**不为字段命名放宽黑名单**；将来若要动 H6305，前提是先有字段级白名单（审计读出只序列化枚举出的字段），黑名单保留做值级兜底——属后端规格变更，走 `specs/` 并与 Rust 平台后端工程师会签，不在本次 | §3.1 `action` 行；§5.5 末段；§7.3 第 8 项（改为已裁决） |
+| `action` 撞 H6305（本轮裁决） | **采纳 ①，不采纳 ②**：平台原始 `action` 只留在平台侧事件存储与平台日志，不进入后端审计读出、也不进入任何被 H6305 断言覆盖的序列化输出；跨层只传 `event_type`（受控词表值，INV-10 保证不含黑名单子串）；**不为字段命名放宽黑名单**；将来若要动 H6305，前提是先有字段级白名单（审计读出只序列化枚举出的字段），黑名单保留做值级兜底——属后端规格变更，走 `specs/` 并与 Rust 平台后端工程师会签，不在本次 | §3.1 `action` 行；§5.5 末段；§7.3.1（原第 8 项，已裁决） |
 
-### 7.3 仍待会签
+### 7.3 已裁决（项目经理，2026-12-27）与仍待会签
+
+#### 7.3.1 已裁决（项目经理，2026-12-27，原 §7.3 六项）
+
+| 裁决 | 内容 | 落点 |
+|---|---|---|
+| 1 | **401 与授权子类边界**：**401 记 `outcome = unauthenticated` + `error_class = authn`（身份未认证）；403 与用 404 掩盖的授权拒绝记 `outcome = denied` + `error_class = authz`（已认证但无权）；两者不得混**。**`authn` / `authz` 已在安全侧词表内**（revision 7 的六个类名），与 **INV-01（`denied ⇔ authz`）**、**INV-02（`unauthenticated ⇔ authn`）** 一致；**不是词表外取值** | §3.1 `outcome`、`error_class` 行；§3.5 机器不变式块；§4.3 拒绝行 |
+| 2 | **30/180 天不分档**：维持 L1 原文 **30 天**、L0 事件 **180 天**，**试点前复核一次** | §5.2 留存期行；§7.2 第 2 项 |
+| 3 | **SSO 审计角色**：**待身份切片（SSO 落地）定义**；草案**只留角色名与权限位占位**，**不写成已定** | §5.2 访问边界行；§7.2 第 2 项 |
+| 4 | **`guard_pass_backend_rejected_total` 采纳为指标**（guard 放行但后端拒绝） | §4.3 拒绝行；§6.2 指标集；§7.2 第 9 项 |
+| 5 | **`unclassified` 归零计划**：与 `lossy_code` 同类——**试点前 `unclassified` 计数必须为 0**，否则审计不可信；**过渡期允许存在但必须计数并有归零计划**。约束：INV-06 只豁免「`outcome ⇒ error_class`」方向，且 `error_class = unclassified` 仍要求 `outcome` 属于非 success 的 `allowed_outcomes` | §3.1 `error_class` 行；§3.5 机器不变式块；§6.2 指标集 |
+| 6 | **`decision_class` 采纳为独立字段**（授权类 vs 校验类的可还原分类，不折叠进 `error_class`）；**平台 `_refusal` 丢弃 `exc.reason` 的修复归属 item 57（含工具路径）**；**后端 `actor` 本轮不改名，用 `actor{kind}`**；**item 41 排期在身份透传之前**（已裁） | §3.1 `decision_class` 行；§4.4 落盘可靠性段；§7.1 裁决 5；§7.3.2 数据架构师第 1 项 |
+
+**原第 8 项（`action` 撞 H6305）** 已在上一轮裁决（采纳 ①，不采纳 ②），落点见 §3.1 `action` 行与 §5.5 末段。
+
+**日志外发第三方需批准**：**保持为约束，不改**（批准流程与留痕方式仍待会签，见 §7.3.2）。
+
+#### 7.3.2 仍待会签
 
 **安全与治理工程师**
 
-1. 401 与授权子类的边界：`outcome: unauthenticated` 已定（安全要求 8），但它与「`outcome = denied` 当且仅当 `error_class` 属授权子类」在词表定稿时需确认 401 的 `error_class` 取值（本文按「非授权子类 + 仍须非空」写）。
-2. L0 事件 180 天 / L1 原文 30 天是**策略值**，owner 可复核（一行可改）；是否需要按数据类型分档未定。
-3. SSO 后「审计角色」的具体定义与授权来源。
-4. `guard_pass_backend_rejected_total` 是否采纳（安全要求 9 写为建议）。
-5. 日志外发第三方的批准流程与留痕方式。
-6. `events_unclassified_total` 的归零计划（目标值与期限）。
-7. 审计可靠性改造（安全要求 6）的排期在 item 41，本草案只记录语义。
-8. ~~`action` 字段与 H6305 黑名单的冲突~~ → **已裁决（采纳 ①，不采纳 ②）**：平台原始 `action` 只留在平台侧事件存储与平台日志，不进后端审计读出、不进任何被 H6305 断言覆盖的序列化输出；跨层只传 `event_type`（**INV-10** 保证不含黑名单子串）；不为字段命名放宽黑名单（§5.5 末段）。
-9. **`decision_class` 是否作为独立字段**（本轮新增）：本文按「授权类 / 校验类 / 执行失败」的可还原分类单列一个字段，取值与 `error_class` 的分组一一对应；是否折叠进 `error_class`（只保留 `decision_reason`）由安全侧词表定稿决定。**本文不另立取值集**。
-10. **平台 `_refusal` 丢弃 `exc.reason` 的修复归属**（事实：`src/genie/api/queries.py:12-17`）：要落 `decision_reason` 就必须让 `_refusal` 保留 `SqlGuardError.reason`；这是**代码变更**，本轮不改代码，归属待定（建议随审计可靠性改造 item 41 或平台审计切片）。
+1. **日志外发第三方的批准流程与留痕方式**（约束本身已定：日志外发第三方需批准；流程与留痕待定）。
+2. `code-mapping.md` 的**哈希与最终内容**（待安全侧交付；**入库后做一次引用核对**：INV 编号与机器形态**照抄、不改写**）。
 
 **数据架构师**
 
-1. 后端 `actor` 列是否改名（**裁决 5 交由数据架构师与 Rust 平台后端工程师在身份透传切片评估**；本轮不改名，事件层先用 `actor.kind` 区分）。
+1. 后端 `actor` 列是否改名（**已裁：本轮不改名，用 `actor{kind}`**；是否改名由数据架构师与 Rust 平台后端工程师在身份透传切片评估）。
 2. `metric_source` 五取值与 `asset.version` 五元组已由数据架构师裁决（§3.6）；后续如需增删取值，按 §3.4 的版本规则走（**v1 冻结后不得删枚举**）。
 
 ---

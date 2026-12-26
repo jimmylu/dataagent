@@ -15,7 +15,9 @@
 > 修订记录（第九轮）：2026-12-26 按 **owner 定位裁定与安全侧三项裁决**修订——① **owner 已确认 metric_view 定位**（定义与裁决唯一在后端 metric_view；装配与提示词注入在智能体与平台层；平台不得另建口径定义、不得把后端资产复制成权威），落到 §1.3 新增块，**只改定性、不改判据**；全文检索未发现把该定位写成「待确认 / 待评估 / 待 owner 确认」的表述。② **`action` 撞 H6305：采纳 ①，不采纳 ②**（平台原始 `action` 只留在平台侧事件存储与平台日志，不进后端审计读出、不进任何被 H6305 断言覆盖的序列化输出；跨层只传 `event_type`；不为字段命名放宽黑名单；将来若动 H6305，前提是先有字段级白名单，属后端规格变更、走 `specs/` 并与 Rust 平台后端工程师会签）——落在同批事件 schema 草案 §3.1、§5.5、§7.3；**补充要求**：读 agent 定义（`agent.get_definition` / `agent.update_definition`）必须进审计，词表新增 `product.resource.read`（安全侧已并入 revision 2），草案只引用。③ **`semantic_parts` 取值现在就改**：`select-list` → **`projection-list`**（基线是新建文件、无兼容负担）；**INV-10 定为大小写不敏感**；门禁失败信息只打 key 与哈希——**这条对基线同样适用**；落到 §1.5、§3.2。④ **`approval_ref` 保留两条硬断言、再加两条**：正则排除 archive（`^openspec/changes/(?!archive$)[a-z0-9-]+$`）+ 存在性之外**加标记文件断言**（引用目录必须存在**且含 `.openspec.yaml`**，只有目录不够）+ `ADR-NNN` 必须解析到 `docs/decisions/NNN-*.md`（现状 001—007）+ 例外到期过期即失败；§3.4 机器断言由五条扩为**七条**，落到 §3.4、§3.8、§8.1 裁决 9、§8.2、§8.3 安全侧第 4 项。**`catalog-metric-view-assets` 目录尚未创建：前置未满足前该引用必须判失败，不为让它通过而放宽存在性断言。** ⑤ **事实更正**：ADR-009 已落地为草案（`docs/decisions/009-conflict-detection-and-version-negotiation.md`，分支 `jimmylu/docs-adr-009-conflict-detection` @ `61f60b6`/`092af98`，未推送），§7 与 §8.3 数据架构师第 3 项的「尚未成文 / 剩余待定：ADR-009 成文」改为已落地为草案。
 > 修订记录（第十轮）：2026-12-26 按**项目经理第五轮裁决（新增 D 档，采纳选项 1）**修订——**新增 D 档＝按字段冻结、迁移义务待定**，`joins` 与 `column_values` **默认 D**（不再默认记 B）；**D 档阻断口径与 A + B 完全一致**（新增=失败、修改=失败、删除=失败），**tier 只决定迁移义务与审批路径、不决定是否阻断**，**tier 上调与下调同样需双签并在基线 diff 可见**；**D 档的迁移义务与退役判据由 ADR-009 或迁移计划写明**（与 60 题集解冻顺序同一机制；数据架构师会在 ADR-009 的「冻结例外与解冻顺序」一节补这部分，本草案不代写）；**风险说明按事实写**——`column_values` 现状类型**只接受字面值列表**、表达式形态的过滤口径**实际落在 `synonyms`**，因此「`column_values` 可携带过滤口径」目前是**预防性冻结**而非已发生的风险，按字段冻结仍然值得（**类型一改就会变成真口子**），**不得写成既成风险**；**术语表统一为四档**：A 档＝指标语义、B 档＝示例与评测资产、C 档＝只记录、**D 档＝按字段冻结、迁移义务待定**。落到 §1.1、§1.2（术语段、tier 表 D 行、新增「D 档」段）、§1.5、§3.2、§3.3、§3.5、§4 F4、§5、§8.1 裁决 7、§8.4 术语行、§8.6（裁决 1 与末条改为已裁决）、新增 §8.8。**未改 `docs/PROJECT.md`。**
 > 修订记录（第十一轮）：2026-12-26 按**项目经理对 D 档的追加裁决**修订——**D 档迁移义务分两档**（**与第五轮原裁决有一处偏离**）：**`joins` 保留 D 档阻断、迁移义务立即生效（与 A 档同）**；**`column_values` 保持迁移义务待定**。依据：`joins` 是**已发生的口径双写**（`agents/sales/agent.yaml:14-16` 决定来源与连接口径），且它描述的关系**后端执行面做不到**（catalog 恰好一张表 `crates/metric-doris/src/policy.rs:299-312`、消费查询拒 JOIN `crates/metric-compiler/src/query.rs:273-278`），**照现在的上下文模型会稳定生成不可执行的 SQL**；`column_values` 是**预防性冻结**（现状类型只接受字面值列表，表达式形态的过滤口径实际落在 `synonyms`）。**表达方式**：tier 术语表仍是 **A / B / C / D 四档（不新增第五档）**，差异在 D 档内部用「**迁移义务：立即 / 待定**」表达；**阻断口径 D 与 A + B 完全一致**（新增=失败、修改=失败、删除=失败），**tier 只决定迁移义务与审批路径**。**引用 ADR-009 决策 8 时按数据架构师的最终文本写**（已落地于分支 `jimmylu/docs-adr-009-conflict-detection` @ `8138345`，未推送）：D 档默认不要求过渡期内迁入 metric view、条目按内容判携带口径即按 A 档承担迁移义务、`joins` 例外迁移义务立即生效、D 档退役判据＝零条目或全部条目按名称 + 版本引用 metric view 之前不得解冻（解冻需双签、tier 变更记录在基线 diff）。**不改 ADR-009 正文。** 落到 §1.2（tier 表 D 行「迁移义务」列、新增「D 档迁移义务分两档」段）、§8.8 裁决 3 与新增裁决 5。**同轮另一处（事件 schema 草案）**：本文的留存层级**保留 L0 / L1 / L2**（安全侧 12 项裁决已按「L1 原文留存」定稿，改动会波及已交付文本与不变式编号）；ADR-009 的检测分级已改为**不编号的全称「平台侧自检」「跨层检测」**（改名由数据架构师在 ADR-009 的提交里做，**本文不改 ADR-009**），事件 schema 草案 §5.2 加一句「检测分级不使用 L 编号，引用时写全称」，其余引用按全称改写。
-> 修订记录（第十二轮）：2026-12-26 按**项目经理第七轮裁决（删除视同修改；产品负责人提出）**修订——**对已冻结字段的删除视同修改，过渡期拒绝并审计，不再「删除允许」**（理由：删除基准题会改动 60 题评测基线，删除可信资产会改变口径表达）；**差异规则改为「新增 / 修改 / 删除 一律失败」**，**前几轮所有「删除允许」的表述已统一改掉**（原写法：新增=失败、修改=失败、删除=允许；逐处清单见报告）；**三条删除动作进写入路径清单**（`agent.remove_example` / `agent.remove_trusted_asset` / `agent.remove_benchmark`，`src/genie/actions/agents.py:163`、`:189`、`:208`），`agent.delete`（`:296`）与 `DELETE /api/v1/agent-definitions/{agent_id}`（`src/genie/api/routers/agents.py:95`）按「删除整个 agent＝删除其全部冻结条目」处理，`agent.discard_draft`（`:315`）删草稿不删除已保存定义里的冻结条目、不构成删除冻结字段但仍走同一检查点；**例外登记同样覆盖删除**（范围与到期要求不变，例外仍不得覆盖「冻结期不得新增含 A 档字段的 agent」）；**阶段差异写清**：**冻结期（P0—P3）删除＝失败**、**退役阶段**判据是「冻结字段必须为空」那时删除才是目标；**冻结拒绝必须进审计**（按安全要求 9：422 / 401 / 403 / 5xx 都要进审计，拒绝可做有界聚合或限流但不得完全不记，建议单列 `guard_pass_backend_rejected_total`）。落到 §0、§1.1、§1.2、§3.3、§3.4 机器断言第 5 条、§3.5、§3.6、§3.8、§4、§5、§6、§8.4 裁决 1、§8.8 裁决 2、新增 §8.9。**同轮另一处（事件 schema 草案）**：审计词表不变式按安全侧 **INV-01—INV-13** 引用（`vocabulary_version` 1、`revision` 4、13 条不变式），**删除本草案自拟的编号**；词表与校验测试**未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），写成「安全侧交付物（未入库），路径待入库」；`code-mapping.md` 仍在收尾，按「待安全侧交付」写，不写具体哈希或行数。
+> 修订记录（第十二轮）：2026-12-26 按**项目经理第七轮裁决（删除视同修改；产品负责人提出）**修订——**对已冻结字段的删除视同修改，过渡期拒绝并审计，不再「删除允许」**（理由：删除基准题会改动 60 题评测基线，删除可信资产会改变口径表达）；**差异规则改为「新增 / 修改 / 删除 一律失败」**，**前几轮所有「删除允许」的表述已统一改掉**（原写法：新增=失败、修改=失败、删除=允许；逐处清单见报告）；**三条删除动作进写入路径清单**（`agent.remove_example` / `agent.remove_trusted_asset` / `agent.remove_benchmark`，`src/genie/actions/agents.py:163`、`:189`、`:208`），`agent.delete`（`:296`）与 `DELETE /api/v1/agent-definitions/{agent_id}`（`src/genie/api/routers/agents.py:95`）按「删除整个 agent＝删除其全部冻结条目」处理，`agent.discard_draft`（`:315`）删草稿不删除已保存定义里的冻结条目、不构成删除冻结字段但仍走同一检查点；**例外登记同样覆盖删除**（范围与到期要求不变，例外仍不得覆盖「冻结期不得新增含 A 档字段的 agent」）；**阶段差异写清**：**冻结期（P0—P3）删除＝失败**、**退役阶段**判据是「冻结字段必须为空」那时删除才是目标；**冻结拒绝必须进审计**（按安全要求 9：422 / 401 / 403 / 5xx 都要进审计，拒绝可做有界聚合或限流但不得完全不记，建议单列 `guard_pass_backend_rejected_total`）。落到 §0、§1.1、§1.2、§3.3、§3.4 机器断言第 5 条、§3.5、§3.6、§3.8、§4、§5、§6、§8.4 裁决 1、§8.8 裁决 2、新增 §8.9。**同轮另一处（事件 schema 草案）**：审计词表不变式按安全侧 **INV-01—INV-13** 引用（`vocabulary_version` 1、`revision` 4、13 条不变式），**删除本草案自拟的编号**；词表与校验测试**未入库**（安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），写成「安全侧交付物（未入库），路径待入库」；`code-mapping.md` 仍在收尾，按「待安全侧交付」写，不写具体哈希或行数。**第十三轮更正**：本条引用的 `revision` 4 与「13 条不变式」**已按安全侧最新答复更新为 `revision` 7、按 INV 编号引用且不再断言条数**；`code-mapping.md` **入库后须做一次引用核对**（INV 编号与机器形态照抄、不改写），见第十三轮修订记录与 §8.10。
+
+> 修订记录（第十三轮）：2026-12-27 按**项目经理对事件 schema §7.3 六项裁决在本文的落点**与**本轮更正**修订——① **`migration_duty` 改为字段级映射**（**不加 per-entry 字段**）：门禁配置里放一份受控映射 `config/freeze/migration_duty_by_field`（`joins = immediate`、`column_values = pending`；A 档条目按内容升 A 后承担 A 的迁移义务），**条目本身不重复记**；映射变更需双签并进基线 diff；例外仍走 `config/freeze/exceptions.json`；**这是实现说明，不是新判据**（tier 术语表仍是 A / B / C / D 四档、阻断口径不变）。理由：D 档迁移义务分两档是**按字段**的事实、不是按条目的事实；逐条记会让几十条条目重复维护同一事实，制造基线 diff 噪声与漂移。② **会签记录判定收紧**：**只有 `conclusion = approved` 算通过**；`pending`、`rejected`、**缺字段**、**未知取值**、**`signer` 为空**、**两位同一 `signer`**，一律**门禁失败**（此前建议的 `{approved, rejected}` 两值集**作废**）。③ **`openspec/changes/catalog-metric-view-assets` 的前置保留为硬断言**（前置未满足即判失败，**不得为让它通过而放宽存在性断言**），并注明产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`（该分支上 `openspec/changes/catalog-metric-view-assets/` 已存在、含 `.openspec.yaml` 等 8 个文件），**需先合入 main**。④ **`code-mapping.md` 的哈希与最终内容等安全侧入库后做一次引用核对**（INV 编号与机器形态**照抄、不改写**），本文保持「待安全侧交付」；安全侧词表引用从 `revision` 4 更新为 **`revision` 7**、**不再断言不变式条数**。⑤ 事件 schema 草案的 `guard_pass_backend_rejected_total` **已裁决采纳**（§7.3.1 裁决 4），本文相应表述改为已采纳。落到 §0、§1.2、§3.1、§3.4（机器断言扩为八条）、§3.5、§3.8、§8.1 裁决 9、§8.2、新增 §8.10。
 
 ---
 
@@ -42,6 +44,7 @@
 | 17 | 已按**项目经理第五轮裁决**修订：**新增 D 档＝按字段冻结、迁移义务待定**，`joins` 与 `column_values` **默认 D**（不再默认记 B）；**D 档阻断口径与 A + B 完全一致**（新增=失败、修改=失败、删除=失败），tier 只决定迁移义务与审批路径、不决定是否阻断，**tier 上调与下调同样需双签并在基线 diff 可见**；D 档迁移义务与退役判据由 ADR-009 或迁移计划写明（本草案不代写）；**风险按事实写**——`column_values` 的过滤口径目前是**预防性冻结**（现状类型只接受字面值列表，表达式形态落在 `synonyms`），**不是既成风险**；**术语表统一为四档**（A 指标语义 / B 示例与评测资产 / C 只记录 / **D 按字段冻结、迁移义务待定**）。见 §1.1、§1.2、§1.5、§3.2、§3.3、§3.5、§4 F4、§5、§8.8 | 已裁决 |
 | 18 | 已按**项目经理对 D 档的追加裁决**修订：**D 档迁移义务分两档**——**`joins` 迁移义务立即生效（与 A 档同）**、**`column_values` 迁移义务待定**；tier 术语表仍是 **A / B / C / D 四档（不新增第五档）**，差异在 D 档内部用「**迁移义务：立即 / 待定**」表达；**阻断口径 D 与 A + B 完全一致**（新增=失败、修改=失败、删除=失败）。依据：`joins` 是已发生的口径双写且后端执行面做不到（`agents/sales/agent.yaml:14-16`；`crates/metric-doris/src/policy.rs:299-312`；`crates/metric-compiler/src/query.rs:273-278`），`column_values` 是预防性冻结。ADR-009 决策 8 的 D 档迁移义务与退役判据按数据架构师最终文本引用（分支 `jimmylu/docs-adr-009-conflict-detection` @ `8138345`，未推送），**不改 ADR-009 正文**。见 §1.2、§8.8 裁决 5 | 已裁决 |
 | 19 | 已按**项目经理第七轮裁决**修订：**对已冻结字段的删除视同修改，过渡期拒绝并审计，不再「删除允许」**；**差异规则改为「新增 / 修改 / 删除 一律失败」**（前几轮所有「删除允许」表述已统一改掉）；**三条删除动作进写入路径清单**（`agent.remove_example` / `agent.remove_trusted_asset` / `agent.remove_benchmark`），`agent.delete` 与 `DELETE /api/v1/agent-definitions/{agent_id}` 按删除全部冻结条目处理，`agent.discard_draft` 删草稿不构成删除冻结字段但仍走同一检查点；**例外登记同样覆盖删除**（范围与到期要求不变，例外仍不得覆盖「冻结期不得新增含 A 档字段的 agent」）；**阶段差异**：冻结期（P0—P3）删除＝失败，退役阶段判据「冻结字段必须为空」那时删除才是目标；**冻结拒绝必须进审计**（安全要求 9）。见 §0、§1.1、§1.2、§3.3、§3.4、§3.5、§3.6、§3.8、§4、§5、§6、§8.9 | 已裁决 |
+| 20 | 已按**本轮实现说明裁决与安全侧更正**修订：**`migration_duty` 改为字段级映射** `config/freeze/migration_duty_by_field`（`joins = immediate`、`column_values = pending`），**不加 per-entry 字段**、条目不重复记；映射变更需双签并进基线 diff，例外仍走 `config/freeze/exceptions.json`；**这是实现说明、不是新判据**（四档术语与阻断口径不变）。**会签记录判定收紧**：只有 `conclusion = approved` 算通过，`pending` / `rejected` / 缺字段 / 未知取值 / `signer` 为空 / 两位同一 `signer` 一律门禁失败。**`openspec/changes/catalog-metric-view-assets` 前置保留为硬断言**（前置未满足即判失败），P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`、**需先合入 main**。`code-mapping.md` 入库后做一次引用核对（INV 编号与机器形态照抄、不改写）。见 §1.2、§3.1、§3.4、§3.8、§8.1、§8.2、§8.10 | 已裁决 |
 
 **实现状态（ADR-009 统一标注：草案，尚未实现）**
 
@@ -51,8 +54,9 @@
 | 基线 `config/freeze/metric-definitions.json` | **不存在**（`config/` 目前只有 `users.yaml`） | **待实现** |
 | 例外登记 `config/freeze/exceptions.json` | **不存在** | **待实现** |
 | 模式开关 `config/freeze/gates.json` | **不存在** | **待实现** |
-| `openspec/changes/catalog-metric-view-assets`（O13 例外的 `approval_ref` 目标） | **尚未创建**（`openspec/changes/` 目前只有 `archive`） | **前置未满足** |
+| `openspec/changes/catalog-metric-view-assets`（O13 例外的 `approval_ref` 目标） | **本分支尚未创建**（`openspec/changes/` 目前只有 `archive`；产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`，**需先合入 main**） | **前置未满足**（**保留为硬断言**：前置未满足即判失败） |
 | 安全侧 `config/freeze/authz-surface.json`、`config/audit/event-vocabulary.json` | **未入库** | **安全侧交付物，路径待入库** |
+| 迁移义务字段级映射 `config/freeze/migration_duty_by_field` | **不存在**（本轮裁决的落点，尚未实现） | **待实现** |
 
 **因此**：本文里所有「失败」「阻断」「422 `METRIC_DEFINITION_FROZEN`」「门禁红」都是**待实现后的预期行为**，**不是当前已生效的行为**；任何地方都不得把它们读成既有事实。
 
@@ -84,7 +88,7 @@
 |---|---|---|---|---|
 | A（指标语义） | 条目**决定数字怎么算**：度量、聚合、派生口径、时间口径 | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` **默认 A** | 阻断 | **迁移目标是 metric view**（后端 YAML 为口径唯一权威，ADR-007 决策 5）；**是否构成指标语义按内容判定**（口径冲突检测 ADR-009），**冻结按字段执行** |
 | B（示例与评测资产） | 条目是示例或评测资产，本身不定义口径，但仍是口径表达 | `example_sql`、`benchmarks` **默认 B**；`trusted_assets` **逐条判定、默认 B**，**含度量/聚合/派生口径/时间口径的条目升 A** | 阻断 | **与 A 档同批冻结、判据分开**：同批冻结但**不迁 metric view**；`trusted_assets` 中含度量/聚合/派生口径/时间口径的部分**按 A 档**（逐条判定，§1.5） |
-| **D（按字段冻结、迁移义务待定）**（**项目经理第五轮裁决**，`joins` / `column_values`） | 字段整体不新增、不修改；条目是否构成口径**按内容判** | `knowledge_store.joins`、`knowledge_store.column_values` **整字段冻结**；**默认 tier 记 D**，**含度量/聚合/派生口径/时间口径/来源口径/过滤口径的条目按内容升 A** | **阻断**（**与 A + B 完全一致**：新增=失败、修改=失败、删除=失败） | **D 档内部按字段分两档迁移义务**（**第六轮裁决，与原裁决有一处偏离**）：**`joins`＝迁移义务：立即（与 A 档同）**；**`column_values`＝迁移义务：待定**。**tier 术语表仍是四档，不新增第五档**；差异用「迁移义务：立即 / 待定」表达。**按内容升 A 的条目按 A 档迁移义务（迁 metric view）**。详见本节「D 档」段与 §8.8 裁决 5 |
+| **D（按字段冻结、迁移义务待定）**（**项目经理第五轮裁决**，`joins` / `column_values`） | 字段整体不新增、不修改；条目是否构成口径**按内容判** | `knowledge_store.joins`、`knowledge_store.column_values` **整字段冻结**；**默认 tier 记 D**，**含度量/聚合/派生口径/时间口径/来源口径/过滤口径的条目按内容升 A** | **阻断**（**与 A + B 完全一致**：新增=失败、修改=失败、删除=失败） | **D 档内部按字段分两档迁移义务**（**第六轮裁决，与原裁决有一处偏离**）：**`joins`＝迁移义务：立即（与 A 档同）**；**`column_values`＝迁移义务：待定**。**tier 术语表仍是四档，不新增第五档**；差异用「迁移义务：立即 / 待定」表达。**按内容升 A 的条目按 A 档迁移义务（迁 metric view）**。**迁移义务落点为字段级映射 `config/freeze/migration_duty_by_field`（本轮裁决：不加 per-entry 字段，条目不重复记）**；详见本节「D 档」段与 §8.8 裁决 5、§8.10 |
 | C（只记录） | 说明性上下文与范围声明，不决定数字怎么算 | **`tables`、`name`、`description`**（**只剩这三类**） | 不阻断、只记录（裁决 7） | 不迁移 |
 
 **A 档理由（数据架构师裁决 1，改写）**：这些字段当前**无任何语义校验**且**直接进提示词**，新增或修改会改变生成 SQL 的语义；**其中是否构成指标语义按内容判定**（口径冲突检测 **ADR-009**），**冻结按字段执行**。
@@ -121,7 +125,7 @@
 - **`column_values`：保持迁移义务待定。**
 - **依据（事实）**：`joins` 是**已发生的口径双写**——`agents/sales/agent.yaml:14-16` 决定来源与连接口径；且它描述的关系**后端执行面做不到**：catalog 恰好一张表（`crates/metric-doris/src/policy.rs:299-312`，本基线复核到 `let [table] = request.catalog.tables.as_slice() else { return Err(DENIED); }` 在 `:304`）、消费查询拒 JOIN（`crates/metric-compiler/src/query.rs:273-278`，本基线复核到 `if !from.joins.is_empty() { return Err(unsupported("JOIN")); }` 在 `:276`）；**照现在的上下文模型会稳定生成不可执行的 SQL**。`column_values` 是**预防性冻结**（现状类型只接受字面值列表，表达式形态的过滤口径实际落在 `synonyms`）。
 - **表达方式**：**tier 术语表仍是 A / B / C / D 四档（不新增第五档）**；迁移义务差异在 **D 档内部**用「**迁移义务：立即 / 待定**」表达。**阻断口径 D 与 A + B 完全一致**（新增=失败、修改=失败、删除=失败）；**tier 只决定迁移义务与审批路径**。
-- **机器可见性**：迁移义务按**字段**声明（`joins` = 立即；`column_values` = 待定），不是逐条判定；基线条目是否需要落一个 `migration_duty` 字段属**实现细节**，基线尚未实现（§0），届时按 §3.4 走双签，**本轮不新增基线字段**。
+- **机器可见性（本轮裁决，2026-12-27）**：迁移义务按**字段**声明（`joins` = 立即；`column_values` = 待定），**不加 per-entry `migration_duty` 字段**——落点是门禁配置里的一份受控映射 **`config/freeze/migration_duty_by_field`**（`joins = immediate`、`column_values = pending`；**A 档条目按内容升 A 后承担 A 的迁移义务**），**条目本身不重复记**。理由：D 档迁移义务分两档是**按字段**的事实、不是按条目的事实；逐条记会让几十条条目重复维护同一事实，制造**基线 diff 噪声与漂移**。**映射变更需双签并进基线 diff**（§3.4）；**例外仍走 `config/freeze/exceptions.json`**（§3.8）。**这是实现说明、不是新判据**：tier 术语表仍是 **A / B / C / D 四档**，**阻断口径不变**（新增=失败、修改=失败、删除=失败）。该映射文件**尚未实现**（§0），不得写成既有事实。
 
 ### 1.3 与 ADR-007 的关系
 
@@ -219,6 +223,7 @@
 | 检查器 | `tests/test_metric_definition_freeze.py` | **待实现**（`tests/` 下无此文件） | 随 `uv run pytest` 运行，无需改 workflow |
 | 运行时写路径检查 | `src/genie/agents/`（`validate_agent` 或 `AgentStore` 写前） | **待实现** | 覆盖构建器与撤销/恢复路径（§3.5） |
 | 门禁模式开关 | `config/freeze/gates.json` | **待实现**（不存在） | 与安全侧授权冻结共用（§6） |
+| 迁移义务字段级映射 | `config/freeze/migration_duty_by_field` | **待实现**（不存在） | **本轮裁决**：D 档迁移义务按**字段**声明（`joins = immediate`、`column_values = pending`），**不加 per-entry 字段、条目不重复记**；映射变更需双签并进基线 diff（§1.2、§8.10） |
 
 ### 3.2 基线内容与规范化
 
@@ -318,8 +323,8 @@
 
 - **生成**：`uv run pytest tests/test_metric_definition_freeze.py --update-freeze-baseline`，把当前 `agents/*/agent.yaml` 写成基线，`origin` 默认 `baseline-initial`，并记录 `generated_from`（当前 HEAD sha）。
 - **更新（新增或修改条目）**：必须显式带审批引用，生成的条目 `origin: "approved-change"` + `approval_ref` 非空。**示例引用必须真实存在**（**数据架构师必改一**）：本仓库 `docs/decisions/` 只有 `001`—`007`，`openspec/changes/` 只有 `archive` 目录（不是 change），因此示例统一用 **`--approve-ref ADR-007`**（`docs/decisions/007-process-and-mode-boundaries.md` 真实存在）。原草案里的 `ADR-008` 与 `openspec/changes/metric-freeze-exception` **在本仓库不存在**，写进示例会让「引用必须可解析」的断言直接失败，已删除。真实的口径基线变更必须**先新建**对应 ADR 或 openspec change 目录再引用；示例命令不得当作可执行命令直接跑。
-- **已裁决（裁决 9）：双签与 `approval_ref` 形式**——基线更新由**产品负责人与数据架构师双签**（抄送安全与治理工程师）；`approval_ref` **必须是 ADR 编号或 openspec change 目录，不接受口头批准**。
-- **机器判定「无声改基线」**（七条断言，缺一即失败）：
+- **已裁决（裁决 9）：双签与 `approval_ref` 形式**——基线更新由**产品负责人与数据架构师双签**（抄送安全与治理工程师）；`approval_ref` **必须是 ADR 编号或 openspec change 目录，不接受口头批准**。**会签记录的机器判定见下方机器断言第 8 条（本轮收紧：只有 `conclusion = approved` 算通过）**。
+- **机器判定「无声改基线」**（八条断言，缺一即失败）：
   1. **正则形式（硬断言）**：基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`，形式为 `^ADR-\d{3}$` 或 **`^openspec/changes/(?!archive$)[a-z0-9-]+$`**（**已裁决**：正则**排除 `archive`**；`openspec/changes/archive` 不是有效引用，**已归档 change 不得作为新例外依据**）。**只过正则不算通过**，必须同时满足第 2、3 条。
   2. **存在性（硬断言）**：`approval_ref` 指向的**文件或目录必须真实存在**，**不存在即失败**（不接受悬空引用）；**ADR 引用同理**：`ADR-NNN` 必须能解析到 `docs/decisions/NNN-*.md`（**现状 001—007**）。**本条与第 1 条是两条独立断言，缺一即失败——门禁实现不得只做正则校验**。ADR-009 决策 8 已写明：例外登记生效前 `openspec/changes/catalog-metric-view-assets` 目录必须先创建，否则本断言会失败（§3.8）。
   3. **标记文件（硬断言，已裁决）**：引用目录必须存在**且含 `.openspec.yaml`**（安全侧已核对 `openspec/changes/archive/*/` 每个 change 目录都有）；**只有目录不够——空目录或半成品目录不算有效引用**。
@@ -327,8 +332,9 @@
   5. 阶段 3 起（§5）`--update-freeze-baseline` **不允许任何差异**：出现**新增 / 修改 / 删除**条目时命令直接失败，必须走人工评审 + 审批引用（**第七轮裁决：删除视同修改**，不再有「只允许删除」的例外）。
   6. **tier 变更视为基线变更**（第二轮 tier 裁决）：`tier` / `tier_source` 的改动必须带可解析 `approval_ref` 并由**产品负责人与数据架构师双签**，且在基线 diff 中可见；**无声下调 tier 即失败**。门禁**不校验语义正确性**（不解析 SQL）。
   7. **例外到期**：`expires_at` / `expires_when` **过期即门禁失败**（原裁决不变，§3.8）。
+  8. **会签记录判定（硬断言，本轮收紧）**：基线变更与例外登记的**双签记录必须机器可读**（产品负责人与数据架构师各一条）；**只有 `conclusion = approved` 算通过**——`pending`、`rejected`、**缺字段**、**未知取值**、**`signer` 为空**、**两位同一 `signer`**，一律**门禁失败**。此前建议的 `{approved, rejected}` 两值集**作废**（`pending` 必须被判为未通过，未知取值必须失败）。
 
-  **`catalog-metric-view-assets` 的前置**：`openspec/changes/catalog-metric-view-assets` 目录**尚未创建**；**前置未满足前该引用必须判失败，不要为了让它通过而放宽存在性断言**（第 2、3 条）。
+  **`catalog-metric-view-assets` 的前置**：`openspec/changes/catalog-metric-view-assets` 目录**尚未创建**；**前置未满足前该引用必须判失败，不要为了让它通过而放宽存在性断言**（第 2、3 条）。**本轮注明**：产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`（该分支上 `openspec/changes/catalog-metric-view-assets/` 已存在且含 `.openspec.yaml` 等 8 个文件），**需先合入 main**；**前置保留为硬断言，前置未满足即判失败**。
 - **评审面**：基线文件的 diff 就是「本次新增/修改了哪些口径」的评审清单；**已裁决（裁决 9）**：评审人为**产品负责人与数据架构师双签**（抄送安全与治理工程师），在 PR 里只看这一个 diff；口头批准不接受。
 
 ### 3.5 运行时写入路径必须同样冻结
@@ -368,7 +374,7 @@
 
 **安全侧要求（2026-12-26）**：基线**对服务进程只读**，且**不从 workspace 目录加载**（只从随代码发布的 `config/freeze/` 读）；运行时 422 属拒绝类事件，必须进审计（事件 schema 草案 §4.3、安全要求 9）。
 
-**冻结拒绝必须落审计（第七轮裁决 + 安全要求 9）**：**冻结门禁的拒绝（含新增 / 修改 / 删除三类差异）同样进审计**——按安全要求 9 处理：**运行时 422、401、403、5xx 都要进审计**；拒绝事件**可做有界聚合或限流，但不得完全不记**；建议单列 `guard_pass_backend_rejected_total`（是否采纳见事件 schema 草案 §7.3）。**删除被拒绝也必须落审计**（删除基准题会改动 60 题评测基线、删除可信资产会改变口径表达，拒绝本身是可排障与可追责的事实）。
+**冻结拒绝必须落审计（第七轮裁决 + 安全要求 9）**：**冻结门禁的拒绝（含新增 / 修改 / 删除三类差异）同样进审计**——按安全要求 9 处理：**运行时 422、401、403、5xx 都要进审计**；拒绝事件**可做有界聚合或限流，但不得完全不记**；建议单列 `guard_pass_backend_rejected_total`（**已裁决采纳**，见事件 schema 草案 §7.3.1 裁决 4）。**删除被拒绝也必须落审计**（删除基准题会改动 60 题评测基线、删除可信资产会改变口径表达，拒绝本身是可排障与可追责的事实）。
 
 ### 3.6 失败信息样例
 
@@ -450,7 +456,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 
 **前置（ADR-009 决策 8，2026-12-26）**：`openspec/changes/catalog-metric-view-assets` 目录在本仓库**尚未创建**（`openspec/changes/` 目前只有 `archive`）。ADR-009 已写明「**例外登记生效前该目录必须先创建，否则门禁『引用必须可解析』的断言会失败**」。因此：
 
-- **该例外在前置满足前必须判失败**；**不得为了让它通过而放宽存在性断言**（§3.4 机器断言第 2 条）。
+- **该例外在前置满足前必须判失败**；**不得为了让它通过而放宽存在性断言**（§3.4 机器断言第 2 条）。**本轮注明（2026-12-27）**：产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`（该分支上 `openspec/changes/catalog-metric-view-assets/` 已存在且含 `.openspec.yaml`），**需先合入 main**；**前置保留为硬断言**。
 - 门禁实现必须是**「正则形式 + 存在性 + 标记文件」三条硬断言**（§3.4 机器断言第 1、2、3 条），**不得只过正则**。**已裁决（安全侧，2026-12-26）**：引用目录必须存在**且含 `.openspec.yaml`**（安全侧已核对 `openspec/changes/archive/*/` 每个 change 目录都有）；**只有目录不够——空目录或半成品目录不算有效引用**。
 - 正则**排除 `archive`**（§3.4 机器断言第 1 条）：`^openspec/changes/(?!archive$)[a-z0-9-]+$`；`openspec/changes/archive` **不是有效引用**，**已归档 change 不得作为新例外依据**。
 - 例外登记文件 `config/freeze/exceptions.json` 本身**也是草案、尚未实现**（仓库内不存在），本节描述的是待实现后的行为。
@@ -547,7 +553,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 
 ## 8. 裁决与会签
 
-§8.1、§8.4、§8.6、§8.7、§8.8、§8.9 是项目经理 2026-12-26 的裁决与落点；§8.2 是安全与治理工程师 2026-12-26 已定项；§8.5 是数据架构师 2026-12-26 的裁决与落点；§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1、§8.2、§8.4、§8.5、§8.6、§8.7、§8.8、§8.9 的条目同样未定，不得当作已定。
+§8.1、§8.4、§8.6、§8.7、§8.8、§8.9 是项目经理 2026-12-26 的裁决与落点；**§8.10 是本轮（2026-12-27）的实现说明裁决与安全侧更正**；§8.2 是安全与治理工程师 2026-12-26 已定项；§8.5 是数据架构师 2026-12-26 的裁决与落点；§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1、§8.2、§8.4、§8.5、§8.6、§8.7、§8.8、§8.9、§8.10 的条目同样未定，不得当作已定。
 
 ### 8.1 已裁决（项目经理，2026-12-26）
 
@@ -555,7 +561,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 |---|---|---|
 | 7 | C 档字段不阻断，只记录。**原范围（`tables`/`joins`/`column_values`/`name`/`description`）已被 §8.6 裁决 1 收窄**：C 档**只剩 `tables` / `name` / `description`**；`joins` 与 `column_values` 已升入按字段整体冻结（阻断），**第五轮起默认 tier 记 D**（§8.8） | §1.2 C 档行（已收窄）与 D 档行；§3.3 差异检查表（已拆行） |
 | 8 | P1 观察期：两周或 20 个 PR，取先到者；期间只 report 不 block | §5 P1 行与表下的判据段 |
-| 9 | 基线更新审批人：产品负责人与数据架构师双签；`approval_ref` 必须是 ADR 编号或 openspec change 目录，不接受口头批准 | §3.4 新增的双签条目、机器断言第 1、2、3 条（**正则形式 + 存在性 + 标记文件三条硬断言**）、评审面条目 |
+| 9 | 基线更新审批人：产品负责人与数据架构师双签；`approval_ref` 必须是 ADR 编号或 openspec change 目录，不接受口头批准 | §3.4 新增的双签条目、机器断言第 1、2、3 条（**正则形式 + 存在性 + 标记文件三条硬断言**）、评审面条目、**机器断言第 8 条（会签记录判定，本轮收紧）** |
 | 10 | 冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent；不含 A 档的新增 agent 需产品负责人批准；~~B 档是否同批冻结由数据架构师定~~（**已被 §8.4 tier 裁决 1 取代：A + B 全部阻断；第五轮起为 A + B + D**） | §1.2 A/B 行；§3.3 新增两行（新 agent 含 A 档 = 失败；只含 B 档 = 失败，需走基线变更审批） |
 | 补充 1 | 冻结期内评测不得以平台侧 `sql_expressions` 作为口径依据 | §1.4 第 1 条 |
 | 补充 2 | 试点评测在 `metric-duckdb` 与身份透传落地后开始；冻结门禁不能替代试点验收 | §1.4 第 2、3 条 |
@@ -573,8 +579,9 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | `approval_ref` 必须可解析 | 引用文件或目录必须真实存在，不接受悬空引用；**「正则形式」+「存在性」+「标记文件」三条硬断言**（不只过正则）。**已裁决（本轮安全侧第 3 项）**：① 正则排除 archive，形式 `^openspec/changes/(?!archive$)[a-z0-9-]+$`——`openspec/changes/archive` 不是有效引用，已归档 change 不得作为新例外依据；② 存在性之外**加标记文件断言**：引用目录必须存在**且含 `.openspec.yaml`**，只有目录不够（空目录或半成品目录不算有效引用）；③ `ADR-NNN` 必须能解析到 `docs/decisions/NNN-*.md`（现状 001—007）；④ 例外到期 `expires_at` / `expires_when` 过期即门禁失败（原裁决不变） | §3.4 机器断言第 1、2、3、7 条；§3.8 前置段 |
 | 冻结例外登记 | 例外登记在 `config/freeze/exceptions.json`，带 `approval_ref` 与到期（`expires_at` / `expires_when`），**过期即门禁失败**，治理页可展示；**四类不允许例外**（平台新增授权执行点、放宽 fail-closed、新增直连数据库、平台新增策略语义或口径定义） | §3.1 落点表、新增 §3.8 |
 | 运行时 422 进审计 | 冻结门禁的 422 属拒绝类事件，必须进审计（事件 schema 草案 §4.3、安全要求 9） | §3.5 段末 |
+| 会签记录判定（本轮收紧） | **只有 `conclusion = approved` 算通过**；`pending`、`rejected`、**缺字段**、**未知取值**、**`signer` 为空**、**两位同一 `signer`** 一律**门禁失败**（此前建议的 `{approved, rejected}` 两值集**作废**） | §3.4 机器断言第 8 条；§8.1 裁决 9 |
 
-**安全侧交付物**：`config/audit/event-vocabulary.json`（`vocabulary_version` 1、`revision` 4、**13 条不变式 INV-01—INV-13**）、`tests/test_audit_vocabulary.py`（本机 **9/9 通过**，含变异检查）、`config/freeze/authz-surface.json`（调用点 16 条）；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**。**这些文件在本分支均未入库**（本地任何分支也未找到；安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），本文只引用，**不代写内容、不从别处搬运**。
+**安全侧交付物**：`config/audit/event-vocabulary.json`（引用按安全侧最新答复的 **`revision` 7**；不变式按 **INV 编号**引用、**不断言条数**）、`tests/test_audit_vocabulary.py`（本机 **9/9 通过**，含变异检查）、`config/freeze/authz-surface.json`（调用点 16 条）；`config/audit/code-mapping.md` **仍在收尾**（无码错误面按来源填 `outcome`、后端 `CONFLICT` 映射为 `conflict`、HTTP 兜底补规则），**哈希随后报**——本文按「**待安全侧交付**」写，**不写具体哈希、不写行数**。**这些文件在本分支均未入库**（本地任何分支也未找到；安全侧工作区 `sec-authz-audit`、分支 `jimmylu/sec-authz-audit`，尚未提交），本文只引用，**不代写内容、不从别处搬运**。**`code-mapping.md` 入库后须做一次引用核对：INV 编号与机器形态照抄、不改写**；在此之前本文的引用以安全侧答复文本为准。
 
 ### 8.3 仍待会签
 
@@ -661,6 +668,18 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 3 | **三条删除动作必须进写入路径清单**：`agent.remove_example`（`src/genie/actions/agents.py:163`）、`agent.remove_trusted_asset`（`:189`）、`agent.remove_benchmark`（`:208`）——三条已在 §3.5 动作表内，本轮把「删除＝视同修改、冻结期失败并审计」写进该表；`agent.delete`（`:296`）与 `DELETE /api/v1/agent-definitions/{agent_id}`（`src/genie/api/routers/agents.py:95`）按「删除整个 agent＝删除其全部冻结条目」同样处理；`agent.discard_draft`（`:315`）删草稿**不删除已保存定义里的冻结条目**，不构成删除冻结字段，但仍必须走同一检查点 | §3.5 动作表与 HTTP 路由表 |
 | 4 | **例外登记同样覆盖删除**：范围与到期要求不变；**例外仍不得覆盖「冻结期不得新增含 A 档字段的 agent」** | §3.8 新增「例外同样覆盖删除」段 |
 | 5 | **阶段差异必须写清，不得读成矛盾**：**冻结期（P0—P3）删除＝失败**；**退役阶段**判据是「**冻结字段必须为空**」，**那时删除才是目标** | §3.3 删除行；§3.6 末段；§4 退役动作段；§5 P3 / P4 行 |
-| 6 | **冻结拒绝必须进审计**：按安全要求 9 处理——**422 / 401 / 403 / 5xx 都要进审计**，拒绝事件**可做有界聚合或限流，但不得完全不记**；建议单列 `guard_pass_backend_rejected_total`（是否采纳见事件 schema 草案 §7.3）。**删除被拒绝同样落审计** | §3.5 新增「冻结拒绝必须落审计」段 |
+| 6 | **冻结拒绝必须进审计**：按安全要求 9 处理——**422 / 401 / 403 / 5xx 都要进审计**，拒绝事件**可做有界聚合或限流，但不得完全不记**；建议单列 `guard_pass_backend_rejected_total`（**已裁决采纳**，见事件 schema 草案 §7.3.1 裁决 4）。**删除被拒绝同样落审计** | §3.5 新增「冻结拒绝必须落审计」段 |
 
 **本节不改变**：冻结范围与 tier 判据（§1.2、§8.4、§8.8）、`approval_ref` 的三条硬断言（§3.4）、基线只存哈希与只读（§3.2）、`config/freeze/exceptions.json` 的四类不允许例外（§3.8）、门禁 mode 两条规则（§6）、与安全侧授权门禁的 16 处调用点集合口径（§3.3、§6）。
+
+### 8.10 实现说明裁决与本轮更正（2026-12-27）
+
+| 项 | 内容 | 落点 |
+|---|---|---|
+| 1 | **`migration_duty` 不加 per-entry 字段，改为字段级映射**：门禁配置里放一份受控映射 `config/freeze/migration_duty_by_field`（`joins = immediate`、`column_values = pending`；A 档条目按内容升 A 后承担 A 的迁移义务），**条目本身不重复记**；映射变更需双签并进基线 diff；例外仍走 `config/freeze/exceptions.json`。理由：D 档迁移义务分两档是**按字段**的事实、不是按条目的事实；逐条记会让几十条条目重复维护同一事实，制造基线 diff 噪声与漂移。**这是实现说明、不是新判据**：tier 术语表仍是 A / B / C / D 四档、阻断口径不变 | §1.2 tier 表 D 行「迁移义务」列与「D 档迁移义务分两档」段的「机器可见性」条；§3.1 落点表新增行；§0 实现状态表新增行 |
+| 2 | **会签记录判定收紧**：**只有 `conclusion = approved` 算通过**；`pending`、`rejected`、**缺字段**、**未知取值**、**`signer` 为空**、**两位同一 `signer`**，一律**门禁失败**（此前建议的 `{approved, rejected}` 两值集**作废**） | §3.4 双签条目与机器断言第 8 条（断言由七条扩为**八条**）；§8.1 裁决 9；§8.2 新增行 |
+| 3 | **`openspec/changes/catalog-metric-view-assets` 前置保留为硬断言**（前置未满足即判失败，**不得为让它通过而放宽存在性断言**）；注明产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`（该分支上 `openspec/changes/catalog-metric-view-assets/` 已存在且含 `.openspec.yaml` 等 8 个文件），**需先合入 main** | §0 实现状态表；§3.4 前置段；§3.8 前置段 |
+| 4 | **`code-mapping.md` 的哈希与最终内容等安全侧入库后做一次引用核对**（INV 编号与机器形态**照抄、不改写**）；本文保持「待安全侧交付」；安全侧词表引用从 `revision` 4 更新为 **`revision` 7**、**不再断言不变式条数** | §8.2 安全侧交付物段；事件 schema 草案 §3.3、§3.4、§3.5、§7.2 |
+| 5 | **`guard_pass_backend_rejected_total` 已裁决采纳**（事件 schema 草案 §7.3.1 裁决 4），本文 §3.5 与 §8.9 裁决 6 的「是否采纳」表述已相应改掉 | §3.5 段末；§8.9 裁决 6 |
+
+**本节不改变**：冻结范围与 tier 判据（§1.2、§8.4、§8.8）、`approval_ref` 的三条硬断言（§3.4 第 1—3 条）、基线只存哈希与只读（§3.2）、`config/freeze/exceptions.json` 的四类不允许例外（§3.8）、门禁 mode 两条规则（§6）、与安全侧授权门禁的 16 处调用点集合口径（§3.3、§6）、删除视同修改（§8.9）。**§8.3 的三项本轮不写**（`approval_ref` 校验强度、评审面可读清单、`expires_when` 闭集谓词加 `expires_at` 兜底上限），等项目经理转达安全侧的完整裁决。
