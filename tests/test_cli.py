@@ -84,6 +84,15 @@ def test_seed_rejects_a_malformed_anchor(project):
     assert not (project / "data" / "demo.duckdb").exists()
 
 
+@pytest.mark.parametrize("raw", ["20261224", "2026-W52-4"])
+def test_seed_rejects_iso_forms_that_are_not_yyyy_mm_dd(project, raw):
+    result = runner.invoke(app, ["seed", "--as-of", raw])
+    assert result.exit_code == 1
+    assert "YYYY-MM-DD" in result.output
+    assert "Traceback" not in result.output
+    assert not (project / "data" / "demo.duckdb").exists()
+
+
 def test_commands_fail_clearly_without_a_database(project):
     result = runner.invoke(app, ["agents"])
     assert result.exit_code == 1

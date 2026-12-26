@@ -145,6 +145,48 @@ def test_a_malformed_environment_variable_is_rejected(monkeypatch):
         resolve_as_of()
 
 
+# --- the digest covers views, and export paths are safe ---------------------------
+
+
+def test_logical_digest_includes_views(tmp_path):
+    first = seeded(tmp_path, "first.duckdb", DEMO_AS_OF)
+    second = seeded(tmp_path, "second.duckdb", DEMO_AS_OF)
+    assert logical_digest(first) == logical_digest(second)
+
+    con = duckdb.connect(str(second))
+    try:
+        con.execute(
+            "CREATE VIEW sales.recent_orders AS "
+            "SELECT id, order_date FROM sales.orders WHERE order_date >= DATE '2026-12-01'"
+        )
+    finally:
+        con.close()
+    assert logical_digest(first) != logical_digest(second)
+
+
+def test_export_digest_handles_a_single_quote_in_the_target_path(tmp_path):
+    db_path = seeded(tmp_path, "demo.duckdb", DEMO_AS_OF)
+    assert export_digest(db_path, into=tmp_path / "it's here") == export_digest(db_path)
+
+
+def test_export_digest_rejects_a_non_empty_target_directory(tmp_path):
+    db_path = seeded(tmp_path, "demo.duckdb", DEMO_AS_OF)
+    target = tmp_path / "export"
+    target.mkdir()
+    (target / "stale.txt").write_text("old", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="empty"):
+        export_digest(db_path, into=target)
+
+
+@pytest.mark.parametrize("raw", ["20261224", "2026-W52-4"])
+def test_an_iso_shortcut_is_not_a_yyyy_mm_dd_anchor(monkeypatch, raw):
+    monkeypatch.setenv(AS_OF_ENV, raw)
+
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        resolve_as_of()
+
+
 # --- what must not be used as the identity -----------------------------------------
 
 

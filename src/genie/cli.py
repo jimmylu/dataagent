@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 
 import typer
 import uvicorn
@@ -9,7 +8,7 @@ import uvicorn
 from genie.agents.definition import AgentDefinition
 from genie.agents.registry import AgentRegistry
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import resolve_as_of, seed_demo_db
+from genie.backends.seed import parse_as_of, resolve_as_of, seed_demo_db
 from genie.config.models import build_model
 from genie.config.settings import Settings, load_settings
 from genie.evals.runner import accuracy, report, run_benchmarks
@@ -196,7 +195,7 @@ def seed(
     """Create the demo DuckDB database."""
     path = _settings().db_path
     try:
-        anchor = resolve_as_of(date.fromisoformat(as_of) if as_of else None)
+        anchor = resolve_as_of(parse_as_of(as_of) if as_of else None)
     except ValueError as exc:
         typer.echo(f"无效的日期：{exc}")
         raise typer.Exit(code=1) from exc

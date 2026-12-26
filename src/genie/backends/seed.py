@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -15,6 +15,19 @@ AS_OF_ENV = "GENIE_SEED_AS_OF"
 #: The anchor the shipped demo data was generated with; tests and end-to-end
 #: runs pin it so that their data does not move with the day they run on.
 DEMO_AS_OF = date(2026, 12, 24)
+
+
+def parse_as_of(raw: str) -> date:
+    """Parse an anchor in strict ``YYYY-MM-DD`` form.
+
+    ``date.fromisoformat`` accepts compact and week dates (``20261224``,
+    ``2026-W52-4``) on Python 3.11+, which contradicts the error message; so
+    both the CLI option and the environment variable go through ``strptime``.
+    """
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError(f"must be a YYYY-MM-DD date, got {raw!r}") from exc
 
 
 def resolve_as_of(today: date | None = None) -> date:
@@ -30,9 +43,9 @@ def resolve_as_of(today: date | None = None) -> date:
     if not raw:
         return date.today()
     try:
-        return date.fromisoformat(raw)
+        return parse_as_of(raw)
     except ValueError as exc:
-        raise ValueError(f"{AS_OF_ENV} must be a YYYY-MM-DD date, got {raw!r}") from exc
+        raise ValueError(f"{AS_OF_ENV} {exc}") from exc
 
 
 def seed_demo_db(path: Path, today: date | None = None) -> None:

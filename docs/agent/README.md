@@ -34,6 +34,8 @@ pnpm test                   # 单元测试（Vitest）
 pnpm test:e2e               # 端到端（Playwright，后端注入规则式假模型，不需要 API Key）
 ```
 
+`genie seed` 的数据截止日期按 `--as-of` → `GENIE_SEED_AS_OF`（YYYY-MM-DD）→ 运行当天的顺序回退：本地探索可不设置，让演示数据跟随今天；测试、演示与 CI 建议显式设置 `GENIE_SEED_AS_OF`（或传 `--as-of`）固定快照，但注意该变量一旦在 shell/CI 全局导出，会静默改变所有人 `genie seed` 的默认锚点。
+
 模型通过 OpenAI 兼容端点接入 MiniMax M4，配置项：`MINIMAX_API_KEY`、`MINIMAX_BASE_URL`（默认 `https://api.minimax.cn/v1`）、`GENIE_MODEL`（默认 `MiniMax-M4`）。环境变量优先于 `.env`。
 
 ## 交互式会话
