@@ -6,7 +6,7 @@
     "status": "pending-gates.json",
     "provisional_key": "metric_definition",
     "note": "例外条目的 gate 字段与 expires_when 谓词里的门禁 key 名，以 config/freeze/gates.json 的实际字段名为准；门禁草案只写「两个 gate 各有一个 mode 字段」，没有给 key 名。本文件里的 metric_definition 是暂用 key 名，落地前必须与 gates.json 对齐，不得当作已定名。",
-    "expires_when_rewrite_constraint": "gates.json 落地、key 名对齐时，必须同步改写每条例外的 expires_when 谓词里的 key；该改写按例外条目的**修改**处理，需重新双签（产品负责人 + 数据架构师）。若只对齐 gate 字段而不改写谓词，谓词里的 key 永不成立、expires_when 永不求值为真，例外会静默变成永久例外——到期判定 fail-open。门禁侧必须在 key 名对齐时校验「gate 字段与 expires_when 谓词里的 key 一致」，不一致即失败。"
+    "expires_when_rewrite_constraint": "gates.json 落地、key 名对齐时，必须同步改写每条例外的 expires_when 谓词里的 key；该改写按例外条目的**修改**处理，需重新双签（产品负责人 + 数据架构师）。若只对齐 gate 字段而不改写谓词，谓词里的 key 与 gates.json 的实际 key 不一致，按本文件 expiry_rule 的 fail-closed 口径（谓词未知 / 字段缺失 / 类型不符 / 求值出错一律判失败＝例外视为已到期），结果是**整条门禁硬失败**，不是静默放行；本约束的作用是避免那次硬失败。门禁侧必须在 key 名对齐时校验「gate 字段与 expires_when 谓词里的 key 一致」，不一致即失败。"
   },
   "exceptions": [
     {
@@ -55,7 +55,7 @@
           "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/data-architect.yaml"
         }
       ],
-      "approval_status": "会签状态以 <approval_ref>/approvals/ 下两个文件为准（内联副本已删除，本文件不复制其字段值）：当前一条已由本人签署、另一条待签（未代签）。按门禁规则（只有 conclusion = approved 通过）本条目尚未通过双签。",
+      "approval_status": "会签状态以 <approval_ref>/approvals/ 下两个文件为准（内联副本已删除，本文件不复制其字段值）：两条记录均已由本人签署（产品负责人 2026-12-27、数据架构师 2026-12-27，conclusion 均为 approved，未代签）。按门禁规则（只有 conclusion = approved 通过）本条目已通过双签。本句是状态快照：数据架构师的签署针对的是 scope / action / expires_when / expires_at / approval_ref / change_ref / baseline 这些实质字段，这些字段任一被改动需重新双签；仅更新本状态快照句不构成实质变更。",
       "approval_gate": {
         "rule": "门禁以 <approval_ref>/approvals/ 下两个文件为准，内联副本已删除。文件数正好两个；role 正好产品负责人与数据架构师各一条；记录内 role 与 signer 是两个独立字段；signer 非空且两条不同；date 为 ISO 8601 日期；只有 conclusion = approved 通过——pending、rejected、缺字段、未知取值、未知 role、signer 为空、两位同一 signer 一律判失败；每条会签记录内的 ref 必须正好是 <approval_ref>/owner-decision.md 且内容非空（可解析），文字引用不合格；不得只校验文件存在。",
         "signer_convention": "signer 写「<角色名> / <该签署 bot 的 Orca home 目录名>」（产品负责人 / bot-6；数据架构师 / bot）；门禁只校验 signer 非空且两条记录不同，不解析 bot 编号。"
@@ -169,7 +169,7 @@
         "declared": "(path, field, entry) 见 scope",
         "conditions": [
           "变更后 instructions 的条目集合 = 变更前条目集合 − 声明的那一行",
-          "其余行的哈希与基线一致，且顺序指纹 sequence_sha256 按删除该行后的规范化行序列重算（当前基线 21d3f4f0aa21be975af204ee13d8e85309129229d427bbaa0d61ac1157ffd849，拼接分隔符本轮未裁、待数据架构师定）",
+          "其余行的哈希与基线一致，且顺序指纹 sequence_sha256 按删除该行后的规范化行序列重算。拼接分隔符已裁定（数据架构师 2026-12-27）：条目间用单个 \\n（U+000A）拼接、无首尾分隔符与尾随换行、UTF-8 无 BOM，对拼接结果字节取 sha256（小写十六进制）；零条目取空串 sha256 = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855。按该规则重算：当前基线（4 行）= 21d3f4f0aa21be975af204ee13d8e85309129229d427bbaa0d61ac1157ffd849，与登记值一致、无需更新；执行删除后的预期值（3 行）= 220a18ce340feb7ca3525cefed3c8ebbaf7b63bfd464603d6843d10cf52d780d",
           "同一变更里该文件的其它字段无差异，且其它 agents/*.yaml 无差异",
           "声明的那一行在变更后不存在"
         ],
