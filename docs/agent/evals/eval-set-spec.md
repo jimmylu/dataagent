@@ -67,7 +67,7 @@ time_anchor:
   timezone: Asia/Shanghai
 data_snapshot:
   seed_anchor: 2026-12-24        # GENIE_SEED_AS_OF / genie seed --as-of 的值
-  digest_algo: logical-v1         # 逻辑摘要算法版本
+  digest_algo: logical-v1         # 逻辑摘要算法版本（规格侧标签；工具不带版本号）
   logical_digest: <根摘要>
   file_sha256: <仅记录，不作快照身份>
   commit: <生成该快照的 commit 或 seed 版本>
@@ -171,7 +171,7 @@ pending_conflicts:
 - 由此：上月 = `[2026-11-01, 2026-12-01)`；今年 = `[2026-01-01, 2026-12-25)`；最近 30 天 = `[2026-11-25, 2026-12-25)`。
 - 题集元数据记录 `data_snapshot`：seed 锚点、逻辑摘要、摘要算法版本、生成 commit；文件 sha256 仅作记录。期望值 = 在该快照上、用解析后的绝对区间算出的静态结果。
 - **逻辑内容在固定锚点下可复现**（据 `docs/agent/evals/data-snapshot-reproducibility.md`，2026-12-26）：锚点 `today = 2026-12-24` 下 customers 200 / products 20 / orders 800，`order_date` 2026-06-28 至 2026-12-24，无 NULL；规范化摘要三次一致，并与仓库现有 `data/demo.duckdb` 一致。
-- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：所有调用点都不传锚点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`，以及 `tests/test_backend.py:11`、`tests/test_session_startup.py:34`、`tests/test_semantic.py:14`），跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化（`GENIE_SEED_AS_OF`、`genie seed --as-of`）与逻辑摘要工具另行落地；落地前入库检查不能自动执行。
+- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：主检出（`5412fa8`）上所有调用点都不传锚点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`，以及 `tests/test_backend.py:11`、`tests/test_session_startup.py:34`、`tests/test_semantic.py:14`），跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化与逻辑摘要工具已在本地分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地：`seed.py` 新增 `GENIE_SEED_AS_OF`、`DEMO_AS_OF = 2026-12-24` 与 `resolve_as_of`（显式参数优先，其次环境变量，都不传仍回退 `date.today()`），`genie seed` 新增 `--as-of`，上述五处测试与 e2e 调用点改为显式传 `DEMO_AS_OF`，新增 `src/genie/backends/digest.py`（`logical_digest`、`export_digest`），`duckdb` 钉为 `==2.0.1`。该分支未推送、未合入 main；合入前入库检查不能自动执行。
 - **数据文件不在仓库里**（`.gitignore:18` 忽略 `data/*.duckdb`），但 **CI 不依赖它**：python 作业与 web-e2e 都现场 seed 到临时目录，没有作业假设 `data/demo.duckdb` 已存在。
 - 快照或数据变更 → 全部题重算并 diff；diff 非空须逐题裁决，属语义回归，不静默更新。
 - **有效性检查**：每题解析后的区间与数据快照必须有交集且至少 1 行；否则该题期望为空集，判为无效题，不得入库。空集题只在回归与边界层专门设计。
@@ -243,7 +243,7 @@ pending_conflicts:
 ## 7. 待定与未验证
 
 - **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
-- **seed 锚点显式化与逻辑摘要工具**尚未落地（数据快照可复现性后续项跟进）；落地前入库检查不能自动执行，`digest_algo` 的具体定义以工具为准。
+- **seed 锚点显式化与逻辑摘要工具**已在本地分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地，未推送、未合入 main；合入前入库检查不能自动执行。`digest_algo` 的定义以 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖 schema、列类型、表与列注释、每表行数与按全列排序的全部行，`export_digest` 是 `EXPORT DATABASE` 目录哈希；工具不带算法版本号，`digest_algo` 是规格侧标签，算法定义变更时升版。锚点 2026-12-24 下的参考摘要（item 64 worker 实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以合入版本实跑值为准。
 - **毛销售额是否纳入后端 metric view**：owner 待裁。裁决前「销售额」按毛销售额理解，题面避免使用（§4.7）。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
 - **R 集原因错的门槛**：待项目经理与 owner 定。
