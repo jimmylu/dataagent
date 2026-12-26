@@ -32,7 +32,7 @@
 |---|---|---|
 | 受管查询（已发布模型执行） | 后端已有 | 平台只提交模型引用与参数，不提交 SQL 文本；响应含结果集与受管查询元信息 |
 | 受管临时 SQL | 仅单模型消费 SELECT；需 `execute` + `sql` 授权位（`crates/metric-catalog/src/store/managed/query.rs:124-128`、`:182`），`dynamic_sql` 位只决定是否走动态许可执行（`query.rs:287` → `crates/metric-api/src/catalog/managed.rs:428` → `crates/metric-doris/src/policy.rs:191-200`），动态许可要求单来源扫描加聚合（`policy.rs:24-59`） | 维持现状；**多表临时 SQL 不在本合同范围**（另立规格，不改 047b 已验收合同）。智能体路径不开多表临时 SQL（item 21a）；SQL 工作区的人写任意只读 SQL 归 item 21b |
-| 结果集合同 | 无 | 行数与字节上限、**超限整笔失败 413**、不做「多取一行判断截断」；分页或流式待裁决（见 §7） |
+| 结果集合同 | 无 | 行数与字节上限、**超限整笔失败 413**、不做「多取一行判断截断」。查询结果集用**分页**，不引入流式；流式只属聊天代理（独立进程）。 |
 | **受管查询元信息的时间过滤** | 无 | **元信息须含「实际生效的时间过滤」**（半开区间或等价过滤条件）。受管查询 SQL 由后端生成、平台无文本可解析，因此必须由后端给出。过渡期退路：取平台侧记录的受管查询请求里模型给出的时间过滤；两者不一致本身记为回归发现；都取不到判「区间不可核对」。**这是判分可核对性的前置，与 §2.3 的结构化口径端点前置是两件事，互不阻塞** |
 
 ### 2.2 目录组
@@ -45,7 +45,7 @@
 
 - **口径只读端点**：落在 metric-server 的 **catalog 模式**，作为**新增只读路由** `/v1/assets/published/{name}/definition`（不是平台模式/gateway）。理由：口径是授权相关资产，读口径必须走 catalog 的主体与许可位（`Principal`/`Session`/`Grants` 与 PostgreSQL 都在 metric-catalog）；gateway 用服务身份代读不合适，且 gateway 今天既无主体也无目录连接。响应形状先按路径前缀 `/v1/` 承载、不引入版本 header；读取成功的审计 action 用新增 action `read_published_definition`（不复用既有 `read`），最终名称以安全侧 `config/audit/code-mapping.md` 词表为准，若与 H6305 子串黑名单（黑名单含 `definition`）冲突则改名。
 - **授权与审计**：复用 `access.read`、**不新增许可位**；审计新增一个 action（`metric.events` 的 `action` 是自由 text，无需 DDL）。
-- **055 supersede 收窄**：只需针对「已发布口径可读」这一新增能力 supersede 055 的相关条款，**不动 describe**（055 的 describe 是 `/v1/catalog/objects/{target}`、用 per-object describe 位，与新端点无关）。
+- **055 supersede 收窄**：只需针对「已发布口径可读」这一新增能力 supersede 055 的相关条款，**不动 describe**（055 的 describe 是 `/v1/catalog/objects/{target}`、用 per-object describe 位，与新端点无关）。口径端点**不新增 describe 能力**——055 的 describe 不动，口径只走新增只读路由 `/v1/assets/published/{name}/definition`。
 - **返回内容**：模型名、`revision`、`publication`、维度与度量表达式、**时间口径**（定义为「表达式中出现的时间函数 + 模型 filter 的时间条件」；定义层今天没有「时间口径」这一结构，时间分桶在维度/度量表达式内或消费查询里，如 `DATE_TRUNC`，见 025/026/032/033/034；若要模型级时间口径字段，承认需要新字段与新切片）、模型 filter。
 - **显示名与口径说明**：需后端新增字段（视图级与维度、度量级显示名 + 维度、度量级自然语言口径说明，允许为空），随 `revision` 发布；过渡期允许平台侧「后端限定名 → 显示名」映射表（只含显示名、不含口径结构，限定名或 `revision` 变化即失效）。改造面与迁移风险：解析白名单（未知键报错）、快照 `definition` 为不透明文本（`crates/metric-compiler/src/contract.rs:92-95`，`FORMAT` 与 checksum 不变）、`COMPILER` 常量 bump 会让全部既有快照失效 → `Error::Unavailable(503)`（`crates/metric-catalog/src/snapshot.rs:11-12`）、YAML `version` 只接受 `"0.1"`（`metric_view.rs:20,216-218`），是否升 `0.2` 待裁决。
 - **排序**：口径端点先于多源绑定（前者复用 `access.read` + 现成已发布范围 SQL + 无 DDL；后者要动许可模型、能力白名单与发射器）。
@@ -54,12 +54,12 @@
 
 - 当前用户可见性（能看到哪些资产）、审计写入与查询。
 - 两套审计的关联方式在本合同约定（correlation id 贯穿请求级与执行级；后端 `metric.events` 有 `query_id`，平台侧需补对应字段）。
-- 平台侧审计今天不记录查询（§1.7），合同落地时补齐。
+- 平台侧审计今天不记录查询（§1.7），合同落地时补齐。平台侧审计事件由平台产生；**数据访问类由后端唯一权威**。平台侧补记查询审计属 item 57 / item 41 范围（`_refusal` 与工具路径保留 reason、事件落 `decision_reason` / `decision_class`），本合同不规定其字段。
 
 ## 3. 身份：`end_user` 与 `actor` 分离
 
 - **`actor`**：目录 actor / 服务身份，决定「能不能调、能调哪些模型」。后端已有 `Identity` 与能力位（§1.3）。
-- **`end_user`**：最终用户身份，决定「看到哪些行哪些列」与审计归属。平台在入口处从会话取得（现状 `X-User-Id`，`src/genie/api/common.py:148-157`），**平台不得代为降级为服务账号**。
+- **`end_user`**：最终用户身份，决定「看到哪些行哪些列」与审计归属。平台在入口处从会话取得（现状 `X-User-Id`，`src/genie/api/common.py:148-157`），**平台不得代为降级为服务账号**。SSO 前为 header-demo，事件必须标 `end_user_source`。
 - **载体待裁决**（§7）：平台签名声明 + 后端校验；后端按 `end_user` 在逻辑计划层注入行列级授权。
 - **现状查询路由的单一共享 Bearer 是身份透传切片要拆的第一件事**。
 - **硬约束**：Rust 侧行级过滤与列掩码今天零实现零规格，所以身份透传切片**不能只传字段，必须同时交付策略模型**——只传字段会得到「有身份、无授权」的假合规。
@@ -68,14 +68,14 @@
 ## 4. 错误体与版本协商
 
 - **统一 envelope**：`{"error":{"code","message","details","retryable","trace_id"}}`。平台只按 `code` 分支，**禁止匹配 message 文本**；422 的 body 只有 `code` 与 `stage`，不得依赖 message。权限类错误不泄露资产存在性（无权限与不存在都不泄露结构）。
-- **落点**：新增路由（无论落在哪个模式）一律采用跨层合同的统一错误体 envelope，避免同一模式里存在两套错误体；显式版本 header 随本合同定稿一并决定，合同定稿后相关端点必须同步（口径端点在合同定稿前按 `/v1/` 路径前缀承载、不引入版本 header）。既有路由的路径、请求体、响应体与错误码不变（ADR-007 决策 1）。新增只读目录路由属既有集合的显式扩展，须在 ADR-007 列出并单独验收。
+- **落点**：**新增路由一律采用统一 envelope**（`{"error":{"code","message","details","retryable","trace_id"}}`）；**显式版本 header 的形态与协商规则由本合同 §4 定稿**：请求声明、响应回显；破坏性变更走新路径前缀；不做静默兼容。**合同定稿后，ADR-007 决策 1 增补子条目第 6 条（当前写的是先按 `/v1/` 路径前缀、不引入 header）同步改为采用 header。**既有路由的路径、请求体、响应体与错误码不变（ADR-007 决策 1）。新增只读目录路由属既有集合的显式扩展，须在 ADR-007 列出并单独验收。
 - **版本协商**：请求声明、响应回显显式合同版本 header（后端今天没有版本 header，只有 `Authorization`、`Content-Type`、`Idempotency-Key`）；破坏性变更走新路径前缀（`/v2` 已有先例），不做静默兼容——智能体层的提示词与工具描述会缓存旧形状。
 - **拒答原因分两层**（与 ADR-009 决策 3 一致）：平台侧确定性层必须新增结构化 `reason`（`src/genie/tools/sql_tools.py:43-44` 今天丢弃 `SqlGuardError.reason`、事件只有自由文本 `error`）；后端错误码层存在折叠（§1.5），判定以 **reason 变体**为准、不以折叠后的码串为准，折叠未拆开前「不可执行」与「无权限」两类在事件里标 `lossy`。
 
 ## 5. 超限与预算语义
 
 - 受管路径：413 `RESOURCE_LIMIT`（H4004）整笔失败。
-- 独立查询路径现为 502 `ROW_LIMIT`/`BYTE_LIMIT`；**统一改为 413 需显式 supersede `specs/040:27`**，本合同不单方面改已验收规格。
+- 独立查询路径统一改为 413（与受管路径一致，超限整笔失败），在身份/拆码切片中**显式 supersede `specs/040:27` 与 release-notes 的历史未决项**；本合同不单方面改已验收规格。
 - 平台「多取一行判断截断」取消。
 - 预算逐项定值待裁决（§7）：SQL 长度（平台 100 000 字符 vs 后端 16 KiB）、行数、响应字节、时限（平台 1000 行/10s vs 后端 256 KiB/10s 整请求）。
 
@@ -87,13 +87,13 @@
 
 ## 7. 待裁决清单
 
-1. `end_user` 的载体与校验方式（产品 + 安全）。
-2. 预算具体数值（SQL 长度、行数、字节、时限）与配额归属（按 `actor`）。
-3. 结果集分页还是流式。
-4. 是否 supersede `specs/040:27` 以把独立查询路径统一为 413。
-5. YAML `version` 是否升 `0.2`（显示名与口径说明字段）。
-6. 口径端点是否需要在 055 之外新增 describe 能力，或只走新增路由。
-7. 平台侧审计补记录查询的落点与字段。
+1. `end_user` 的载体与校验方式：**已裁决**——由身份切片定（SSO 前 header-demo，事件标 `end_user_source`）。
+2. 预算：过渡期按**取平台与后端两者更严者**；定稿时给统一数值（仍待裁决）；配额归属按 `actor`。
+3. 结果集用分页，不引入流式（流式只属聊天代理，独立进程）——**已裁决**。
+4. 独立查询路径统一改为 413——**已裁决**；supersede `specs/040:27` 与 release-notes 历史未决项的责任在身份/拆码切片（见 §5）。
+5. YAML `version` 是否升 `0.2`（显示名与口径说明字段）：**仍待裁决**；风险：`COMPILER` 常量 bump 会让全部既有快照失效 → `Error::Unavailable(503)`；由 Rust 后端给迁移方案后再定是否需 owner 拍板。
+6. 口径端点**不新增 describe 能力**——**已裁决**：055 的 describe 不动，口径只走新增只读路由 `/v1/assets/published/{name}/definition`。
+7. 平台侧审计补记录查询的落点与字段——**已裁决**：平台侧审计事件由平台产生、数据访问类由后端唯一权威；平台侧补记属 item 57 / item 41 范围（见 §2.4）。
 
 ## 8. 会签
 
