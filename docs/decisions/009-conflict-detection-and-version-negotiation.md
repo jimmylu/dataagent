@@ -1,0 +1,75 @@
+# ADR-009 口径冲突检测、提示方式、名称映射与版本协商
+
+草案 · 2026-12-26 · 数据架构师主笔 · 待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签 · 背景：ADR-007 决策 5 把「冲突检测、提示方式与版本协商」另立 ADR（[007-process-and-mode-boundaries.md](007-process-and-mode-boundaries.md):86）；本 ADR 同时修订 ADR-007 决策 5 的 `:82`—`:86`
+
+## 背景
+
+1. **平台侧存在第二套口径表达。** `agents/sales/agent.yaml` 的 `knowledge_store.sql_expressions`（`:17-20`，三条聚合/派生口径）、`instructions`（`:26`，时间口径）、`synonyms`（`:13`，与 `:18` 重复定义同一指标）、`example_sql`、`benchmarks[].expected_sql`、`trusted_assets`。这些文本直接进提示词（`src/genie/semantic/context.py:65-68`）或被评测执行（`src/genie/evals/runner.py:74,91`）；`sql_expressions` 从不被解析或校验（`src/genie/agents/definition.py:106-131` 只校验 `example_sql`、`benchmarks[].expected_sql`、`trusted_assets[].sql`）。
+2. **两侧生命周期不同。** 后端口径有不可变 revision、publication 与撤销/回滚（038/040/041）；平台侧无版本，随 agent 草稿保存（`src/genie/agents/store.py:96-104`）。
+3. **命名空间不兼容。** 后端视图、表、列、维度、度量名必须是小写 ASCII 标识符、1—63 字节（`crates/metric-compiler/src/definition.rs:63-68`）；平台用中文名（`净销售额`、`订单数`、`客单价`）。后端 metric view YAML 顶层只有 `version`、`source`、`filter`、`dimensions`、`measures`（`crates/metric-compiler/src/metric_view.rs:209-233`），没有显示名字段。
+4. **跨层今天没有可比对的对象。** 平台对后端零 HTTP 调用；后端没有「读已发布模型口径结构」的只读端点，只有 `POST /v1/compile` 与定义校验。
+5. **口径可解释性三件套已在事件 schema 草案中定义**（`metric_source` + `asset`（含版本）+ `sql_ref`）：口径解释只认 `metric_source=backend_published_model` 且 `asset.version` 齐备。
+
+## 决策
+
+### 1. 判据：是否构成指标语义按内容判定，不按字段名判定
+
+- 凡是决定「一个数字怎么算出来」的内容——度量、聚合、派生口径、时间口径、来源与过滤口径——是指标语义，权威在后端已发布模型。
+- 其余（术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序）属说明性上下文。
+- 同一字段可以同时含两类内容；字段级清单只用于冻结（可机器判定），不用于口径归属。
+- 本判据修订 ADR-007 决策 5 的 `:82`—`:85`：原 `:83` 把 `sql_expressions` 归入「示例写法」，与仓库事实相反，已删除。
+
+### 2. 权威与冲突检测的对象
+
+- **唯一权威**：后端已发布 metric view（`revision` + `publication`）。平台侧任何条目与它冲突时一律以后端为准。
+- **检测对象**（平台侧条目 × 后端模型）：`knowledge_store.sql_expressions`；`knowledge_store.synonyms` 中携带口径表达式的条目；`instructions` 中的口径规则；`trusted_assets` 中含度量、聚合、派生口径或时间口径的部分；`example_sql`；`benchmarks[].expected_sql`。
+- **检测输入**：读 git 内 `agents/*/agent.yaml` 的明文；冻结基线（`config/freeze/metric-definitions.json`）只用于冻结判定，不作为检测输入（安全侧要求基线只存哈希）。
+- **两级检测**：
+  - **L1 平台侧自检**（今天即可做，不依赖后端）：同一 agent 内部条目之间的重复与矛盾。已存在的第一类冲突：`synonyms.销售额`（`agents/sales/agent.yaml:13`）与 `sql_expressions.净销售额`（`:18`）定义同一指标。
+  - **L2 跨层检测**（前置见决策 7）：平台条目与后端已发布模型的度量、维度、时间口径比对。
+
+### 3. 提示方式：不得静默降级
+
+- 已确认的语义差异必须在产品里可见（[PROJECT.md](../PROJECT.md)）；不得静默降级，不得用自由 SQL 兜底。
+- Genie One 视图：冲突或口径缺失时明确拒答，并说明缺哪个口径；不返回自由 SQL 结果。
+- Analytics and AI 视图：显示冲突条目与权威来源（模型名 + `revision` + `publication`）。
+- 事件层：冲突相关事件带 `metric_source` 与 `asset.version`；版本不齐备的事件不得声明为权威口径解释。
+
+### 4. 名称映射与显示名
+
+- 后端名称约束（小写 ASCII、1—63 字节）不变；平台侧中文名不得直接作为后端标识符。
+- **显示名归后端模型定义**：metric view YAML 需要一个显示名字段（`display_name` 或等价的 `labels`），随 revision 一起发布；平台按名称 + 版本引用显示名。理由：显示名若放平台，平台就成为第二份口径命名权威，与「后端 YAML 唯一权威」冲突。
+- 平台侧既有中文指标名在迁移期内以引用方式收敛（引用 metric view 的度量标识 + 显示名），不复制定义。
+
+### 5. 版本协商
+
+- 平台按 `revision` + `publication` 引用口径，不复制定义；平台条目不得覆盖已发布模型。
+- 破坏性口径变更沿用后端既有 `BREAKING_CHANGE` 判定；平台引用到不兼容 revision 时必须拒答，不得降级。
+- 跨层合同层面：口径只读端点返回模型名、`revision`、`publication`、维度、度量、时间口径与过滤口径；版本协商沿用合同 v0.1 的显式版本 header，不做静默兼容。
+
+### 6. 明确不做
+
+- 不代替冻结门禁：冻结按字段执行，本 ADR 只裁口径归属与冲突处理。
+- 不代替授权：行级过滤与列掩码在逻辑计划层注入，归身份透传切片。
+- 不做跨层 SQL 执行，也不判断两条 SQL 是否等价；等价性判断需要编译或执行，后端定义层已有保存时的全量编译校验可复用（038）。
+- 不对 `instructions` 的自由文本做语义推断，只做条目级定位。
+
+### 7. 前置与生效
+
+- **L2 跨层检测的前置**：跨层合同 v0.1 定稿（含口径只读端点）+ metric_view 作为一类资产进目录。在此之前只做 L1 平台侧自检。
+- 本 ADR 为草案；会签前不作为实现或排期依据。
+- 与冻结门禁的接口：冻结门禁不触碰语义判断；本 ADR 不改冻结范围与强度。
+
+## 影响
+
+- **ADR-007 决策 5 `:82`—`:86` 由本 ADR 修订**：删除原 `:83`；`:82` 与 `:85` 替换为四条（不得覆盖、按内容判定是否指标语义、冻结按字段执行而口径归属按内容判定、冲突以后端为准且不得静默降级）；`:86` 改为指向本 ADR。该修订按双签口径（产品负责人 + 数据架构师）会签，并记入 ADR-007 的修订记录。
+- 平台侧 L1 自检可在过渡期内独立落地，不依赖后端。
+- 需要后端新增两件：metric view 显示名字段；口径只读端点（属跨层合同 v0.1）。
+
+## 范围声明
+
+本 ADR 不含：冻结范围与强度（口径冻结门禁）、行列级授权与注入点（身份透传切片）、DuckDB 语义规则集（另立 ADR，数据架构师主笔）、跨层 HTTP 合同细节（数据架构师，合同 v0.1）。
+
+## 会签
+
+草案 · 2026-12-26 · 数据架构师主笔 · 待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签。会签前不作为实现或排期依据。
