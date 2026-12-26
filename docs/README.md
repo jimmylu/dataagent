@@ -6,9 +6,29 @@
 
 | 文档 | 读者 | 内容 |
 |---|---|---|
+| [../README.md](../README.md) | 所有人 | 仓库总览：两层能力、各层入口与门禁 |
+| [agent/README.md](agent/README.md) | 所有人 | 平台与智能体层（Genie）简介、快速开始、产品面 |
 | [backend/README.md](backend/README.md) | 所有人 | 后端简介、特性、快速开始、构建与测试、配置 |
 | [PROJECT.md](PROJECT.md) | 所有人 | 当前产品边界、各切片状态与已知限制 |
 | [cli-deployment.md](cli-deployment.md) | 首次部署 | 单机教程：编译、打包、建库、发布并查一次库存 |
+
+## 平台与智能体层（`docs/agent/`）
+
+| 文档 | 内容 |
+|---|---|
+| [agent/README.md](agent/README.md) | Genie 平台总览：Genie Agents / Genie One / Genie Code、SQL guard、命令与配置 |
+| [agent/configurable-subagent.md](agent/configurable-subagent.md) | 配置式 subagent 技术说明 |
+| [agent/plans/](agent/plans/) | Genie 设计与实现计划 |
+| [agent/research/](agent/research/) | 选型与调研记录（Databricks Genie、Deep Agents、Embabel 等） |
+| [agent/migration/](agent/migration/) | metric_view 并入 data_agent 的迁移记录与提交映射表 |
+| [../openspec/specs/](../openspec/specs/) | 平台与智能体层的能力规格（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session） |
+| [../web/README.md](../web/README.md) | Web 前端：环境、命令、开发代理与构建产物 |
+
+## 语义层后端（`docs/backend/`）
+
+| 文档 | 内容 |
+|---|---|
+| [backend/README.md](backend/README.md) | 原 metric_view 仓库根 README：简介、特性、快速开始、构建与测试、配置 |
 
 ## 使用指南
 
@@ -44,7 +64,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，owner 于 2026-12-22 接受；ADR-006：三项停维传递依赖的书面风险例外与审查闸门（owner 于 2026-12-22 批准） |
+| [decisions/](decisions/) | ADR-001—005：M9 统一目录的架构决策记录，owner 于 2026-12-22 接受；ADR-006：三项停维传递依赖的书面风险例外与审查闸门（owner 于 2026-12-22 批准）；ADR-007：进程与模式边界（草案，待产品负责人与数据架构师会签） |
 | [plans/](plans/) | 设计与迭代计划、M6 架构复盘、M7 资产治理、M9 统一目录 |
 | [research/](research/) | 选型与调研记录 |
 | [blog/](blog/) | [Rust 代码阅读指引](blog/rust-code-reading-guide.md)、[对象校验说明](blog/serde-object-only.md) |

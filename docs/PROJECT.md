@@ -1,6 +1,24 @@
 # 当前产品边界
 
-更新于 2026-12-22。
+更新于 2026-12-26。
+
+## 产品边界（草案）
+
+> 本节为**草案，待产品负责人与数据架构师会签**；下方切片状态与验证记录是历史事实，不受本节影响。
+
+仓库现在包含两层，各自独立构建、独立部署，通过 HTTP 合同接入：
+
+| 层 | 位置 | 交付形态 | 规格体系 |
+|---|---|---|---|
+| 语义层后端（Metric View） | `crates/`、`specs/`、`scripts/`、`validation/`、`deploy/` | 只提供 HTTP API（`metric-server`）、命令行客户端 `metric` 与 Rust SDK | `specs/` 切片 |
+| 平台与智能体层（Genie） | `src/genie/`、`tests/`、`agents/`、`config/`、`web/` | 平台服务 `genie serve`（FastAPI）与 Web 前端（`web/`，由 `genie serve` 托管） | `openspec/` |
+
+- **Rust 后端只提供 API 与 CLI。** 后端不建设 Web 前端，也不提供页面级交互；它的交互面就是 HTTP API、`metric` 命令和 Rust SDK。
+- **Web 前端属于 data_agent 产品层。** `web/` 的六个产品面（问数、SQL 工作区、仪表盘、数据目录、Agent 构建器、治理）与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
+- 两层之间只通过 HTTP 合同接入，不互相链接代码。平台层当前的数据后端是 DuckDB 只读实现，尚未调用后端 API；后端层的执行引擎仍是 Doris。
+- `specs/` 的切片编号只属于后端，`openspec/changes/` 只属于平台层，两者互不复用；跨两层的改动在两边各留记录并互相引用。
+
+## 切片状态与验证记录
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
@@ -18,7 +36,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - [047 容器交付](../specs/047-oci-compose/spec.md) 提供 Linux amd64 非 root 受管服务镜像构建、单服务 Compose 和独立 CLI 包。外置数据库与密钥。本机隔离网络已验证[重建与运行时镜像回退](../specs/047-oci-compose/evidence.md)，多架构和生产规模验收仍在规划中。
 - [047a 交互式 SQL 控制台](plans/2026-12-16-cli-interaction.md) 支持终端直接输入受管语义 SQL、发现发布、运行登记查询和脚本读取 JSON。临时 SQL 默认关闭，需要 `managed.execute` 和 `managed.sql`，仍受现有 Doris 计划许可限制。见[单机试查](cli-deployment.md#84-查库存)。048—051 暂停。
 - [047b 动态执行许可](../specs/047b-dynamic-sql-policy/spec.md) 在受管临时 SQL 上增加可选的 `managed.dynamic_sql` 授权，允许在当前发布的单表模型中组合维度、度量、过滤、排序和行数限制。默认及登记查询仍使用固定计划。
-- Rust纯后端，只提供API与CLI；不建设Web前端。
+- Rust纯后端，只提供API与CLI；后端层不建设Web前端（Web 前端属于 data_agent 产品层，见本页“产品边界”一节与 `openspec/specs/`）。
 - [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
 - [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
 - API 与 CLI 接收 Spark metric view 0.1 结构的 YAML 定义，物理表 schema 来自请求内 catalog。`source` 接受表名或受限 SELECT，支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义层只看来源输出列，消费查询只看公开维度和度量，仍不支持 JOIN。
@@ -67,3 +85,7 @@ M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收�
 - 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。编译路径不扫描数据。
 
 旧设计中的DDL/UI优先级和Presto即刻验证要求以本页为准。[验证报告](plans/2026-12-11-semantic-layer-validation.md)保存历史结果。
+
+---
+
+**会签。** 本页“产品边界（草案）”一节为草案，待产品负责人与数据架构师会签后生效；会签前不作为对外承诺或排期依据。

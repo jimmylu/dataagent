@@ -1,12 +1,12 @@
 # Metric View
 
-> 本文件原为 metric_view 仓库根 README，合并进 data_agent 后移到这里。文中的命令与路径仍在**仓库根目录**执行。平台总览见 [根 README](../../README.md)。
+> 本文件原为 metric_view 仓库根 README，合并进 data_agent 后移到这里。文中的命令与路径仍在**仓库根目录**执行。平台总览见 [根 README](../../README.md)。仓库现在是 [`jimmylu/dataagent`](https://github.com/jimmylu/dataagent)；原仓库 `jimmylu/metric_view` 的历史经 filter-repo 重写后并入，映射表见 [迁移记录](../agent/migration/README.md)。
 
 Metric View 是一个 Rust 实现的语义层后端。它接收 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划，并通过 HTTP API 和命令行客户端 `metric` 提供服务。
 
 编译路径不扫描数据，也不持久化模型。模型目录、发布和只读执行是可按需启用的受管能力：目录用 PostgreSQL 保存不可变版本、发布记录和审计，查询在部署方核验过的 Doris 明细表上按固定许可计划执行。唯一执行引擎是 Doris。
 
-**当前状态。** 内部版本 `v0.2.0` 已于 2026-12-22 发布（[GitHub Release](https://github.com/jimmylu/metric_view/releases/tag/v0.2.0)，含 Linux amd64 服务包、两个客户端包、镜像归档与 `compose.yaml`），仅供内部使用。交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](../decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](../../specs/043-doris-service-acceptance/evidence.md)与[v0.2.0 发布说明](../plans/2026-12-22-release-readiness/release-notes.md)。产品边界见 [docs/PROJECT.md](../PROJECT.md)。
+**当前状态。** 内部版本 `v0.2.0` 已于 2026-12-22 发布，仅供内部使用；发布资产（Linux amd64 服务包、两个客户端包、镜像归档与 `compose.yaml`）仍挂在原仓库的 [GitHub Release](https://github.com/jimmylu/metric_view/releases/tag/v0.2.0)，待 P5 在本仓库重建 Release 后改指新地址。tag `v0.1.0`、`v0.2.0` 已按提交映射表在本仓库重建（目前只在本地，未推送）。交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](../decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](../../specs/043-doris-service-acceptance/evidence.md)与[v0.2.0 发布说明](../plans/2026-12-22-release-readiness/release-notes.md)。产品边界见 [docs/PROJECT.md](../PROJECT.md)。
 
 ## 特性
 
