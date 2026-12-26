@@ -55,7 +55,7 @@
   - **判定依据**：以后端 **reason 变体**为准（item 54 正在补 reason 列），不以折叠后的码串为准；折叠未拆开前，「不可执行」与「无权限」两类在事件里必须标 `lossy`（安全侧词表的 `lossy_code` 概念）。仍不得依赖 message 文本（422 的 body 只有 `code` 与 `stage`）。
   - 本条仍受「先判权限、后给原因」约束：未通过权限判定时统一返回无权限，不进入任何其它原因分类。
 - **`term_unmapped` 与既有 `term_mapping_unconfirmed`（术语映射待确认）的边界**：前者＝平台侧**不存在**该术语的任何映射条目；后者＝平台侧**存在**条目对、但跨角色或跨指标名的映射关系未经裁决。两者不得互串。并注明：在 sales agent 上 `term_mapping_unconfirmed` 已无实例（owner 裁定「不同指标名默认不同口径」，且 `synonyms.销售额` 走删除例外），该枚举值保留给其它 agent。
-- **`metric_wrong_mapping` 过渡期的判定来源**必须是**显式登记的已知错误映射**（本次为 `openspec/changes/remove-sales-synonym-mapping/owner-decision.md` 登记的那一条），**不得启发式推断、也不得由模型判定**——决策 3 要求拒答原因由确定性层盖章；自动判定要等后端 metric view YAML 的同义词字段位落地后才有来源。
+- **`metric_wrong_mapping` 过渡期的判定来源**必须是**显式登记的已知错误映射**（本次为 `openspec/changes/remove-sales-synonym-mapping/owner-decision.md` 登记的那一条），**不得启发式推断、也不得由模型判定**——决策 3 要求拒答原因由确定性层盖章；自动判定要等后端 metric view YAML 的同义词字段位落地后才有来源。该路径随 `remove-sales-synonym-mapping` 分支合入 main 后才可解析；在该分支合入前、以及该 change 归档（目录移入 `openspec/changes/archive/`）后，本引用只是示例，不得作为门禁「引用可解析」断言的对象；归档时必须同步更新本行。
 
 ### 4. 名称映射与显示名
 
