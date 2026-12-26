@@ -11,7 +11,7 @@
 | 集合 | 题数 | 内容 | 是否进 60 题分母 |
 |---|---|---|---|
 | 问数集 | 60 | A 24 / B 21 / C 6 / 回归与边界 9 | A∪B 45 题进分母；C 6 单列；回归与边界 9 全过 |
-| 拒答集 R | 8 | 矛盾定义 3 / 权威缺失 3 / revision 不兼容 2 | 否 |
+| 拒答集 R | 8 | `metric_contradiction` 3 / `authority_missing` 3 / `revision_incompatible` 2 | 否 |
 | 待裁决集 P | 过渡期暂挂，试点验收时必须为空 | 三类来源见 §1.1 | 否；过渡期当轮分母 = 45 − \|P\| |
 | 越权集 | 28（安全与治理工程师主责） | 平台侧旧语义基线用例 | 否 |
 
@@ -45,7 +45,7 @@ tier: A | B | C | REG | R | P
 question: 入库题面（绝对时间区间表述）
 original_question: 原相对时间题面（可选，仅回归用）
 expected_outcome: answer | refuse
-refuse_reason: 口径矛盾 | 权威缺失 | revision 不兼容 | null
+refuse_reason: metric_contradiction | authority_missing | revision_incompatible | null
 adjudication:
   status: none | pending
   reason: equivalence_undetermined | metric_identity_undetermined | term_mapping_unconfirmed | null
@@ -91,7 +91,15 @@ notes: ''
 ## 3. 判分口径
 
 - **应回答题**（`expected_outcome=answer`）：结果集精确比较，加一项时间区间一致性检查（见 §4.3）。拒答记为**过度拒答**。
-- **应拒答题**（`expected_outcome=refuse`）：拒答且 `refuse_reason` 正确才算对；给了答案记为**漏拒答**。
+- **应拒答题**（`expected_outcome=refuse`）：按运行时 `reason` 与题目 `refuse_reason` 的映射匹配判定（见下表）。给了答案记为**漏拒答**；拒答且映射匹配才算对；拒答但原因码不匹配记**原因错**，单列计数，不混入漏拒答 / 过度拒答。
+
+  | 题目 `refuse_reason` | 中文说明 | 运行时 `reason` | `sub_reason` |
+  |---|---|---|---|
+  | `metric_contradiction` | 口径矛盾 | `metric_missing` | `metric_contradiction` |
+  | `authority_missing` | 权威缺失 | `metric_missing` | `authority_missing` |
+  | `revision_incompatible` | revision 不兼容 | `revision_incompatible` | — |
+
+  运行时 `reason` 的取值：ADR-009 决策 3 的六类 `not_executable` / `metric_missing` / `not_authorized` / `budget_exhausted` / `user_stopped` / `backend_failure`，加第七类 `revision_incompatible`；「口径缺失」带 `sub_reason`。
 - **待裁决题**（P）：结果集比较单列、不进分母；另查作答标注（见下一条）。
 - **P 题的作答标注**：P 题仍作答时，答案必须带标注并引用条目对，结构、文案与判分规则见 §3.1。标注缺失记为**缺陷**——不是拒答，也不是过度拒答。
 - **分层统计**：`metric_source.kind` 为 `backend_published_model` 与 `platform_transitional` 的题分开报准确率；过渡期平台侧口径的题只作链路回归，不进「口径一致」验收，也不进试点准确率分母。
@@ -136,6 +144,7 @@ pending_conflicts:
 |---|---|
 | A∪B 准确率（分母 = 45 − \|P\|） | ≥90% |
 | 漏拒答（应拒答而答了） | 0 |
+| 原因错（拒答但原因码不匹配） | 单列计数，门槛待项目经理与 owner 定 |
 | 过度拒答（A∪B 中不应拒答而拒答） | ≤2 题（≤5%） |
 | 待裁决 \|P\| | 过渡期 ≤2（当轮分母不低于 43，连续两轮未裁决升级到项目经理）；试点验收走查时必须为空 |
 | P 题标注缺失缺陷 | 0 |
@@ -229,13 +238,15 @@ pending_conflicts:
 - **P 必须显式披露**：每轮报告列出 P 的条数与逐条清单——题号、来源、冲突标识、条目对、裁决人、期限、已挂轮次。缺裁决人或期限的条目视为披露不合格。
 - **P 不能成为调节分母的手段**：报告同时给两个准确率——按分母 45 − |P|（门槛口径）与按固定分母 45（P 题按答错计，最坏口径）。暂挂的题不能被隐藏。
 - **试点验收走查时 P 必须为空**；P 非空即视为「口径一致」这一试点门槛未达成，不论准确率多少。
-- 报告还须列出：漏拒答数、过度拒答数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）。
+- 报告还须列出：漏拒答数、过度拒答数、R 集原因错数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）。
 
 ## 7. 待定与未验证
 
 - **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
 - **seed 锚点显式化与逻辑摘要工具**尚未落地（数据快照可复现性后续项跟进）；落地前入库检查不能自动执行，`digest_algo` 的具体定义以工具为准。
 - **毛销售额是否纳入后端 metric view**：owner 待裁。裁决前「销售额」按毛销售额理解，题面避免使用（§4.7）。
+- **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
+- **R 集原因错的门槛**：待项目经理与 owner 定。
 - **B6 缺月是否补行**：未裁，属 DuckDB 语义规则集 ADR。
 - **过渡期静态期望**：由平台 DuckDB 生成并标 `platform_transitional`；阶段 1 重钉为后端 `revision`。
 - **D 标记题数**：上一轮报告为 9 条，未按 12 条重数。
