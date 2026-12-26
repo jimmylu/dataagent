@@ -274,8 +274,52 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 5. Catalog
 
-- 事实（入口）：侧栏 `Catalog` → URL `/explore/data?o=<workspaceId>`，页面标题 `Catalog Explorer`。
-- 未巡检：目录浏览器结构、搜索与筛选、资产详情页页签、权限/治理入口名称（本次点进该页后页面未渲染，见第 13 节）。
+### 5.1 入口与首页（事实）
+
+- 入口：侧栏 `Catalog` → URL `/explore/data?o=<workspaceId>`，页面标题 `Catalog Explorer`。
+- 布局：左侧 Catalog 树 + 右侧内容区；内容区标题 `Catalog`。
+- 内容区右上动作：`⋮`（Actions，菜单只有 `Send feedback`）、`Govern ▾`、`Connect ▾`、`Share ▾`、`Create ▾`。
+- 内容区页签（radio）：`Suggested` / `Favorites` / `Recents` + `Filter` 搜索框。
+  - `Suggested` 表格列：`Name`（名称 + `catalog.schema` 归属）/ `Reason for suggestion`（如 `You viewed • N days ago`）/ `Type`；资产类型值见到 `Metric view` / `Table` / `View` / `Volume` / `Schema` / `Catalog`。
+- 左侧 Catalog 树：
+  - 顶部：`Catalog ▾` 下拉（菜单项 `Catalog` / `For you`）、`Collapse all`、`Type to search` 搜索框、漏斗按钮 `Add filter`。
+  - 顶层分组：`My organization`（下挂 `workspace`、`system`、`lakewatch` 等 catalog）与 `Shares received`（下挂收到的 `samples` catalog）。
+  - 层级：`catalog → schema → 对象分组（Tables (N) / Skills (N)）→ 资产`；schema 下按对象类型分组并带计数；树节点图标区分 `Catalog` / `Schema` / `Table` / `Metric view` / `Skill` / `Volume`。
+  - 事实：`metric_view` 与普通表同放在 schema 的 **`Tables (N)`** 分组下，靠图标与类型标签 `Metric view` 区分；同一 schema 下还有 `Skills (N)` 分组（见到一个 `Skill` 类型资产）。
+- `Add filter` 弹层（截图读取，a11y 树未暴露）：筛选项 `Type` / `Tag` / `Domain` / `Location` / `Owners` / `Certification`（均带二级菜单）+ 开关 `Show only objects I can query`（带说明图标）。
+- 顶部 `Settings` 菜单分组：`Share`（`OpenSharing`）、`Connect`（`External locations` / `Credentials` / `Connections`）、`Govern`（`Governed Tags` / `Metastore`）。
+- `Govern ▾` 菜单：`Governed Tags`（Tag usage controls）、`Data Quality Monitoring`（Monitor data quality at scale）、`Data Classification`（Automatically detect sensitive data）、`Tag Automations`（Beta，Author business rules for tagging at scale）。
+- `Connect ▾` 菜单：`External locations`（Access to cloud storage）、`Credentials`（Authorize cloud access）、`Connections`（Access external systems）、`External metadata`（disabled，Manage external lineage）。
+- `Share ▾` 菜单（首页）：`OpenSharing`（OpenSharing protocol）。
+
+### 5.2 Catalog 级详情页（事实）
+
+URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
+
+- 标题：`Catalog <name>` + 复制全名 + `Favorite`；动作：`Actions ▾`、`Share ▾`、`Create schema`。
+- 页签（5）：`Overview` / `Details` / `Permissions` / `Policies` / `Workspaces`。
+- Overview：
+  - `Description` + `AI generate` + `Add`（资产描述也支持 AI 生成）。
+  - `Schemas` 表：`Filter schemas` + `N schemas`；列 `Name` / `Owner` / `Created at`。
+  - `About this catalog`：`Owner` + `Edit owner`、`Tags` + `Add tags`、`Policies`（`More information` + `New policy`）、`Data Classification`（`More information` + `Disabled` / `Edit <catalog> Data Classification settings`）。
+- Permissions 页签（catalog 级）：`Grant` / `Revoke`（disabled）、筛选 `Privileges` / `Inherited` / `Filter by principal or object`；表格列 `Principal` / `Privilege` / `Object`；行是 `All account users` 对 catalog 的一组 privilege（见到 `CREATE DATASOURCE` / `CREATE RULE` / `CREATE SCHEMA` / `CREATE SECRET` / `CREATE TABLE` 等，均为 UC privilege 名）。
+- 事实：治理入口按「Catalog 级（Policies / Data Classification / Tags / Permissions / Workspaces）+ 全局菜单（Governed Tags / Data Quality Monitoring / Data Classification / Tag Automations / Metastore）」组织。
+
+### 5.3 资产详情页：Table vs Metric view（事实对比）
+
+| 项 | Table（`/explore/data/<catalog>/<schema>/<table>`） | Metric view（`/explore/data/<catalog>/<schema>/<metric_view>`） |
+|---|---|---|
+| 页签 | **8 个**：`Overview` / `Sample Data` / `Details` / `Permissions` / `History` / `Lineage` / `Insights` / `Quality` | **5 个**：`Overview` / `Details` / `Permissions` / `Lineage` / `Insights`（无 Sample Data / History / Quality） |
+| 顶部动作 | `Actions ▾`、`Open in a dashboard` + 下拉、`Create ▾` | `Actions ▾`、`Use with BI tools` + 下拉、`Edit`、`Share ▾`、`Create ▾` |
+| Overview 结构 | `Description` + `Columns` 表（列 `Column` / `Type` / `Comment` / `Row details` / `Select columns`；`Filter columns...`）+ `About this table`（`State` / `Owner` / `Type` / `Data source`（如 `Delta`）/ `Last updated` / `Size` / `Tags`） | `Description` + `Measures (N)` / `Fields (N)` 两张分组表（列 `Name` / `Comment` / `Tags` / `Row details`）+ 右栏 `About this metric view`（见 3.2） |
+| 字段级 | 列有 `Type`、`Comment`、`Row details`；无 `Measures/Fields` 分组、无 `Tags` 列 | 度量与字段都可有 `Comment`、`Tags`、`Synonyms`、`Format`、`Expression` |
+| History / Quality | `History` 页签存在（owner 的 `samples` 表显示 `Table history is not available for samples catalog`）；`Quality` 页签存在（`Data quality is not available for the samples catalog.`） | 无这两个页签 |
+| Permissions | 存在（`samples` 表显示 `Permissions can not be viewed or edited on samples data.`） | 存在（见 3.5） |
+| Details | `About this table`（`Created at/by`、`Delta runtime properties kv pairs`、`Provisioning info`、`Storage location`、`Table ID`、`Type`（`MANAGED`）、`Updated at/by`）+ `Properties`（`delta` / `spark` / `view` 键值） | `Definition` YAML（见 3.4） |
+
+- 事实：**表详情页是「列清单 + 表属性 + 版本/质量页签」，metric view 详情页是「Measures/Fields 分组 + YAML 定义」，两者页面骨架明显不同**；metric view 没有 `History` / `Quality` / `Sample Data` 页签，也没有版本历史入口。
+- 事实：表详情页顶部没有 `Edit` / `Share` 按钮（`samples` 表为只读样例），metric view 详情页有 `Edit` 与 `Share`。
+- 未验证：schema 级详情页、`Policies` / `Workspaces` / `Quality` 页签的实际内容（只看到页签名或空态文案）；`Sample Data` 页签（会跑预览查询，按只读规则未点）。
 
 ## 6. SQL Editor / Queries / Query History
 
