@@ -48,7 +48,11 @@
 - **字段角色与跨角色条目对**：条目按字段角色分类——`knowledge_store.sql_expressions` 与 `trusted_assets` 中的口径部分为「口径表达式」角色；`knowledge_store.synonyms` 与 `knowledge_store.column_values` 为「术语/取值」角色；`instructions` 中的口径规则为「自然语言口径」角色；`example_sql` 与 `benchmarks[].expected_sql` 为「示例/评测」角色。矛盾判定只在**同一字段角色、同一指标名**的条目之间做；跨角色条目对（如 `agents/sales/agent.yaml:13` 的 `synonyms.销售额` ↔ `:18` 的 `sql_expressions.净销售额`）不进入矛盾判定，只列为「术语映射待确认」，同样必须进待裁决集 P 披露、不得静默。同角色内的「无法比较」仍按本节三分支条目不拒答、标记「等价性未判定」。
 - **不拒答不得变成静默作答**：Genie One 对「等价性未判定」与「无法确定同一指标」两类仍要作答时，答案里必须带「该口径存在未裁决的重复定义」标注并引用条目对，位置与本节重复定义的运行时提示相同；事件仍带 `metric_source=platform_metric_expression`，不得声明 `authoritative`。
 - **待裁决集 P 必须显式披露**：P 的清单与条数必须在验收报告中披露，每条有裁决人与期限，不得静默。P 非空时的门槛后果、P 的字段结构与分母属评测体系落地项，不在本 ADR 范围。
-- **拒答原因分类与盖章**：结构化拒答的 `reason` 必须区分「不可执行（执行面不支持，如跨表 JOIN）」与「口径缺失」，以及本节既有的「算法矛盾」与「等价性未判定」；原因由确定性层盖章，平台不得自行推断——后端错误按 `code` 映射（422 的 body 只有 `code` 与 `stage`、没有 `message`，不得依赖 message 文本）。本条仍受「先判权限、后给原因」约束：无权时统一返回无权限，不进入任何原因分类。
+- **拒答原因分类与盖章**：结构化拒答的 `reason` 分两层判定，顶层枚举六类——不可执行（执行面不支持，如跨表 JOIN）／口径缺失／无权限／预算耗尽／用户停止／后端故障；「算法矛盾」与「等价性未判定」作为「口径缺失」类的 `sub_reason` 保留区分，不得并入自由文本。
+  - **平台侧确定性层**：`src/genie/tools/sql_tools.py:43-44` 今天丢弃 `SqlGuardError.reason`，事件层只有自由文本 `error`，口径缺失与矛盾在代码里不存在；平台侧必须新增结构化 `reason`，不得从自由文本推断。
+  - **后端错误码层**：`crates/metric-doris/src/policy.rs` 约 313 行把 `UNSUPPORTED_SYNTAX` 折叠成 `INVALID_REQUEST`，约 304-309 行把「多表 catalog」与「策略读阻断」都映射为 `READ_BLOCKED`——因此「不可执行」与「无权限」在后端码串上今天不可区分。
+  - **判定依据**：以后端 **reason 变体**为准（item 54 正在补 reason 列），不以折叠后的码串为准；折叠未拆开前，「不可执行」与「无权限」两类在事件里必须标 `lossy`（安全侧词表的 `lossy_code` 概念）。仍不得依赖 message 文本（422 的 body 只有 `code` 与 `stage`）。
+  - 本条仍受「先判权限、后给原因」约束：未通过权限判定时统一返回无权限，不进入任何其它原因分类。
 
 ### 4. 名称映射与显示名
 
