@@ -1,51 +1,175 @@
 {
   "schema": "freeze-exceptions/draft",
   "status": "registered-not-enforced",
-  "note": "这是登记，不是门禁已生效：冻结门禁、基线 config/freeze/metric-definitions.json 与 config/freeze/gates.json 在仓库里都还不存在，本文件目前没有任何机器门禁读取或校验。",
+  "note": "这是登记，不是门禁已生效：冻结门禁、基线 config/freeze/metric-definitions.json 与模式开关 config/freeze/gates.json 在仓库里都还不存在，本文件目前没有任何机器门禁读取或校验；仓库内也没有任何校验会签记录的代码（scripts/、tests/、src/、.github/ 对 signer / approvals / approval_ref / freeze 零命中），会签判定条款只在未合入分支 jimmylu/docs-spec-drafts-data 的冻结门禁草案里。因此「双签齐备即通过」目前是纸面要求、无法机械验证。",
+  "gate_key_alignment": {
+    "status": "pending-gates.json",
+    "provisional_key": "metric_definition",
+    "note": "例外条目的 gate 字段与 expires_when 谓词里的门禁 key 名，以 config/freeze/gates.json 的实际字段名为准；门禁草案只写「两个 gate 各有一个 mode 字段」，没有给 key 名。本文件里的 metric_definition 是暂用 key 名，落地前必须与 gates.json 对齐，不得当作已定名。"
+  },
   "exceptions": [
     {
       "id": "freeze-exception-2026-12-26-sales-synonyms-xiaoshoue",
       "created": "2026-12-26",
+      "gate": "metric_definition",
+      "gate_key_status": "暂用 key 名，待与 config/freeze/gates.json 的实际字段名对齐",
+      "category": "(b) owner 裁决的错误映射纠正——单条删除，不得新增、不得改写",
       "field_tier": "A",
       "action": "delete",
+      "execution_state": "executed",
       "scope": {
         "path": "agents/sales/agent.yaml",
-        "field": "knowledge_store.synonyms.销售额",
-        "removed_value": "净销售额，即 sales.orders.amount - sales.orders.discount"
+        "field": "knowledge_store.synonyms",
+        "entry": "销售额",
+        "declared_triple": "(path, field, entry) = (agents/sales/agent.yaml, knowledge_store.synonyms, 销售额)",
+        "only_this_entry": true,
+        "note": "范围只覆盖这一条删除。instructions:27 不在本条范围内，另立例外 freeze-exception-2026-12-27-sales-instructions-jine-xiaoshoue（只登记、未执行删除）。"
       },
-      "reason": "owner 裁决：销售额＝毛销售额，与净销售额并存；synonyms 处于过渡期冻结，平台不得自建口径定义，口径归后端语义层。只删不改写：不改成「毛销售额，即 amount」，那同样是把口径定义写进平台。",
-      "approval_ref": "openspec/changes/remove-sales-synonym-mapping",
+      "removed_value_sha256": "83e2cd5055a5b01aa79cded5fcb907e0a3ffc8c01062288da8ffa6815c3dcddd",
+      "removed_value_normalization": "与基线同一规范化（门禁草案 §3.2）：YAML 解析后取值 → 字符串去首尾空白、换行统一为 \\n → 不改写标识符、字面量与大小写 → UTF-8 字节的 sha256。",
+      "removed_value_ref": "被删原文不放在本文件（基线只存哈希），放 change 目录的 proposal：openspec/changes/remove-sales-synonym-mapping/proposal.md 的「被删条目原文」一节；也可由 git show <baseline>:agents/sales/agent.yaml 还原。",
+      "reason": "owner 裁决（Orca item 67，event e546）：销售额＝毛销售额，与净销售额并存；synonyms 处于过渡期冻结，平台不得自建口径定义，口径归后端语义层。只删不改写：不改成「毛销售额，即 amount」，那同样是把口径定义写进平台。",
+      "owner_decision_ref": "openspec/changes/remove-sales-synonym-mapping/owner-decision.md",
+      "approval_ref": "openspec/changes/remove-sales-synonym-mapping/owner-decision.md",
+      "approval_ref_change_dir": "openspec/changes/remove-sales-synonym-mapping",
+      "approval_ref_note": "已裁定（项目经理，2026-12-27）：approval_ref 可为 change 目录，或该目录内的 owner 裁决记录文件，两种形式都必须可解析（目录须存在且含 .openspec.yaml；文件须存在、位于该目录内，且该目录本身也必须存在且含 .openspec.yaml）。本条 approval_ref 与两条会签记录的 ref 一致，指向 change 目录内的 owner-decision.md；approval_ref_change_dir 指向目录本身。门禁草案 §3.4 的这条修订落在第十五轮（分支 jimmylu/docs-spec-drafts-data，未合入 main）。",
       "approvals": [
         {
           "role": "产品负责人",
-          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/product-owner.yaml"
+          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/product-owner.yaml",
+          "signer": "产品负责人 / bot-6",
+          "date": "2026-12-27",
+          "conclusion": "approved"
         },
         {
           "role": "数据架构师",
-          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/data-architect.yaml"
+          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/data-architect.yaml",
+          "signer": "",
+          "date": "",
+          "conclusion": "pending"
         }
       ],
+      "approval_status": "产品负责人已签（signer = 产品负责人 / bot-6，date = 2026-12-27，conclusion = approved，ref 指向本 change 目录的 owner-decision.md）；数据架构师待签（signer / date 为空、conclusion = pending，未代签）。按门禁规则（只有 conclusion = approved 通过）本条目尚未通过双签。",
       "approval_gate": {
-        "rule": "只有 conclusion = approved 通过；pending、rejected、缺字段、未知取值、signer 为空、两位会签人同一 signer 一律判失败。",
-        "note": "本条目当前两条会签记录均为 conclusion = pending（未代签），因此按此规则本条目尚未通过会签。门禁若只校验「两条会签记录文件存在」，会把 pending 误判为已会签。"
+        "rule": "approvals/ 下文件数正好两个；role 正好产品负责人与数据架构师各一条；role 与 signer 是两个独立字段；signer 非空且两条不同；date 为 ISO 8601 日期；只有 conclusion = approved 通过——pending、rejected、缺字段、未知取值、未知 role、signer 为空、两位同一 signer 一律判失败；ref 必须指向本 change 目录内的 owner-decision.md（可解析），文字引用不合格；不得只校验文件存在。",
+        "signer_convention": "signer 写「<角色名> / <该签署 bot 的 Orca home 目录名>」（产品负责人 / bot-6；数据架构师 / bot）；门禁只校验 signer 非空且两条记录不同，不解析 bot 编号。"
       },
+      "expires_when": "gate_mode_equals(metric_definition, retired)",
+      "expires_when_gate_key_status": "谓词里的门禁 key 名以 config/freeze/gates.json 的实际字段名为准；metric_definition 是暂用 key 名，待对齐。",
       "expires_at": "2027-01-25",
-      "expires_basis": "项目经理裁决（2026-12-26）：30 天行政期限。",
-      "expiry_rule": "到期前必须清理本例外条目或重新双签；删除动作本身已在本次提交完成。",
+      "expiry_rule": "expires_when 与 expires_at 取先到者；门禁每次检查都求值，谓词未知 / 字段缺失 / 类型不符 / 求值出错一律判失败（例外视为已到期）。口径门禁切到 retired 那一刻本条例外即过期，按「过期即失败」判失败并要求先清理条目——不得在 retired 模式下静默忽略例外。续期只能新登记一条带新 approval_ref 与新双签的例外，不得原地改到期。到期前必须清理本条目或重新双签。",
       "audit": {
         "mode": "repository_change",
-        "change_ref": "3e50ecda2aae1110487a0f04f1b53dec6bf00d1b",
-        "change_ref_note": "执行删除的提交哈希；提交无法自引用自身哈希，故由本提交回填。合入后补 PR 号（pr_ref）。",
+        "change_ref": "e7cc1d30bc23ced3a270b95ebb4b3b0e17c4d3ed",
+        "change_ref_note": "执行删除的提交哈希（rebase 到 origin/main 之后的哈希）。",
+        "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d",
+        "gate_verification": "门禁核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一条删除（实测：只删 agents/sales/agent.yaml:13 的 synonyms.销售额 一行，无其它差异）。",
         "pr_ref": null,
+        "pr_ref_note": "未开 PR（本地提交、未推送）；合入 main 前必须回填 PR 号。",
         "note": "本次是仓库内容变更（git 提交），不经过 ActionRegistry，运行时动作路径不适用；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为本次的审计留痕。",
-        "runtime_write_paths": "不变的是：运行时写路径（agent.set_knowledge、agent.update_definition、agent.save、草稿路由、add_*/remove_* 等）若再写 synonyms.销售额，冻结检查必须拒绝并写审计事件，那类必须进事件层。"
+        "runtime_write_paths": "运行时写路径（agent.set_knowledge、agent.update_definition、agent.save、草稿路由、add_*/remove_* 等）若再写 synonyms.销售额，冻结检查必须拒绝并写审计事件：按 INV-15 记 outcome = rejected + error_class = state + error_code = invalid_state（冻结闸门是状态闸门，不是主体授权判定，不得记 denied + authz；主体无写权限才是 denied + authz）。"
+      },
+      "delete_only_machine_check": {
+        "declared": "(path, field, entry) 见 scope",
+        "conditions": [
+          "变更后该字段的条目集合 = 变更前条目集合 − 声明的条目",
+          "其余条目的哈希与基线一致（实测：synonyms 剩余两条 华东 0f205f24b58fe7f0b9f427f537821395cf92da5fc2b5ded5c895c12f4114009e、大客户 d92493ddad1f248c71a6c7c96c1d9a26142af8444ffc8658a7cb291bfca8b669 与基线相同）",
+          "同一变更里该文件的其它字段无差异，且其它 agents/*.yaml 无差异",
+          "声明的条目在变更后不存在（实测：变更后 knowledge_store.synonyms 无 销售额 键）"
+        ],
+        "on_violation": "任一条件不满足即门禁失败",
+        "scope_caveat": "「其它文件无差异」按声明的 path 范围解释：本次变更同时新增登记文件（config/freeze/exceptions.json、openspec/changes/ 下的 change 目录），若门禁按整提交「其它文件无差异」判定会把登记文件本身判成差异。门禁草案落地时需明确该条的判定范围。"
       },
       "does_not_cover": [
         "冻结期不得新增含 A 档字段的 agent",
-        "agents/sales/agent.yaml 的 instructions（等 owner 对「毛销售额是否纳入后端 metric view」的裁决，产品负责人已挂 item 68）",
-        "agents/sales/agent.yaml 的其他字段，以及其他任何 agent.yaml"
+        "agents/sales/agent.yaml 的 instructions:27（另立例外 freeze-exception-2026-12-27-sales-instructions-jine-xiaoshoue，只登记未执行删除）",
+        "agents/sales/agent.yaml 的其他字段（sql_expressions / joins / column_values / example_sql / benchmarks / trusted_assets / tables / name / description），以及其它任何 agent.yaml",
+        "新增条目或改写条目（本条只覆盖单条删除）"
       ],
-      "baseline": "fb243e9b3e7c567e84a94be3148c892fcae6dbd6"
+      "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d"
+    },
+    {
+      "id": "freeze-exception-2026-12-27-sales-instructions-jine-xiaoshoue",
+      "created": "2026-12-27",
+      "gate": "metric_definition",
+      "gate_key_status": "暂用 key 名，待与 config/freeze/gates.json 的实际字段名对齐",
+      "category": "(b) owner 裁决的错误映射纠正——单条删除，不得新增、不得改写",
+      "field_tier": "A",
+      "action": "delete",
+      "execution_state": "not-executed",
+      "execution_note": "本次只登记，不执行删除：agents/sales/agent.yaml 的 instructions 第 27 行保持原样。删除动作等双签齐备后由项目经理 / owner 放行。",
+      "scope": {
+        "path": "agents/sales/agent.yaml",
+        "field": "instructions",
+        "entry": "基线 agents/sales/agent.yaml:27 的那一行（规范化行内容见 removed_value_sha256）",
+        "declared_triple": "(path, field, entry) = (agents/sales/agent.yaml, instructions, 规范化行 sha256 = 4f3f5fbe43d7294c2f68779a435756922090ed9cca9dccb24e567284ec89ae78)",
+        "baseline_line": 27,
+        "only_this_entry": true,
+        "note": "只覆盖这一行删除；不并进 synonyms 那条例外，也不覆盖 instructions 的其它行。"
+      },
+      "removed_value_sha256": "4f3f5fbe43d7294c2f68779a435756922090ed9cca9dccb24e567284ec89ae78",
+      "removed_value_normalization": "与基线同一规范化（门禁草案 §3.2 / 第十四轮边界）：YAML 解析后取值 → 行尾统一为 \\n 再拆行 → 每行去首尾空白 → UTF-8 字节的 sha256；不做 Unicode 隐式规范化。",
+      "removed_value_ref": "原文不放在本文件（基线只存哈希），放 change 目录的 proposal：openspec/changes/remove-sales-instructions-jine-xiaoshoue/proposal.md 的「待删条目原文」一节；也可由 git show <baseline>:agents/sales/agent.yaml 还原。",
+      "reason": "owner 裁决（Orca item 67，event e546）：「金额」不隐式等同「净销售额」，销售额＝毛销售额、与净销售额并存；Orca item 68（event e615）裁决毛销售额纳入后端 metric view、术语「销售额」映射到它。平台侧 instructions:27「金额一律指净销售额（amount - discount），不要用 amount 直接求和」是待修正的隐式等同。产品侧落地（item 68 event e642，非 owner 原话）：该行同样删除、不改成「金额一律指毛销售额」，术语映射归后端后平台 instructions 不再做术语映射。",
+      "owner_decision_ref": "openspec/changes/remove-sales-instructions-jine-xiaoshoue/owner-decision.md",
+      "approval_ref": "openspec/changes/remove-sales-instructions-jine-xiaoshoue/owner-decision.md",
+      "approval_ref_change_dir": "openspec/changes/remove-sales-instructions-jine-xiaoshoue",
+      "approval_ref_note": "已裁定（项目经理，2026-12-27）：approval_ref 可为 change 目录，或该目录内的 owner 裁决记录文件，两种形式都必须可解析（目录须存在且含 .openspec.yaml；文件须存在、位于该目录内，且该目录本身也必须存在且含 .openspec.yaml）。本条 approval_ref 与两条会签记录的 ref 一致，指向 change 目录内的 owner-decision.md；approval_ref_change_dir 指向目录本身。门禁草案 §3.4 的这条修订落在第十五轮（分支 jimmylu/docs-spec-drafts-data，未合入 main）。",
+      "approvals": [
+        {
+          "role": "产品负责人",
+          "ref": "openspec/changes/remove-sales-instructions-jine-xiaoshoue/approvals/product-owner.yaml",
+          "signer": "",
+          "date": "",
+          "conclusion": "pending"
+        },
+        {
+          "role": "数据架构师",
+          "ref": "openspec/changes/remove-sales-instructions-jine-xiaoshoue/approvals/data-architect.yaml",
+          "signer": "",
+          "date": "",
+          "conclusion": "pending"
+        }
+      ],
+      "approval_status": "两条会签记录均为待签（signer / date 为空、conclusion = pending，未代签）。按门禁规则（只有 conclusion = approved 通过）本条目尚未通过双签；删除动作在双签齐备并由项目经理 / owner 放行前不得执行。",
+      "approval_gate": {
+        "rule": "approvals/ 下文件数正好两个；role 正好产品负责人与数据架构师各一条；role 与 signer 是两个独立字段；signer 非空且两条不同；date 为 ISO 8601 日期；只有 conclusion = approved 通过——pending、rejected、缺字段、未知取值、未知 role、signer 为空、两位同一 signer 一律判失败；ref 必须指向本 change 目录内的 owner-decision.md（可解析），文字引用不合格；不得只校验文件存在。",
+        "signer_convention": "signer 写「<角色名> / <该签署 bot 的 Orca home 目录名>」（产品负责人 / bot-6；数据架构师 / bot）；门禁只校验 signer 非空且两条记录不同，不解析 bot 编号。"
+      },
+      "expires_when": "gate_mode_equals(metric_definition, retired)",
+      "expires_when_gate_key_status": "谓词里的门禁 key 名以 config/freeze/gates.json 的实际字段名为准；metric_definition 是暂用 key 名，待对齐。",
+      "expires_at": "2027-01-25",
+      "expiry_rule": "expires_when 与 expires_at 取先到者；门禁每次检查都求值，谓词未知 / 字段缺失 / 类型不符 / 求值出错一律判失败（例外视为已到期）。口径门禁切到 retired 那一刻本条例外即过期，按「过期即失败」判失败并要求先清理条目——不得在 retired 模式下静默忽略例外。续期只能新登记一条带新 approval_ref 与新双签的例外，不得原地改到期。",
+      "audit": {
+        "mode": "repository_change",
+        "change_ref": null,
+        "change_ref_note": "删除尚未执行，故无执行删除的提交哈希；放行并执行删除后由该提交回填。",
+        "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d",
+        "gate_verification": "执行删除后，门禁核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一行删除（当前未执行，本条待回填后生效）。",
+        "pr_ref": null,
+        "pr_ref_note": "未开 PR（本地提交、未推送）；合入 main 前必须回填 PR 号。",
+        "note": "删除动作是仓库内容变更（git 提交），不经过 ActionRegistry；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为审计留痕。",
+        "runtime_write_paths": "运行时写路径若再写回 instructions 的这一行，冻结检查必须拒绝并写审计事件：按 INV-15 记 outcome = rejected + error_class = state + error_code = invalid_state（状态闸门，不是主体授权判定，不得记 denied + authz）。"
+      },
+      "delete_only_machine_check": {
+        "declared": "(path, field, entry) 见 scope",
+        "conditions": [
+          "变更后 instructions 的条目集合 = 变更前条目集合 − 声明的那一行",
+          "其余行的哈希与基线一致，且顺序指纹 sequence_sha256 按删除该行后的规范化行序列重算（当前基线 21d3f4f0aa21be975af204ee13d8e85309129229d427bbaa0d61ac1157ffd849，拼接分隔符本轮未裁、待数据架构师定）",
+          "同一变更里该文件的其它字段无差异，且其它 agents/*.yaml 无差异",
+          "声明的那一行在变更后不存在"
+        ],
+        "on_violation": "任一条件不满足即门禁失败",
+        "scope_caveat": "「其它文件无差异」按声明的 path 范围解释：登记文件本身（config/freeze/exceptions.json、change 目录）不计入。门禁草案落地时需明确该条的判定范围。"
+      },
+      "does_not_cover": [
+        "冻结期不得新增含 A 档字段的 agent",
+        "agents/sales/agent.yaml 的 knowledge_store.synonyms.销售额（另一条例外 freeze-exception-2026-12-26-sales-synonyms-xiaoshoue，已执行删除）",
+        "instructions 的其它行（时间 / 地区 / 排序三条）",
+        "agents/sales/agent.yaml 的其他字段，以及其它任何 agent.yaml",
+        "新增行或改写行（本条只覆盖单行删除）"
+      ],
+      "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d"
     }
   ]
 }
