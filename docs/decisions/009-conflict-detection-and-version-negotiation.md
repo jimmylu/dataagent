@@ -61,7 +61,7 @@
 - **显示名与口径说明归后端模型定义**：metric view YAML 需要显示名字段（`display_name` 或等价的 `labels`），视图级与维度、度量级都要有，并为维度、度量提供自然语言口径说明字段（允许为空）；全部随 revision 一起发布，平台按名称 + 版本引用显示名与口径说明。理由：显示名或口径说明若放平台，平台就成为第二份口径命名与口径说明权威，与「后端 YAML 唯一权威」冲突。
 - 平台侧既有中文指标名在迁移期内以引用方式收敛（引用 metric view 的度量标识 + 显示名），不复制定义。
 - 过渡期若后端定义层短期不能扩，允许平台侧「后端限定名 → 显示名」映射表——只含显示名、不含口径结构，后端限定名或 `revision` 变化即失效；口径结构与口径说明不得放平台（与 P0 草案 O2 一致）。
-- **YAML 版本与扩键顺序**：在 `0.1` 上扩键，**不升 `0.2`**——扩键不改 `Snapshot`／`FORMAT`／`COMPILER` 就不触发全量快照 503（`crates/metric-catalog/src/snapshot.rs:11-12,225-231`）。约束三条：①新键属 `0.1` 的已知扩展，跨引擎互操作评估须**显式登记**，**不得静默以 `unknown_key` 拒绝整份文档**（今天 `crates/metric-compiler/src/metric_view.rs:147-149` 对未知键直接报错）；②发布顺序：先发新二进制，再发含新键的 revision；③回滚顺序：先回滚 revision，再回滚二进制。
+- **YAML 版本与扩键顺序**：在 `0.1` 上扩键，**不升 `0.2`**——**前提是 `COMPILER` 常量与 `metric-compiler` crate 版本解耦（item 95）**；未解耦时任何解析器改动都会 bump 版本并触发全量快照 503。事实：扩键必须改 `metric-compiler` 的解析器（今天 `crates/metric-compiler/src/metric_view.rs:147-149` 对未知键直接报错），改解析器就会 bump crate 版本 → `COMPILER = concat!("metric-compiler/", version, "/038")` 变化 → `check_size` 精确匹配失败（`crates/metric-catalog/src/snapshot.rs:11-12,225-231`）→ 全部既有 revision `restore` 失败 → 503。约束三条：①新键属 `0.1` 的已知扩展，跨引擎互操作评估须**显式登记**，**不得静默以 `unknown_key` 拒绝整份文档**；②发布顺序：先发新二进制，再发含新键的 revision；③回滚顺序：先回滚 revision，再回滚二进制。解耦不可行时才考虑全量快照迁移（先例 `upgrade-039.sql`、`upgrade-042.sql`），该路径不可逆且需停机窗口，须 owner 批准。
 
 ### 5. 版本协商
 
@@ -112,7 +112,7 @@
 - **ADR-007 决策 5 `:82`—`:86` 由本 ADR 修订**：删除原 `:83`；`:82` 与 `:85` 替换为四条（不得覆盖、按内容判定是否指标语义、冻结按字段执行而口径归属按内容判定、冲突以后端为准且不得静默降级）；`:86` 改为指向本 ADR。该修订按双签口径（产品负责人 + 数据架构师）会签，并记入 ADR-007 的修订记录。
 - 平台侧自检可在过渡期内独立落地，不依赖后端。
 - 需要后端新增：metric view 显示名字段（视图级与维度、度量级）及维度、度量级自然语言口径说明字段；口径只读端点（返回口径结构与上述说明，属跨层合同 v0.1）。
-- **后端改造面与迁移风险（后端核实）**：(1) 后端今天没有任何 display name / comment / label 概念，YAML 顶层只有 `version`/`source`/`filter`/`dimensions`/`measures`，未知键直接报错（`crates/metric-compiler/src/metric_view.rs:147-149,209-233`），加 `display_name` 必须改解析白名单；(2) 快照里 `Snapshot.metric_view.definition` 是不透明文本（`crates/metric-compiler/src/contract.rs:92-95`），加字段不改快照 JSON 形状，`FORMAT` 与 checksum 不需要变；(3) `COMPILER = concat!("metric-compiler/", version, "/038")`（`crates/metric-catalog/src/snapshot.rs:11-12`）且 `check_size` 校验该常量，任何编译器版本 bump 会让全部既有快照失效 → `Error::Unavailable(503)`；(4) YAML `version` 只接受 `"0.1"`（`metric_view.rs:20,216-218`），已裁定：在 `0.1` 上扩键、不升 `0.2`（见决策 4「YAML 版本与扩键顺序」）（迁移脚本先例 `upgrade-039.sql`、`upgrade-042.sql`，registry 格式已到 5）。
+- **后端改造面与迁移风险（后端核实）**：(1) 后端今天没有任何 display name / comment / label 概念，YAML 顶层只有 `version`/`source`/`filter`/`dimensions`/`measures`，未知键直接报错（`crates/metric-compiler/src/metric_view.rs:147-149,209-233`），加 `display_name` 必须改解析白名单；(2) 快照里 `Snapshot.metric_view.definition` 是不透明文本（`crates/metric-compiler/src/contract.rs:92-95`），加字段不改快照 JSON 形状，`FORMAT` 与 checksum 不需要变；(3) `COMPILER = concat!("metric-compiler/", version, "/038")`（`crates/metric-catalog/src/snapshot.rs:11-12`）且 `check_size` 校验该常量，任何编译器版本 bump 会让全部既有快照失效 → `Error::Unavailable(503)`；(4) YAML `version` 只接受 `"0.1"`（`metric_view.rs:20,216-218`），已裁定：在 `0.1` 上扩键、不升 `0.2`，前提是 `COMPILER` 常量与 crate 版本解耦（item 95，见决策 4「YAML 版本与扩键顺序」）（迁移脚本先例 `upgrade-039.sql`、`upgrade-042.sql`，registry 格式已到 5）。
 
 ## 范围声明
 
