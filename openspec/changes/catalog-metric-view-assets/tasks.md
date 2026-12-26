@@ -14,7 +14,7 @@
 | MV-A6 | 已确认的语义差异在 metric_view 详情里可见，不得静默降级 | S5 |
 | MV-A7 | 目录数据只能来自后端 HTTP 合同；平台不直连后端元数据库，不把后端资产复制成权威 | S2 |
 | MV-A8 | 口径越界可自动判定：生成 SQL 或示例 SQL 对 metric_view 底层表做聚合即判越界；越界即 O12 判据 (3) 不成立；越界判定自 ADR-009 决策 8 解冻顺序第 2 步完成起适用，过渡期按 ADR-009 决策 3 的过渡期拒答范围处理、不判越界 | S6、集成检查 |
-| MV-A9 | 评测披露：验收报告显式披露待裁决集 P 的清单与条数；试点验收走查时 P 为空；问「销售额」的题在毛销售额 metric view 发布前按拒答集判、发布后机器重算归 A/B，前提是 `synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理，否则题面不出现「销售额」；拒答判据区分：`authority_missing`（平台有口径、后端无对应已发布模型）是过渡期正常态、不拒答，「销售额」是错误映射、平台侧无映射的术语同样按 `metric_missing` 拒答，不得归入 `authority_missing` | 集成检查 |
+| MV-A9 | 评测披露：验收报告显式披露待裁决集 P 的清单与条数；试点验收走查时 P 为空；问「销售额」的题在毛销售额 metric view 发布前按拒答集判、发布后机器重算归 A/B，前提是 `synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理，否则题面不出现「销售额」；拒答判据区分：`authority_missing`（平台有口径、后端无对应已发布模型）是过渡期正常态、不拒答，「销售额」是错误映射、平台侧无映射的术语同样按 `metric_missing` 拒答，不得归入 `authority_missing`；运行时 `reason = metric_missing`，`sub_reason` 为 `metric_wrong_mapping`（平台映射指向错误口径）或 `term_unmapped`（术语在平台侧无映射），不得为 `authority_missing` | 集成检查 |
 | MV-A10 | 同 revision 下后端受管查询结果与静态期望差分一致：评测执行时记录每题实际生效的（metric_view 名、revision），与题集钉住值不一致即触发回归、不静默比结果；一致时才对后端受管查询结果与静态期望做差分，差异即失败；O3 仍未决，按此处理，不写固定版本引用 | 集成检查 |
 | MV-A11 | 口径 revision 变更触发回归：后端发布新的 revision 后触发 60 题回归与语义回归，回归未跑完不得标记为已验收 | 集成检查 |
 
@@ -31,7 +31,7 @@
 - [ ] 1.9 O17 落实（已裁决）：`knowledge_store.joins` 与 `knowledge_store.column_values` 过渡期按字段整体冻结为不新增、不修改，来源 ADR-007 决策 5 第 3 条（分支 `jimmylu/docs-action-ownership-adr` 的提交 87f6819），产品负责人已会签。验证：结论已写入 `design.md` 的 O17；S1 的 2.1—2.3 按八个字段实现，`knowledge_store` 四个子字段都只读。
 - [ ] 1.10 O19 落实（已裁决）：术语映射由产品负责人裁决术语、数据架构师确认口径归属；涉及业务口径语义（如两个指标名是否同一口径）由 owner 拍板；不同指标名默认不同口径，不做隐式等同。验证：术语映射与评测按此执行，不出现隐式等同。
 - [ ] 1.11 O5 落实（已裁决；项目经理按 owner 2026-12-27 授权）：术语与同义词、显示名与口径说明（视图级与维度/度量级）纳入后端定义模型；取值字典（`column_values`）与示例（`example_sql`）不纳入后端定义模型，留在平台侧 Agent 配置，属非口径知识，解冻后按非口径解冻，并受口径越界规则约束（示例 SQL 只引用度量、不对底层表做聚合；取值字典只列字面值，含过滤口径的条目按术语 / 同义词归后端）。验证：结论已写入 `design.md` 的 O5 与决策 13；9.4 的越界检查覆盖示例 SQL；不阻塞本变更。
-- [ ] 1.12 O13 落实（基准题改造，产品侧已裁决）：60 题的期望改为「期望口径来源（metric_view 名 + revision）+ 期望结果」；冻结例外 `approval_ref` = 本 change 目录 `openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 字段，题范围以本条任务点名为准（`agents/sales/agent.yaml` 的 `benchmarks`，题号以 `docs/agent/evals/eval-set-spec.md` 为准）；依赖 ADR-009 决策 8 解冻顺序第 3 步，不阻塞本变更。示例 SQL 改为受管查询示例属 `example_sql` 字段，不在例外范围内（O18），须随解冻进行。验证：改造后的每题带期望口径来源（metric_view 名 + revision）与期望结果；例外登记的 `approval_ref` 可解析到本 change 目录、范围与本条点名的题一致；示例 SQL 的改造不在例外登记范围内。
+- [ ] 1.12 O13 落实（基准题改造，产品侧已裁决）：60 题的期望改为「期望口径来源（metric_view 名 + revision）+ 期望结果」；冻结例外 `approval_ref` = 本 change 目录 `openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 字段，题范围以本条任务点名为准（`agents/sales/agent.yaml` 的 `benchmarks`，题号以 `docs/agent/evals/eval-set-spec.md` 为准，该规格须已合入 main，未合入前本任务不可执行）；依赖 ADR-009 决策 8 解冻顺序第 3 步，不阻塞本变更。示例 SQL 改为受管查询示例属 `example_sql` 字段，不在例外范围内（O18），须随解冻进行。验证：改造后的每题带期望口径来源（metric_view 名 + revision）与期望结果；例外登记的 `approval_ref` 可解析到本 change 目录、范围与本条点名的题一致；示例 SQL 的改造不在例外登记范围内。
 
 ## 2. S1 平台侧口径定义冻结（[无依赖]）→ MV-A5
 
@@ -97,7 +97,7 @@
 - [ ] 9.2 门禁全绿：`uv run ruff check .`、`uv run pytest`、`cd web && pnpm lint && pnpm build && pnpm test`。验证：四条命令全部通过。
 - [ ] 9.3 与后端 `specs/` 切片互相引用（尤其能力需求 C2）。验证：两边文档都能找到对方的引用。
 - [ ] 9.4 口径越界检查（可自动判定）：解析智能体路径生成的 SQL 与 Agent 定义里的 `example_sql`、`benchmarks[].expected_sql`、`trusted_assets[].sql`，对 metric_view 底层表做聚合即判越界并逐条列出；越界即 O12 判据 (3) 不成立。过渡期冻结字段里的已有内容只登记为待迁移项，不改写、不删除；越界判定自 ADR-009 决策 8 解冻顺序第 2 步完成起适用，过渡期按 ADR-009 决策 3 的过渡期拒答范围处理、不判越界。验证：一条可重复运行的检查（脚本或测试），对至少一条越界样例判越界、对至少一条经 metric_view 度量的样例不判越界。
-- [ ] 9.5 评测披露：验收报告显式列出待裁决集 P 的清单与条数；试点验收走查时 P 为空；问「销售额」的题在毛销售额 metric view 发布前按拒答集判（预期拒答），发布后机器重算归 A/B，期望口径来源写「毛销售额 metric view」，不进 P；「销售额」题进拒答集的前提是 `synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理，否则题面不出现「销售额」；`authority_missing`（平台有口径、后端无对应已发布模型）是过渡期正常态、不拒答，「销售额」是错误映射、平台侧无映射的术语同样按 `metric_missing` 拒答，不得归入 `authority_missing`。验证：验收报告含 P 清单与条数，走查记录断言 P 为空；「销售额」题入库前有前置条件已满足的记录。
+- [ ] 9.5 评测披露：验收报告显式列出待裁决集 P 的清单与条数；试点验收走查时 P 为空；问「销售额」的题在毛销售额 metric view 发布前按拒答集判（预期拒答），发布后机器重算归 A/B，期望口径来源写「毛销售额 metric view」，不进 P；「销售额」题进拒答集的前提是 `synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理，否则题面不出现「销售额」；`authority_missing`（平台有口径、后端无对应已发布模型）是过渡期正常态、不拒答，「销售额」是错误映射、平台侧无映射的术语同样按 `metric_missing` 拒答，不得归入 `authority_missing`；运行时 `reason = metric_missing`，`sub_reason` 为 `metric_wrong_mapping`（平台映射指向错误口径）或 `term_unmapped`（术语在平台侧无映射），不得为 `authority_missing`。验证：「销售额」题的判分记录里 `sub_reason` 属于这两个取值；验收报告含 P 清单与条数，走查记录断言 P 为空；「销售额」题入库前有前置条件已满足的记录。
 - [ ] 9.6 同 revision 差分一致（MV-A10）：评测执行时记录每题实际生效的（metric_view 名、revision）；与题集钉住值不一致即触发回归，不静默比结果；一致时才对后端受管查询结果与静态期望做差分，差异即失败。O3 仍未决，按此处理，不写固定版本引用。验证：评测运行记录含每题实际生效的（metric_view 名、revision）；钉住值不一致的题有回归记录且没有结果比对；钉住值一致的题与静态期望差分不一致时判失败。
 - [ ] 9.7 口径 revision 变更触发回归（MV-A11）：后端发布新的 revision 后触发 60 题回归与语义回归；回归未跑完不得标记为已验收。验证：一次 revision 变更的记录显示触发了 60 题回归与语义回归；回归未跑完时验收标记不是「已验收」。
 
