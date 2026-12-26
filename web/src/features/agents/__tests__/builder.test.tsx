@@ -328,7 +328,7 @@ describe('Agent 构建器：配置表单', () => {
   });
 
   it('知识库：增删业务词、关联关系、指标定义与取值字典后草稿随之更新', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { stub } = agentsBackend({ definitions: [SALES] });
     await openAgent();
 
@@ -376,7 +376,7 @@ describe('Agent 构建器：配置表单', () => {
   });
 
   it('可信资产：添加资产及其参数后草稿包含新增内容', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { stub } = agentsBackend({ definitions: [SALES] });
     await openAgent();
 
@@ -421,11 +421,13 @@ describe('Agent 构建器：保存前校验', () => {
     await user.click(within(tables).getByRole('checkbox', { name: /sales\.customers/ }));
     await user.click(screen.getByRole('button', { name: '保存' }));
 
-    expect(name).toHaveAttribute('aria-invalid', 'true');
-    expect(name).toHaveAccessibleDescription(/名称不能为空/);
-    expect(description).toHaveAttribute('aria-invalid', 'true');
-    expect(description).toHaveAccessibleDescription(/描述不能为空/);
-    expect(within(tables).getByText('至少要有一张表')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(name).toHaveAttribute('aria-invalid', 'true');
+      expect(name).toHaveAccessibleDescription(/名称不能为空/);
+      expect(description).toHaveAttribute('aria-invalid', 'true');
+      expect(description).toHaveAccessibleDescription(/描述不能为空/);
+      expect(within(tables).getByText('至少要有一张表')).toBeInTheDocument();
+    });
     expect(stub.count(isPut(DEFINITION_PATH))).toBe(0);
 
     // 改回合法内容：错误随之消失，可以保存。
@@ -513,7 +515,7 @@ describe('Agent 构建器：保存前校验', () => {
   });
 
   it('校验通过：修改名称并添加示例与基准题后保存，定义更新且草稿被清除', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { stub, workspace } = agentsBackend({ definitions: [SALES] });
     await openAgent();
 

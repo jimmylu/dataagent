@@ -360,7 +360,7 @@ describe('治理：策略', () => {
   });
 
   it('编辑行过滤与列掩码：添加、修改与移除后保存，组的规则更新', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const vip = await screen.findByRole('region', { name: '组 vip' });
@@ -398,7 +398,7 @@ describe('治理：策略', () => {
   });
 
   it('规则里的必填项为空：保存被拦在本地，字段下显示原因，不发请求', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const vip = await screen.findByRole('region', { name: '组 vip' });
@@ -414,10 +414,12 @@ describe('治理：策略', () => {
       [within(vip).getByRole('textbox', { name: '列掩码 1 的列' }), '列不能为空'],
       [within(vip).getByRole('textbox', { name: '列掩码 1 的表达式' }), 'SQL 表达式不能为空'],
     ];
-    for (const [field, message] of fields) {
-      expect(field).toHaveAttribute('aria-invalid', 'true');
-      expect(field).toHaveAccessibleDescription(message);
-    }
+    await waitFor(() => {
+      for (const [field, message] of fields) {
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(field).toHaveAccessibleDescription(message);
+      }
+    });
     expect(putCount(backend.stub.requests)).toBe(0);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -427,9 +429,11 @@ describe('治理：策略', () => {
     await user.type(fields[2][0], 'sales.customers');
     await user.type(fields[3][0], 'name');
     await user.type(fields[4][0], "'***'");
-    for (const [field] of fields) {
-      expect(field).toHaveAttribute('aria-invalid', 'false');
-    }
+    await waitFor(() => {
+      for (const [field] of fields) {
+        expect(field).toHaveAttribute('aria-invalid', 'false');
+      }
+    });
 
     await user.click(screen.getByRole('button', { name: '保存策略' }));
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(1));
@@ -464,7 +468,7 @@ describe('治理：策略', () => {
   });
 
   it('校验失败：422 的错误显示到字段级，策略不变，文档保持未保存', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const east = await screen.findByRole('region', { name: '组 sales_east' });
