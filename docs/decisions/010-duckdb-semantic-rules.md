@@ -24,21 +24,21 @@
 
 - 依据：4 条相对时间条目——example_sql#1 `agents/sales/agent.yaml:33-40`、B1 `agents/sales/agent.yaml:70-77`、B4 `agents/sales/agent.yaml:92-98`、B6 `agents/sales/agent.yaml:104-110`。
 - B4 的期望值随运行日每天变化；B1、B4、B6 在数据过期后变空或 NULL。
-- 平台全仓 `as_of` 零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
+- 平台运行时（`src/`、`crates/`）除 seed 锚点（`src/genie/backends/seed.py`、`src/genie/cli.py`、`src/genie/backends/digest.py`）外 `as_of` 零命中，评测侧 `src/genie/evals/` 仍零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
 - 后端没有表达式级当前日期（`crates/` 内 `current_date` / `now()` 只命中计时用的 `Instant::now()`）。**as_of 必须由平台或合同侧传入，不指望后端计算。**
-- **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（分支 `jimmylu/fix-seed-anchor` 提交 `716656a`，PR #22）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:105-111` 的样例 `sample-recent-orders`（`WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`）自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败。本 ADR 不指定改法，只要求消除该组合。
+- **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（PR #22，合并提交 `dcda29e`）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:104-112` 的样例 `sample-recent-orders` 在 PR #22 合入前为 `WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`，自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败；PR #22 合入时已改为相对数据末端 `(SELECT MAX(order_date) FROM sales.orders) - INTERVAL 30 DAY`。PR #22 已消除该组合（改为相对数据末端）；本条保留为约束：新增样例与演示路径不得再引入该组合。
 - **验收要求**：钉 `as_of` 的实现若只覆盖提示词与期望 SQL、不改写模型提交的 SQL，则必须能**检出模型提交 SQL 中的当前日期函数**——静态检测（用 sqlglot 解析执行前最后一版 SQL，即 guard 重写之后、交给 backend 的那一版；覆盖 `CURRENT_DATE`、`now()`、`today()`、`CURRENT_TIMESTAMP` 及与相对区间组合的写法；命中即标记并单列，该题本轮视为未钉住；解析失败按未钉住处理并单列，不静默通过；期望 SQL 同样扫描）或等效手段，不改写 SQL、不改判分。依据：漂移探针两遍在同一运行日执行时，引擎侧当前日期两遍相同，探针比不出模型 SQL 里的当前日期函数——它只覆盖注入的「今天」这条路径。不在权限边界（SQL guard）内做日期改写：guard 承担表级重写与行数上限，是授权路径，语义改写混入后「谁改写了 SQL」不可审计。执行级的证明（探针专用的第二条执行路径）属可选后续，不作为本 ADR 的验收要求。本 ADR 不指定实现方式。
 
 ### 3. 分环境钉 as_of
 
 评测与 e2e 钉 `as_of`（可复现是试点门槛的硬要求）；`genie seed` 默认仍用今天，演示数据保持新鲜。
 
-已落地部分（item 64，位于分支 `jimmylu/fix-seed-anchor`，提交 `716656a`；该分支尚未合入 `origin/main`）：
+已落地部分（item 64，已合入 `origin/main`，PR #22，合并提交 `dcda29e`）：
 
-- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:29` 读取，`:32-35` 解析与非法值拒绝；只在 `resolve_as_of`（`:20-35`）内读取，无其他读取点。
-- `genie seed --as-of`：`src/genie/cli.py:190-194` 定义参数，`:199` 消费，`:203-204` 落库并回显锚点。
-- 测试与 e2e 钉 `2026-12-24`：常量 `DEMO_AS_OF`（`src/genie/backends/seed.py:17`）钉住该日期，钉点为 `tests/conftest.py:20`、`tests/e2e/serve.py:51`、`tests/test_backend.py:11`、`tests/test_semantic.py:14`、`tests/test_session_startup.py:34` 与 `tests/test_snapshot_digest.py`；字面量 `2026-12-24` 出现在 `tests/test_cli.py:54,56,61`。
-- CLI 不传时回退今天：`src/genie/backends/seed.py:29-31`（优先级为显式参数 > 环境变量 > `date.today()`），`seed_demo_db` 在 `:45` 统一走该解析。
+- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:42` 读取，`:45-48` 解析与非法值拒绝；只在 `resolve_as_of`（`:33-48`）内读取，无其他读取点。解析统一走 `parse_as_of`（`src/genie/backends/seed.py:20`，用 `strptime` 严格解析 `YYYY-MM-DD`，因为 `date.fromisoformat` 在 Python 3.11+ 接受 `20261224`、`2026-W52-4` 这类写法，与错误消息矛盾），调用点为 `src/genie/backends/seed.py:46`（环境变量路径）与 `src/genie/cli.py:198`（`--as-of` 路径）。
+- `genie seed --as-of`：`src/genie/cli.py:189-193` 定义参数，`:198` 消费，`:202-203` 落库并回显锚点。
+- 测试与 e2e 钉 `2026-12-24`：常量 `DEMO_AS_OF`（`src/genie/backends/seed.py:17`）钉住该日期，钉点为 `tests/conftest.py:20`、`tests/e2e/serve.py:51`、`tests/test_backend.py:11`、`tests/test_semantic.py:14`、`tests/test_session_startup.py:34` 与 `tests/test_snapshot_digest.py`；字面量 `2026-12-24` 出现在 `tests/test_cli.py:54,56`，`:61` 为 `date(2026, 12, 24)` 构造。
+- CLI 不传时回退今天：`src/genie/backends/seed.py:40-44`（优先级为显式参数 > 环境变量 > `date.today()`），`seed_demo_db` 在 `:58` 统一走该解析。
 
 尚未落地部分：评测（`src/genie/evals/`）未钉也未记录 `as_of`，属决策 2 的评测侧要求，见「影响」。
 
@@ -53,15 +53,28 @@
 - metric-duckdb 落地时**月边界与时区必须显式钉**，并纳入验收清单；否则同一题在两个执行面的期望不可移植。
 - 本 ADR 不指定实现方式。
 
+### 5. 金额列精度与舍入（与引擎无关的语义规则）
+
+- 金额列（源列）用 `decimal(18,2)`；**不做来源侧 CAST**。理由：金额的求和与比较必须精确到分；浮点求和的结果依赖求和顺序（实测 B1 的期望值为 `16379.149999999998`），把精度交给源列类型而不是运行时转换，才能让不同执行面给出同一结果。
+- 本条是**与引擎无关的语义规则**：任何执行面（平台 DuckDB、Doris、DataFusion）都必须按 `decimal(18,2)` 语义处理金额列，不得用浮点近似替代。
+- 与评测的关系：判分容差仍保留（用于吸收跨执行面的表示差异），但「求和顺序导致末位差异」在 decimal 下不再出现；容差不得用于掩盖精度语义差异。
+- 与目录字段位的关系：metric view 详情里的「格式」字段位只承载呈现格式（千分位、百分比显示），**不含精度与舍入**；精度与舍入以本条为准。
+- **平台侧过渡期偏离**：平台演示数据与评测快照的金额列**暂为 DOUBLE**（`src/genie/backends/seed.py:78`：`amount DOUBLE, discount DOUBLE`）。
+- 这属**过渡期偏离**：平台演示数据是 ADR-007 决策 4 的过渡期冻结路径；**平台侧 seed DDL 暂不改**。
+- **后端 metric view 侧按 `decimal(18,2)` 落地**，决策 5 的要求不变。
+- 平台侧若将来改 seed DDL，必须按 PR #26 评测集规格（`docs/agent/evals/eval-set-spec.md`）的规则处理：逻辑摘要变化 → `digest_algo` 升版 + 全部题重算并 diff，**不得静默更新**（§4.2 数据快照钉住；`digest_algo` 升版见 §2 的 `data_snapshot` 字段说明；§7 记录 `digest_algo` 定义以 main 的 `src/genie/backends/digest.py` 为准）。
+- DOUBLE 求和的末位差异属表示差异（判分容差可吸收）；decimal 与 double 之间的语义差异不可用容差掩盖。
+
 ## 影响
 
 - **评测侧（item 35）**：相对时间题钉 `as_of`、评测记录 `as_of`。判分 `sorted(map(repr, rows))` 全等且无浮点容差（`src/genie/evals/runner.py:55-59`），需加浮点容差与归一规则，否则求和顺序不同即假失败。
 - **B6 处置**：口径待裁决已解除（期望即「缺失月份不出现」），但在评测钉住并记录 `as_of` 之前**基线不可复现**，不进 A∪B 45 题分母。
 - **后端侧（item 21）**：metric-duckdb 验收清单增加「月边界与时区显式钉」。
+- **后端侧（毛销售额切片）**：金额列须为 `decimal(18,2)`；现有度量语法 `sum`／`avg`／`min`／`max` 只接受 int64 或 Decimal（`crates/metric-compiler/src/definition.rs:219-249`），与本条同向，聚合是否接受 DOUBLE 列属该切片范围。
 
 ## 范围声明
 
-本 ADR 只含先行裁定的两项（缺月不补行、相对时间钉 as_of）与其引擎无关性要求。度量聚合、NULL 语义、精度与舍入、时区基准等其余语义规则**待跨层合同 v0.1 定稿后补全**，不在本 ADR 范围。
+本 ADR 含先行裁定的三项（缺月不补行、相对时间钉 as_of、金额列精度与舍入）与其引擎无关性要求。金额列精度与舍入已由决策 5 裁定；度量聚合、NULL 语义、时区基准等其余语义规则**待跨层合同 v0.1 定稿后补全**，不在本 ADR 范围。
 
 本文引用的 item 编号属仓库外工作项，仓库内无对应文件。
 
