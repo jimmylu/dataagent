@@ -34,6 +34,7 @@
   5. 该路由不落入决策 1 的平台模式承载清单：口径是授权相关资产，读取必须经 catalog 的主体与许可位，不得由平台模式或 gateway 以服务身份代读。平台模式仍只承载非流式平台 API。
   6. 响应形状的版本化方式：先按路径前缀 `/v1/` 承载，不引入版本 header；若跨层合同 v0.1 决定引入显式版本 header，本条跟着改。
   7. 须新立后端 specs 切片并单独验收（`check_specs.py` 要求 `spec.md` / `plan.md` / `tasks.md` / `evidence.md` / `spec.toml` 与 H 编号一一对应）。
+  8. 055 的「三不 + 一不加」：新端点不复用 `/v1/catalog/objects/{target}` 路径、不复用 per-object describe 许可位、不改 DESCRIBE 输出形状；且不要往 `metric.object_fields` 加表达式列（055 的 describe 读的就是它，加列会立刻泄露定义），表达式留在快照里由新端点现算。
 
 ### 2. 聊天代理独立进程
 
