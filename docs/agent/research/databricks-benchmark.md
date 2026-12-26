@@ -26,6 +26,7 @@
 16. **事实**：权限是 Unity Catalog 的 privilege 模型（`Principal` / `Privilege` / `Object`；`MANAGE` / `MODIFY` / `READ METADATA` / `SELECT`），按 catalog 继承；治理动作名有 `Assign certification`、`Manage access request destinations`、`Create wiki`。Lineage 把下游 `Genie Agent` 列为正式的下游资产类型。
 17. **事实**：Catalog 树里 metric view 与表同在 schema 的 `Tables (N)` 分组下，靠图标与类型标签区分；同 schema 还有 `Skills (N)` 分组。筛选维度 `Type` / `Tag` / `Domain` / `Location` / `Owners` / `Certification` + `Show only objects I can query`。
 18. **事实**：度量与字段的 Comment 有 `AI generate` 入口（未点）。
+19. **事实**：SQL Editor（`/editor/queries/<id>?contextId=sql-editor`）与 Genie Code 同壳：工具栏有 `Run query`、`Change catalog` / `Change schema`、warehouse 选择器、调度、`Save`、`Comments`、`Share`；编辑器内 `Generate with Genie Code`（⌘+I）；参数化查询是一等能力（`Add parameter` / `Parameters panel`）；查询有 `Version history`。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -354,7 +355,21 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 6. SQL Editor / Queries / Query History
 
-- 事实（入口）：侧栏 Lakehouse 分组下有 `SQL Editor`、`Queries`、`Query History`、`SQL Warehouses`。
+### 6.1 SQL Editor（事实，2026-12-27 owner 点进页面后读取）
+
+- URL：`/editor/queries/<queryId>?o=<workspaceId>&contextId=sql-editor`；页面标题是查询名。
+- 编辑器壳的顶栏：`Workspace`（`Ctrl + Option + E`）、`Catalog`（`Ctrl + Option + C`）两个切换按钮、`SQL Editor` 下拉。
+  - `SQL Editor` 下拉的菜单项：`Home`、`SQL Editor`、当前打开的其它编辑器标签（owner 的条目，不抄）、`Move open tabs to…`、`Create space`、`Send feedback`、`Learn more`。
+- 编辑区：查询标签页（每页带 `Suggest a title`，提示 `Press ctrl+alt+w to close the tab`）、`Create new`、`Add split view`（`Ctrl+Option+\`）、`Tab actions`。
+- 工具栏（从左到右）：`Run query` + `Run query menu`、`Change catalog`（当前显示 `.`）、`Change schema`、`Open menu`、`Generate with Genie Code`（`⌘ + I`）、warehouse 选择器（`Serverless Starter Warehouse`）、调度按钮（查询为空时 disabled，提示 `Saved query text is empty. Please enter and save a query before scheduling.`）、`Save`、`Comments` 开关、`Share`。
+- 编辑器：`Cell 1`，占位文案 `Start typing or generate with AI (⌘ + I)...`；下方 `Add parameter`、`Parameters panel: OFF`。
+- 右侧面板开关：`Show top navigation bar`、`Version history`、`Info`、`Genie Code`、`Command palette`。
+- 事实：SQL Editor 与 Genie Code 同壳（右侧停靠 Genie Code 面板，编辑器内有 `Generate with Genie Code`）；**查询有 `Version history`**，与 metric view 没有版本历史形成对照；参数化查询是一等能力（`Add parameter` / `Parameters panel`）。
+- 按只读规则未做：未运行查询、未保存、未调度、未改 catalog/schema 选择。
+
+### 6.2 Queries / Query History / SQL Warehouses
+
+- 事实（入口）：侧栏 Lakehouse 分组下有 `Queries`、`Query History`、`SQL Warehouses`。
 - 未巡检：界面结构与动作名称（见第 13 节）。
 
 ## 7. Dashboards
@@ -452,7 +467,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 ## 12. 看不到的清单
 
 **未巡检（不是权限不足；原因见第 13 节 A）**
-- SQL Editor / Queries / Query History 的界面结构与动作名称（只看到侧栏入口名）。
+- Queries / Query History / SQL Warehouses 的界面结构与动作名称（只看到侧栏入口名；SQL Editor 已巡检，见第 6 节）。
 - Dashboards 列表与详情结构（只看到侧栏入口名）。
 - AI/ML 各入口页面结构（只看到侧栏入口名）。
 - 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
@@ -479,7 +494,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 第二轮（12-26 19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`isOffscreen: true`），页面不渲染；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝。只补到入口名称与 URL（第 9 节）。
 - 第三轮（12-27 00:56 起）：owner 解锁并授权切到前台后，窗口可读，第 3 节 Metric view、第 5 节 Catalog、第 4 节 Genie Code 巡检完成（见各节）。之后三轮接续 worker 先后因模型额度中断（MiniMax 429；WorkBuddy deepseek 429；OpenCode Zen Free 429），第 6—8、10 节未继续。
 - 第 6—8、10 节未能巡检的直接原因：侧栏分组（Analytics / Lakehouse / AI/ML）里的入口在 accessibility 树里只暴露为一个纯文本容器，没有可点的链接元素；地址栏 `set-value` 写入 `/sql/editor` 后 `Return` 未触发导航（前后台各试一次）。要继续需要 owner 在 Chrome 里点进对应页面，或由能占前台的 worker 操作。
-- 继续条件：owner 把窗口切到 SQL Editor / Dashboards / AI/ML 任一页面后告知，按 SQL Editor → Dashboards → AI/ML → 权限 的顺序读页面结构。
+- 继续条件：owner 把窗口切到 Dashboards / AI/ML / Queries / Query History 任一页面后告知，按 Dashboards → Queries / Query History → AI/ML → 权限 的顺序读页面结构（SQL Editor 已于 12-27 读取，见第 6 节）。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
