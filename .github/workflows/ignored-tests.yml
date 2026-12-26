@@ -543,22 +543,25 @@ jobs:
           elif status == '失败':
               backfill_allowed, backfill_result = True, '失败'
               backfill_note = '可回填一行结论：日期 + 命令 + 结果（result=失败），不贴整份日志。'
-          elif status == '环境阻塞' and disk_blocked:
+          elif status == '环境阻塞':
+              # 环境阻塞一律不可回填（2026-12-27 裁定）：既不算通过也不算失败，也不得写进登记清单的结论列。
+              # 此前只有磁盘类环境阻塞禁回填、非磁盘类仍 backfill_allowed=true；按「环境阻塞不得用于回填」
+              # 的统一口径收紧，避免任何环境故障被当成可回填的结论。
               backfill_allowed, backfill_result = False, ''
-              if space_signal:
+              if disk_blocked and space_signal:
                   backfill_note = ('磁盘/空间耗尽导致的环境阻塞，禁止回填、禁止填 last_verified；'
                                    '这不是代码失败结论，请在磁盘更充足的 runner 上重跑。')
-              else:
+              elif disk_blocked:
                   backfill_note = ('构建前磁盘预检未通过或未执行，采集未执行，禁止回填、禁止填 last_verified；'
                                    '这不是代码失败结论，请在磁盘更充足的 runner 上重跑。')
-          elif status == '环境阻塞':
-              backfill_allowed, backfill_result = True, '环境阻塞'
-              backfill_note = '只能写 result=环境阻塞 且禁止填 last_verified；环境阻塞既不算通过也不算失败。'
+              else:
+                  backfill_note = ('非磁盘类环境阻塞（环境预检未通过），禁止回填、禁止填 last_verified；'
+                                   '环境阻塞既不算通过也不算失败，结论只能在本次运行的 status.json 与 step summary 里读。')
           else:
               backfill_allowed, backfill_result = False, ''
               backfill_note = '该状态不得用于回填。'
 
-          note = '只采集结果，不设阈值；环境阻塞不能计为兼容通过；采集不完整与清单校验失败不得用于回填。'
+          note = '只采集结果，不设阈值；环境阻塞不能计为兼容通过，且一律不得用于回填；采集不完整与清单校验失败不得用于回填。'
           if disk_blocked:
               if space_signal:
                   note += ('本次是磁盘/空间耗尽导致的环境阻塞，不是代码失败结论；'
