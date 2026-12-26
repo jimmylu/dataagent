@@ -457,7 +457,9 @@ jobs:
           space_patterns = (
               'no space left on device',
               'zstd: error 70',
-              'collect2: ld terminated with signal 7',
+              # 真实日志是 'collect2: fatal error: ld terminated with signal 7'（PR #35 正文与 run 51980267715），
+              # 中间有 'fatal error: '，所以只匹配 'ld terminated with signal 7'。
+              'ld terminated with signal 7',
               'rustc-llvm error: io failure on output stream',
           )
 
@@ -505,17 +507,20 @@ jobs:
               else:
                   blocked = ('构建前磁盘预检没有执行，按环境阻塞处理，采集未执行；'
                              '这是环境阻塞，不是代码失败，见 disk-preflight.txt')
+          elif space_signal:
+              # 空间信号必须排在两个「采集不完整」分支之前：预检通过但日志里出现空间信号
+              # （例如镜像拉取阶段 No space left on device）时，若同时 expected == 0 或采集步骤未启动，
+              # 归类必须是环境阻塞，不能记成「采集不完整（过滤器或清单不匹配）」。
+              status = '环境阻塞'
+              disk_blocked = True
+              blocked = (f'磁盘/空间耗尽（命中信号：{space_signal}），不是代码失败；'
+                         '见 cargo-test.log 与 disk-preflight.txt')
           elif expected == 0:
               status = '采集不完整'
               incomplete = '清单里没有该分组的测试（过滤器或清单不匹配，不是环境问题）'
           elif os.environ.get('RAN') != 'success' and not exit_code:
               status = '采集不完整'
               incomplete = '采集步骤没有启动（过滤器或清单不匹配，不是环境问题；需人工核对各步骤日志）'
-          elif space_signal:
-              status = '环境阻塞'
-              disk_blocked = True
-              blocked = (f'磁盘/空间耗尽（命中信号：{space_signal}），不是代码失败；'
-                         '见 cargo-test.log 与 disk-preflight.txt')
           elif 'error: could not compile' in log or 'error[E' in log:
               status = '失败'
               failure = '编译失败，无法采集'
