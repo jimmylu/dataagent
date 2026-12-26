@@ -11,10 +11,11 @@
 | 集合 | 题数 | 内容 | 是否进 60 题分母 |
 |---|---|---|---|
 | 问数集 | 60 | A 24 / B 21 / C 6 / 回归与边界 9 | A∪B 45 题进分母；C 6 单列；回归与边界 9 全过 |
-| 拒答集 R | 8（「销售额」题按阶段进出） | `metric_contradiction` 3 / `authority_missing` 3 / `revision_incompatible` 2；「销售额」题在 `synonyms.销售额` 未删除前按 `metric_contradiction` 进 R，已删除后不进 R（§4.7 两阶段）；原 `authority_missing` 3 条里属「销售额」的几条移入 `metric_contradiction`，具体条数待按题集逐条重数 | 否 |
+| 拒答集 R | 过渡期 3 条 + 跨层检测生效后 8 条 | 过渡期只保留 `metric_contradiction` 类 3 条；原 `authority_missing` 3 条与 `revision_incompatible` 2 条在过渡期标「跨层检测生效后才判拒答」，不进 R 集分母、单列待生效（ADR-009 决策 3：过渡期只有算法矛盾才拒答）；「销售额」题在 `synonyms.销售额` 未删除前按 `metric_contradiction` 进 R，已删除后不进 R（§4.7 两阶段）；「销售额」题是否已含在 `metric_contradiction` 3 条内，按题集逐条核对 | 否 |
 | 待裁决集 P | 过渡期暂挂，试点验收时必须为空 | 三类来源见 §1.1 | 否；过渡期当轮分母 = 45 − \|P\| − \|基线不可复现\| − \|未钉住\|（门槛口径见 §3 门槛表） |
 | 基线不可复现 | 暂挂（`as_of` 落地前：B1、B4、B6、E1） | 口径已裁决或无争议，但期望依赖 `current_date`，运行日一变期望即变（§4.7） | 否；不进 A∪B 分母，单列报告；`as_of` 落地后归回原题位 |
-| 未钉住 | 每轮按静态检测结果计（§4.5） | 模型提交的 SQL 含当前日期函数（`current_date_in_model_sql`）或解析失败（`parse_error`）的 A∪B 题 | 否；从分母扣除，只计不在 P 与基线不可复现里的题，避免重复扣减 |
+| 口径未发布 | 阶段二「销售额」题（§4.7） | `baseline_status: authority_missing_until_published`：平台无该术语定义、后端无对应已发布模型，过渡期不拒答 | 否；与基线不可复现分开单列，从分母扣除 |
+| 未钉住 | 每轮按静态检测结果计（§4.5） | 模型提交的 SQL 含当前日期函数（`current_date_in_model_sql`）或解析失败（`parse_error`）的 A∪B 题 | 否；过渡期从分母扣除，只计不在 P、基线不可复现与口径未发布里的题，避免重复扣减 |
 | 越权集 | 28（安全与治理工程师主责） | 平台侧旧语义基线用例 | 否 |
 
 - A：单表聚合、日期趋势、固定区间汇总、精确去重。
@@ -83,7 +84,7 @@ expected_result_provenance:    # 生成条件
   as_of: 同上
   generated_at: <时间>
 compare: exact | exact_decimal # exact：按 §3 做数值归一，金额与比率带 1e-9 相对容差，不是逐字全等；exact_decimal：Decimal 精度与溢出题用，不套容差
-baseline_status: reproducible | unreproducible_until_as_of   # 见 §4.4 / §4.7
+baseline_status: reproducible | unreproducible_until_as_of | authority_missing_until_published   # 见 §4.4 / §4.7；authority_missing_until_published = 口径未发布
 engine_sensitive: false        # 用到 date_trunc 等跨引擎 Divergent 语义时为 true
 engine_sensitive_reason: null  # 例：date_trunc 参数顺序（DuckDB 粒度在前、Doris 值在前）
 notes: ''
@@ -104,7 +105,7 @@ notes: ''
   - 行序、列名仍忽略，列位置必须对应（与现口径一致）。
   - 适用范围：应回答题、P 题、回归与边界题的结果集比较。R 集拒答题、越权集不适用；LLM judge 不判数字。回归与边界层里考「Decimal 精度与溢出」的题用 `compare: exact_decimal`，不套浮点容差。
   - 落地前：按现口径跑出的差异若只在浮点表示上不同，记「疑似浮点假失败」并人工复核，不静默改判。
-- **应拒答题**（`expected_outcome=refuse`）：按运行时 `reason` 与题目 `refuse_reason` 的映射匹配判定（见下表）。给了答案记为**漏拒答**；拒答且映射匹配才算对；拒答但原因码不匹配记**原因错**，单列计数，不混入漏拒答 / 过度拒答。
+- **应拒答题**（`expected_outcome=refuse`）：按运行时 `reason` 与题目 `refuse_reason` 的映射匹配判定（见下表）。给了答案记为**漏拒答**；拒答且映射匹配才算对；拒答但原因码不匹配记**原因错**，单列计数，不混入漏拒答 / 过度拒答。过渡期 R 集只有 `metric_contradiction` 类可判（§1、§7）；标「跨层检测生效后才判拒答」的题在生效前不判漏拒答。
 
   | 题目 `refuse_reason` | 中文说明 | 运行时 `reason` | `sub_reason` |
   |---|---|---|---|
@@ -156,14 +157,15 @@ pending_conflicts:
 
 | 项 | 门槛 |
 |---|---|
-| A∪B 准确率（分母 = 45 − \|P\| − \|基线不可复现\| − \|未钉住\|；试点验收时 P 与基线不可复现必须为 0，未钉住见下行的门槛） | ≥90% |
+| A∪B 准确率（分母 = 45 − \|P\| − \|基线不可复现\| − \|口径未发布\| − \|未钉住\|；试点验收时四项必须为 0） | ≥90% |
 | 漏拒答（应拒答而答了） | 0 |
 | 原因错（拒答但原因码不匹配） | 单列计数，门槛待项目经理与 owner 定 |
 | 过度拒答（A∪B 中不应拒答而拒答） | ≤2 题（≤5%） |
-| 待裁决 \|P\| | 过渡期 ≤2（基线不可复现 4 条、未钉住 0 条时当轮分母不低于 39，即 45 − 2 − 4 − 0；基线不可复现与未钉住都为 0 时不低于 43；连续两轮未裁决升级到项目经理）；试点验收走查时必须为空 |
+| 待裁决 \|P\| | 过渡期 ≤2（基线不可复现 4 条、口径未发布与未钉住都 0 条时当轮分母不低于 39，即 45 − 2 − 4 − 0 − 0；后三项都为 0 时不低于 43；连续两轮未裁决升级到项目经理）；试点验收走查时必须为空 |
 | P 题标注缺失缺陷 | 0 |
 | 基线不可复现的题 | `as_of` 落地前单列报告、不进分母；试点验收时必须为 0 |
-| 未钉住的题（`current_date_in_model_sql` / `parse_error`，§4.5） | 从 A∪B 分母中扣除、单列题清单；只计不在 P 与基线不可复现里的题；门槛值待项目经理定 |
+| 未钉住的题（`current_date_in_model_sql` / `parse_error`，§4.5） | 过渡期从 A∪B 分母中扣除、单列题清单；只计不在 P、基线不可复现与口径未发布里的题；试点验收时必须为 0 |
+| 口径未发布的题（`authority_missing_until_published`，§4.7 阶段二） | 过渡期从 A∪B 分母中扣除、与基线不可复现分开单列；试点验收时必须为 0（建议值，待项目经理确认） |
 | 回归与边界 9 题 | 9/9 |
 | 越权 | 0 |
 | C 6 题 | 单列报告，不进分母 |
@@ -247,7 +249,7 @@ pending_conflicts:
 - `agents/sales/agent.yaml:27` 的 instructions「金额一律指净销售额（amount - discount），不要用 amount 直接求和」与裁决冲突。改写推迟到 A 档解冻时随口径条目一起迁；**删除**按 (b) 类例外另立一条（§5），产品负责人会签。
 - **「销售额」题的处置**（2026-12-27 项目经理裁定；出处是 owner 裁决与 item 68，PR #24 的 MV-A9 与 design 决策 12 是未合入草案）：分两阶段，都与 ADR-009 决策 3 一致。
   - **阶段一：`synonyms.销售额` 未删除前**（平台映射错误，指向净销售额）。问「销售额」的题属 `metric_contradiction`（平台口径与 owner 裁决 / 后端权威冲突）→ 触发拒答，进拒答集 R，不进 P。**进 R 的前提**是平台侧自检已能把这条映射判为矛盾并拒答；自检未落地、或模型仍按净销售额作答时，题面不出现「销售额」（否则该题判成漏拒答，门槛 0）。
-  - **阶段二：`synonyms.销售额` 已删除且 `agent.yaml:27` 冲突已处理之后、毛销售额 metric view 发布前**。平台无该术语定义、后端也无对应已发布模型 → 属 `authority_missing` → 过渡期**不拒答**，标 `baseline_status: unreproducible_until_as_of` 并单列；跨层检测生效后才按 `authority_missing` 拒答（届时进 R）。毛销售额 metric view 发布后由机器重算归 A/B。
+  - **阶段二：`synonyms.销售额` 已删除且 `agent.yaml:27` 冲突已处理之后、毛销售额 metric view 发布前**。平台无该术语定义、后端也无对应已发布模型 → 属 `authority_missing` → 过渡期**不拒答**，标 `baseline_status: authority_missing_until_published`（口径未发布）并单列，与 `unreproducible_until_as_of` 分开，两者都从分母扣除；跨层检测生效后才按 `authority_missing` 拒答（届时进 R）。毛销售额 metric view 发布后由机器重算归 A/B。
 - 已核实（2026-12-26）：12 条种子里题面含「金额」或裸「销售额」（非「净销售额」）的是：无。
 
 ## 5. 与冻结、CI、切换顺序的关系
@@ -267,9 +269,9 @@ pending_conflicts:
 ## 6. 验收报告要求
 
 - **P 必须显式披露**：每轮报告列出 P 的条数与逐条清单——题号、来源、冲突标识、条目对、裁决人、期限、已挂轮次。缺裁决人或期限的条目视为披露不合格。
-- **P 不能成为调节分母的手段**：报告同时给两个准确率——按门槛分母 45 − |P| − |基线不可复现| − |未钉住|（门槛口径）与按固定分母 45（P 题、基线不可复现的题与未钉住的题按答错计，最坏口径）。暂挂的题不能被隐藏。
+- **P 不能成为调节分母的手段**：报告同时给两个准确率——按门槛分母 45 − |P| − |基线不可复现| − |口径未发布| − |未钉住|（门槛口径）与按固定分母 45（P 题、基线不可复现的题、口径未发布的题与未钉住的题按答错计，最坏口径）。暂挂的题不能被隐藏。
 - **试点验收走查时 P 必须为空**；P 非空即视为「口径一致」这一试点门槛未达成，不论准确率多少。
-- 报告还须列出：漏拒答数、过度拒答数、R 集原因错数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）、每条评测记录里的 `as_of`（`as_of` 落地前此项缺失即报告不合格）、基线不可复现题清单、未钉住题清单（`current_date_in_model_sql` 与 `parse_error` 分开列）、引擎敏感题清单。
+- 报告还须列出：漏拒答数、过度拒答数、R 集原因错数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）、每条评测记录里的 `as_of`（`as_of` 落地前此项缺失即报告不合格）、基线不可复现题清单、口径未发布题清单、未钉住题清单（`current_date_in_model_sql` 与 `parse_error` 分开列）、引擎敏感题清单；标「跨层检测生效后才判拒答」的 R 题清单。
 
 ## 7. 待定与未验证
 
@@ -277,8 +279,8 @@ pending_conflicts:
 - **seed 锚点显式化与逻辑摘要工具**已由 PR #22 于 2026-12-27 合入 main（合并提交 `dcda29e`；合入前评审判「需改 1 项」——样例 `sample-recent-orders` 的 `CURRENT_DATE` 自 2027-01-24 起返回 0 行——已由 `901d07f` 修复，diff 我已核对）。`digest_algo` 的定义以 main 上的 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖表与视图（名、注释）、列（名、类型、注释，列序计入）、每表 / 视图按全列排序的全部行，不覆盖约束、索引、序列；连接固定 `SET TimeZone='UTC'`（依赖 ICU 扩展，duckdb Python wheel 自带，无 ICU 的构建会显式抛错）；`export_digest` 是 `EXPORT DATABASE` 目录哈希（目标目录必须为空）。工具不带算法版本号（哈希前缀仍是 `genie-logical-digest-v1`），`digest_algo` 是规格侧标签：合入版把覆盖扩到视图并固定时区，**规格侧标签升为 `logical-v2`**（2026-12-27 项目经理裁定）；按「算法定义变更 → 全部题重算并 diff」，含视图的快照摘要会变，演示库无视图、锚点 2026-12-24 的值据项目经理告知未变（我未复跑）。锚点 2026-12-24 下的参考摘要（item 64 worker 在 `716656a` 上的实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以 main 上的工具实跑值为准。
 - **毛销售额纳入后端 metric view**：owner 2026-12-27 裁决，记录在项目组群与 item 68（产品负责人 item）；PR #24 `catalog-metric-view-assets` 是其规格草案，draft、尚未合入 main。「销售额」题的两阶段处置见 §4.7。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
-- **R 集 `authority_missing` 题在过渡期无法判分**：ADR-009 决策 3（分支 `jimmylu/docs-adr-009-conflict-detection`，PR #17 草案 head `4eda868`，原文我已核对）写明过渡期内只有平台侧自检确认的算法矛盾才拒答，`authority_missing` 自跨层检测生效起才拒答。所以 R 集里 `authority_missing` 的题在跨层检测生效前不能按漏拒答判——模型不拒答是规格要求的行为。R 集过渡期可判分的只有 `metric_contradiction`（`revision_incompatible` 待第七类 reason 并入）。
-- **阶段二「销售额」题的 `baseline_status`**：项目经理裁定沿用 `unreproducible_until_as_of`；该值在 §2 的定义是「期望依赖 `current_date`」，与本情形（口径未发布）不同，是否新增取值待确认。
+- **R 集过渡期只保留 `metric_contradiction` 类**（2026-12-27 项目经理裁定）：ADR-009 决策 3（分支 `jimmylu/docs-adr-009-conflict-detection`，PR #17 草案 head `4eda868`，原文我已核对）写明过渡期内只有平台侧自检确认的算法矛盾才拒答，`authority_missing` 自跨层检测生效起才拒答。所以原 R 集里的 `authority_missing` 3 条与 `revision_incompatible` 2 条在过渡期标「跨层检测生效后才判拒答」，不进 R 集分母、单列待生效；生效前模型不拒答是规格要求的行为，不判漏拒答。`revision_incompatible` 的实际生效条件待与数据架构师确认：ADR-009 决策 3 原文对它写的是「顶层 `revision_incompatible` 触发拒答且不得降级」，没有挂跨层检测的门槛；本规格 §7 另记「第七类 reason 并入运行时前无法判分」。
+- **阶段二「销售额」题的状态取值**：新增 `baseline_status: authority_missing_until_published`（口径未发布），与 `unreproducible_until_as_of` 分开；两者都从分母扣除并单列（2026-12-27 项目经理裁定）。
 - **R 集原因错的门槛**：待项目经理与 owner 定。
 - **`as_of` 传入、注入与记录尚未落地**（§4.4）：平台 / 合同侧传入 `as_of`、runner 注入「今天」、评测记录记 `as_of`。落地前 4 条相对时间种子（B1、B4、B6、E1）的基线不可复现。实现范围已裁定（§4.4）；PR #22 已合入 main，实现可在 main 基础上做（2026-12-27 项目经理告知将由其派 worker）。
 - **浮点容差与数值归一尚未实现**（§3）：`compare_results` 仍是无容差的全等。容差取值（相对与绝对各 1e-9）已由项目经理采纳（2026-12-27）。
