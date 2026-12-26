@@ -1,0 +1,772 @@
+{
+  "datafusion_python_version": "55.0.0",
+  "pyarrow_version": "26.0.1",
+  "python": "3.12.14",
+  "dialect": "PostgreSQL",
+  "limitations": [
+    "Python wheel release is not local 57.0.0-dev source build",
+    "Parse outcome inferred from planning diagnostics when planning fails",
+    "No implemented MEASURE/metric DDL compiler",
+    "Expected values hand authored, not PostgreSQL server differential"
+  ],
+  "cases": [
+    {
+      "id": "integer_division",
+      "origin": "query",
+      "sql": "SELECT 5 / 2 AS v",
+      "expected": [
+        [
+          2
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: BinaryExpr(BinaryExpr { left: Literal(Int64(5), None), op: Divide, right: Literal(Int64(2), None) }), relation: None, name: \"v\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          2
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "decimal_sum",
+      "origin": "query",
+      "sql": "SELECT CAST(1.25 AS DECIMAL(18,2)) + CAST(2.10 AS DECIMAL(18,2)) AS v",
+      "expected": [
+        [
+          "3.35"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: decimal128(19, 2) not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: BinaryExpr(BinaryExpr { left: Cast(Cast { expr: Literal(Float64(1.25), None), field: Field { name: \"\", data_type: Decimal128(18, 2), nullable: true } }), op: Plus, right: Cast(Cast { expr: Literal(Float64(2.1), None), field: Field { name: \"\", data_type: Decimal128(18, 2), nullable: true } }) }), relation: None, name: \"v\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Decimal128(19, 2) }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "3.35"
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "decimal_large",
+      "origin": "query",
+      "sql": "SELECT CAST(9007199254740993 AS DECIMAL(20,0)) AS v",
+      "expected": [
+        [
+          "9007199254740993"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: decimal128(20, 0) not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: Cast(Cast { expr: Literal(Int64(9007199254740993), None), field: Field { name: \"\", data_type: Decimal128(20, 0), nullable: true } }), relation: None, name: \"v\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Decimal128(20, 0) }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "9007199254740993"
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "pg_cast",
+      "origin": "query",
+      "sql": "SELECT '42'::INTEGER AS v",
+      "expected": [
+        [
+          42
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: int32 not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: Cast(Cast { expr: Literal(Utf8(\"42\"), None), field: Field { name: \"\", data_type: Int32, nullable: true } }), relation: None, name: \"v\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Int32 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          42
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "case",
+      "origin": "query",
+      "sql": "SELECT CASE WHEN 2 > 1 THEN 7 ELSE 0 END AS v",
+      "expected": [
+        [
+          7
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: Case(Case { expr: None, when_then_expr: [(BinaryExpr(BinaryExpr { left: Literal(Int64(2), None), op: Gt, right: Literal(Int64(1), None) }), Literal(Int64(7), None))], else_expr: Some(Literal(Int64(0), None)) }), relation: None, name: \"v\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          7
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "quoted_identifier",
+      "origin": "query",
+      "sql": "SELECT 7 AS \"MixedCase\"",
+      "expected": [
+        [
+          7
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "MixedCase: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: Literal(Int64(7), None), relation: None, name: \"MixedCase\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"MixedCase\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          7
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "count_distinct_null",
+      "origin": "query",
+      "sql": "SELECT COUNT(DISTINCT x) AS v FROM (VALUES (1),(1),(2),(NULL)) t(x)",
+      "expected": [
+        [
+          2
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "v: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"count(DISTINCT t.x)\" }), relation: None, name: \"v\", metadata: None })], input: Aggregate(Aggregate { input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)], [Literal(Int64(1), None)], [Literal(Int64(2), None)], [Literal(Int64(NULL), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), group_expr: [], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Count { signature: Signature { type_signature: OneOf([VariadicAny, Nullary]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], distinct: true, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"count(DISTINCT t.x)\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          2
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "empty_aggregates",
+      "origin": "query",
+      "sql": "SELECT SUM(x),COUNT(x),COUNT(*) FROM (VALUES (1)) t(x) WHERE false",
+      "expected": [
+        [
+          null,
+          0,
+          0
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "sum(t.x): int64\ncount(t.x): int64 not null\ncount(*): int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: None, name: \"sum(t.x)\" }), Column(Column { relation: None, name: \"count(t.x)\" }), Alias(Alias { expr: Column(Column { relation: None, name: \"count(Int64(1))\" }), relation: None, name: \"count(*)\", metadata: None })], input: Aggregate(Aggregate { input: Filter(Filter { predicate: Literal(Boolean(false), None), input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }) }), group_expr: [], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], distinct: false, filter: None, order_by: [], null_treatment: None } }), AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Count { signature: Signature { type_signature: OneOf([VariadicAny, Nullary]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], distinct: false, filter: None, order_by: [], null_treatment: None } }), AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Count { signature: Signature { type_signature: OneOf([VariadicAny, Nullary]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Literal(Int64(1), None)], distinct: false, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(t.x)\", data_type: Int64, nullable: true }, Field { name: \"count(t.x)\", data_type: Int64 }, Field { name: \"count(Int64(1))\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(t.x)\", data_type: Int64, nullable: true }, Field { name: \"count(t.x)\", data_type: Int64 }, Field { name: \"count(*)\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None, None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          null,
+          0,
+          0
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "aggregate_filter",
+      "origin": "query",
+      "sql": "SELECT SUM(x) FILTER (WHERE x > 1) FROM (VALUES (1),(2),(3)) t(x)",
+      "expected": [
+        [
+          5
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "sum(t.x) FILTER (WHERE t.x > Int64(1)): int64",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: None, name: \"sum(t.x) FILTER (WHERE t.x > Int64(1))\" })], input: Aggregate(Aggregate { input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)], [Literal(Int64(2), None)], [Literal(Int64(3), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), group_expr: [], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], distinct: false, filter: Some(BinaryExpr(BinaryExpr { left: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" }), op: Gt, right: Literal(Int64(1), None) })), order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(t.x) FILTER (WHERE t.x > Int64(1))\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(t.x) FILTER (WHERE t.x > Int64(1))\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          5
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "null_sort",
+      "origin": "query",
+      "sql": "SELECT x FROM (VALUES (2),(NULL),(1)) t(x) ORDER BY x NULLS LAST",
+      "expected": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          null
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "x: int64",
+      "logical_plan": "Sort(Sort { expr: [Sort { expr: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" }), asc: true, nulls_first: false }], input: Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(2), None)], [Literal(Int64(NULL), None)], [Literal(Int64(1), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), fetch: None })",
+      "rows": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          null
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "cte",
+      "origin": "query",
+      "sql": "WITH t AS (SELECT 3 AS x) SELECT x+1 FROM t",
+      "expected": [
+        [
+          4
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "t.x + Int64(1): int64 not null",
+      "logical_plan": "Projection(Projection { expr: [BinaryExpr(BinaryExpr { left: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" }), op: Plus, right: Literal(Int64(1), None) })], input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Literal(Int64(3), None), relation: None, name: \"x\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"t.x + Int64(1)\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          4
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "join",
+      "origin": "query",
+      "sql": "SELECT a.x,b.y FROM (VALUES (1),(2)) a(x) JOIN (VALUES (2),(3)) b(y) ON a.x=b.y",
+      "expected": [
+        [
+          2,
+          2
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "x: int64 not null\ny: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"a\" }), name: \"x\" }), Column(Column { relation: Some(Bare { table: \"b\" }), name: \"y\" })], input: Join(Join { left: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)], [Literal(Int64(2), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"a\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"a\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), right: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"y\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(2), None)], [Literal(Int64(3), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"y\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"b\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"y\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"b\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), on: [], filter: Some(BinaryExpr(BinaryExpr { left: Column(Column { relation: Some(Bare { table: \"a\" }), name: \"x\" }), op: Eq, right: Column(Column { relation: Some(Bare { table: \"b\" }), name: \"y\" }) })), join_type: Inner, join_constraint: On, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }, Field { name: \"y\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"a\" }), Some(Bare { table: \"b\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, null_equality: NullEqualsNothing, null_aware: false }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }, Field { name: \"y\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"a\" }), Some(Bare { table: \"b\" })], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          2,
+          2
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "window",
+      "origin": "query",
+      "sql": "SELECT x, SUM(x) OVER (ORDER BY x ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM (VALUES (1),(2),(3)) t(x)",
+      "expected": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          6
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "x: int64 not null\nsum(t.x) ORDER BY [t.x ASC NULLS LAST] ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW: int64",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" }), Column(Column { relation: None, name: \"sum(t.x) ORDER BY [t.x ASC NULLS LAST] ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\" })], input: Window(Window { input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)], [Literal(Int64(2), None)], [Literal(Int64(3), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), window_expr: [WindowFunction(WindowFunction { fun: AggregateUDF(AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }), params: WindowFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" })], partition_by: [], order_by: [Sort { expr: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"x\" }), asc: true, nulls_first: false }], window_frame: WindowFrame { units: Rows, start_bound: Preceding(UInt64(NULL)), end_bound: CurrentRow, is_causal: true }, filter: None, null_treatment: None, distinct: false } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }, Field { name: \"sum(t.x) ORDER BY [t.x ASC NULLS LAST] ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }, Field { name: \"sum(t.x) ORDER BY [t.x ASC NULLS LAST] ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          6
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "having",
+      "origin": "query",
+      "sql": "SELECT k,SUM(v) FROM (VALUES (1,2),(1,3),(2,1)) t(k,v) GROUP BY k HAVING SUM(v)>3",
+      "expected": [
+        [
+          1,
+          5
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "k: int64 not null\nsum(t.v): int64",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" }), Column(Column { relation: None, name: \"sum(t.v)\" })], input: Filter(Filter { predicate: BinaryExpr(BinaryExpr { left: Column(Column { relation: None, name: \"sum(t.v)\" }), op: Gt, right: Literal(Int64(3), None) }), input: Aggregate(Aggregate { input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"k\", metadata: None }), Alias(Alias { expr: Column(Column { relation: None, name: \"column2\" }), relation: None, name: \"v\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }, Field { name: \"column2\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None), Literal(Int64(2), None)], [Literal(Int64(1), None), Literal(Int64(3), None)], [Literal(Int64(2), None), Literal(Int64(1), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), group_expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" })], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"v\" })], distinct: false, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"sum(t.v)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None], functional_dependencies: FunctionalDependencies { deps: [FunctionalDependence { source_indices: [0], target_indices: [0, 1], nullable: false, mode: Single }] } } }) }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"sum(t.v)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None], functional_dependencies: FunctionalDependencies { deps: [FunctionalDependence { source_indices: [0], target_indices: [0, 1], nullable: false, mode: Single }] } } })",
+      "rows": [
+        [
+          1,
+          5
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "correlated_subquery",
+      "origin": "query",
+      "sql": "SELECT x FROM (VALUES (1),(2)) a(x) WHERE EXISTS (SELECT 1 FROM (VALUES (2)) b(y) WHERE b.y=a.x)",
+      "expected": [
+        [
+          2
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "x: int64 not null",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"a\" }), name: \"x\" })], input: Filter(Filter { predicate: Exists(Exists { subquery: <subquery>, negated: false }), input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"x\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None)], [Literal(Int64(2), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"a\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"a\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }) }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"a\" })], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          2
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "union",
+      "origin": "query",
+      "sql": "SELECT 1 AS x UNION ALL SELECT 1 AS x",
+      "expected": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "x: int64 not null",
+      "logical_plan": "Union(Union { inputs: [Projection(Projection { expr: [Alias(Alias { expr: Literal(Int64(1), None), relation: None, name: \"x\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), Projection(Projection { expr: [Alias(Alias { expr: Literal(Int64(1), None), relation: None, name: \"x\", metadata: None })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"x\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "date_trunc",
+      "origin": "query",
+      "sql": "SELECT CAST(date_trunc('day', TIMESTAMP '2026-12-01 12:34:56.123456') AS DATE)",
+      "expected": [
+        [
+          "2026-12-01"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "date_trunc(Utf8(\"day\"),Utf8(\"2026-12-01 12:34:56.123456\")): date32[day] not null",
+      "logical_plan": "Projection(Projection { expr: [Cast(Cast { expr: ScalarFunction(ScalarFunction { func: ScalarUDF { inner: DateTruncFunc { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Implicit { desired_type: Timestamp, implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(String), String)), Native(LogicalType(Native(Date), Date))], default_casted_type: Timestamp(Nanosecond, None) }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Exact { desired_type: Time, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None }, aliases: [\"datetrunc\"] } }, args: [Literal(Utf8(\"day\"), None), Cast(Cast { expr: Literal(Utf8(\"2026-12-01 12:34:56.123456\"), None), field: Field { name: \"\", data_type: Timestamp(Nanosecond, None), nullable: true } })] }), field: Field { name: \"\", data_type: Date32, nullable: true } })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"date_trunc(Utf8(\\\"day\\\"),Utf8(\\\"2026-12-01 12:34:56.123456\\\"))\", data_type: Date32 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "2026-12-01"
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "interval",
+      "origin": "query",
+      "sql": "SELECT CAST(DATE '2026-12-01' + INTERVAL '1 day' AS DATE)",
+      "expected": [
+        [
+          "2026-12-02"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "Utf8(\"2026-12-01\") + IntervalMonthDayNano(\"IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 (... 4 chars omitted): date32[day] not null",
+      "logical_plan": "Projection(Projection { expr: [Cast(Cast { expr: BinaryExpr(BinaryExpr { left: Cast(Cast { expr: Literal(Utf8(\"2026-12-01\"), None), field: Field { name: \"\", data_type: Date32, nullable: true } }), op: Plus, right: Literal(IntervalMonthDayNano(\"IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 }\"), None) }), field: Field { name: \"\", data_type: Date32, nullable: true } })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"Utf8(\\\"2026-12-01\\\") + IntervalMonthDayNano(\\\"IntervalMonthDayNano { months: 0, days: 1, nanoseconds: 0 }\\\")\", data_type: Date32 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "2026-12-02"
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "timestamp_microseconds",
+      "origin": "query",
+      "sql": "SELECT EXTRACT(MICROSECOND FROM TIMESTAMP '2026-12-01 12:34:56.123456')",
+      "expected": [
+        [
+          56123456
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "date_part(Utf8(\"MICROSECOND\"),Utf8(\"2026-12-01 12:34:56.123456\")): int32 not null",
+      "logical_plan": "Projection(Projection { expr: [ScalarFunction(ScalarFunction { func: ScalarUDF { inner: DatePartFunc { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Implicit { desired_type: Timestamp, implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(String), String))], default_casted_type: Timestamp(Nanosecond, None) }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Exact { desired_type: Native(LogicalType(Native(Date), Date)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Exact { desired_type: Time, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: false } }, Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None }, aliases: [\"datepart\"] } }, args: [Literal(Utf8(\"MICROSECOND\"), None), Cast(Cast { expr: Literal(Utf8(\"2026-12-01 12:34:56.123456\"), None), field: Field { name: \"\", data_type: Timestamp(Nanosecond, None), nullable: true } })] })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"date_part(Utf8(\\\"MICROSECOND\\\"),Utf8(\\\"2026-12-01 12:34:56.123456\\\"))\", data_type: Int32 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          56123456
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "ilike",
+      "origin": "query",
+      "sql": "SELECT 'AbC' ILIKE 'a%'",
+      "expected": [
+        [
+          true
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "Utf8(\"AbC\") ILIKE Utf8(\"a%\"): bool not null",
+      "logical_plan": "Projection(Projection { expr: [Like(Like { negated: false, expr: Literal(Utf8(\"AbC\"), None), pattern: Literal(Utf8(\"a%\"), None), escape_char: None, case_insensitive: true })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"Utf8(\\\"AbC\\\") ILIKE Utf8(\\\"a%\\\")\", data_type: Boolean }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          true
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "distinct_on",
+      "origin": "query",
+      "sql": "SELECT DISTINCT ON (k) k,v FROM (VALUES (1,2),(1,3)) t(k,v) ORDER BY k,v DESC",
+      "expected": [
+        [
+          1,
+          3
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "k: int64 not null\nv: int64 not null",
+      "logical_plan": "Distinct(On(DistinctOn { on_expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" })], select_expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" }), Column(Column { relation: Some(Bare { table: \"t\" }), name: \"v\" })], sort_expr: Some([Sort { expr: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" }), asc: true, nulls_first: false }, Sort { expr: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"v\" }), asc: false, nulls_first: true }]), input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"k\", metadata: None }), Alias(Alias { expr: Column(Column { relation: None, name: \"column2\" }), relation: None, name: \"v\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }, Field { name: \"column2\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None), Literal(Int64(2), None)], [Literal(Int64(1), None), Literal(Int64(3), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }))",
+      "rows": [
+        [
+          1,
+          3
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "grouping_sets",
+      "origin": "query",
+      "sql": "SELECT k,SUM(v) FROM (VALUES (1,2),(1,3)) t(k,v) GROUP BY GROUPING SETS ((k),()) ORDER BY k NULLS LAST",
+      "expected": [
+        [
+          1,
+          5
+        ],
+        [
+          null,
+          5
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "k: int64\nsum(t.v): int64",
+      "logical_plan": "Sort(Sort { expr: [Sort { expr: Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" }), asc: true, nulls_first: false }], input: Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" }), Column(Column { relation: None, name: \"sum(t.v)\" })], input: Aggregate(Aggregate { input: SubqueryAlias(SubqueryAlias { input: Projection(Projection { expr: [Alias(Alias { expr: Column(Column { relation: None, name: \"column1\" }), relation: None, name: \"k\", metadata: None }), Alias(Alias { expr: Column(Column { relation: None, name: \"column2\" }), relation: None, name: \"v\", metadata: None })], input: Values(Values { schema: DFSchema { inner: Schema { fields: [Field { name: \"column1\", data_type: Int64 }, Field { name: \"column2\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } }, values: [[Literal(Int64(1), None), Literal(Int64(2), None)], [Literal(Int64(1), None), Literal(Int64(3), None)]] }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), alias: Bare { table: \"t\" }, schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64 }, Field { name: \"v\", data_type: Int64 }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), Some(Bare { table: \"t\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), group_expr: [GroupingSet(GroupingSets([[Column(Column { relation: Some(Bare { table: \"t\" }), name: \"k\" })], []]))], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"t\" }), name: \"v\" })], distinct: false, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64, nullable: true }, Field { name: \"__grouping_id\", data_type: UInt8 }, Field { name: \"sum(t.v)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"k\", data_type: Int64, nullable: true }, Field { name: \"sum(t.v)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"t\" }), None], functional_dependencies: FunctionalDependencies { deps: [] } } }), fetch: None })",
+      "rows": [
+        [
+          1,
+          5
+        ],
+        [
+          null,
+          5
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "array_subscript",
+      "origin": "query",
+      "sql": "SELECT (ARRAY[10,20])[2]",
+      "expected": [
+        [
+          20
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "make_array(Int64(10),Int64(20))[Int64(2)]: int64",
+      "logical_plan": "Projection(Projection { expr: [ScalarFunction(ScalarFunction { func: ScalarUDF { inner: ArrayElement { signature: Signature { type_signature: ArraySignature(Array { arguments: [Array, Index], array_coercion: Some(FixedSizedListToList) }), volatility: Immutable, parameter_names: None }, aliases: [\"array_extract\", \"list_element\", \"list_extract\"] } }, args: [ScalarFunction(ScalarFunction { func: ScalarUDF { inner: MakeArray { signature: Signature { type_signature: UserDefined, volatility: Immutable, parameter_names: None }, aliases: [\"make_list\"] } }, args: [Literal(Int64(10), None), Literal(Int64(20), None)] }), Literal(Int64(2), None)] })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"make_array(Int64(10),Int64(20))[Int64(2)]\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          20
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "json_operator",
+      "origin": "query",
+      "sql": "SELECT '{\"a\":1}'::jsonb ->> 'a'",
+      "expected": [
+        [
+          "1"
+        ]
+      ],
+      "parse": "inferred_pass",
+      "plan": "fail",
+      "execute": "not_run",
+      "error": "This feature is not implemented: Unsupported SQL type JSONB",
+      "verdict": "unsupported"
+    },
+    {
+      "id": "unbounded_numeric",
+      "origin": "query",
+      "sql": "SELECT CAST(12345678901234567890123456789012345678901 AS NUMERIC)",
+      "expected": [
+        [
+          "12345678901234567890123456789012345678901"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "fail",
+      "schema": "Float64(12345678901234568000000000000000000000000): decimal128(38, 10) not null",
+      "logical_plan": "Projection(Projection { expr: [Cast(Cast { expr: Literal(Float64(12345678901234568000000000000000000000000), None), field: Field { name: \"\", data_type: Decimal128(38, 10), nullable: true } })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"Float64(12345678901234568000000000000000000000000)\", data_type: Decimal128(38, 10) }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "error": "DataFusion error: Optimizer rule 'simplify_expressions' failed\ncaused by\nArrow error: Cast error: Cannot cast to Decimal128(38, 10). Overflowing on 1.2345678901234568e40",
+      "verdict": "execution_error"
+    },
+    {
+      "id": "division_zero",
+      "origin": "query",
+      "sql": "SELECT 1 / 0",
+      "expected": "error",
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "fail",
+      "schema": "Int64(1) / Int64(0): int64 not null",
+      "logical_plan": "Projection(Projection { expr: [BinaryExpr(BinaryExpr { left: Literal(Int64(1), None), op: Divide, right: Literal(Int64(0), None) })], input: EmptyRelation(EmptyRelation { produce_one_row: true, schema: DFSchema { inner: Schema { fields: [], metadata: {} }, field_qualifiers: [], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"Int64(1) / Int64(0)\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "error": "DataFusion error: Arrow error: Divide by zero error",
+      "verdict": "expected_rejection"
+    },
+    {
+      "id": "measure_unimplemented",
+      "origin": "query",
+      "sql": "SELECT MEASURE(revenue) FROM sales",
+      "expected": "error",
+      "parse": "inferred_pass",
+      "plan": "fail",
+      "execute": "not_run",
+      "error": "Error during planning: Invalid function 'measure'.\nDid you mean 'least'?",
+      "verdict": "expected_rejection"
+    },
+    {
+      "id": "metric_ddl_unimplemented",
+      "origin": "query",
+      "sql": "CREATE VIEW m WITH METRICS LANGUAGE YAML AS $$version: \"0.1\"$$",
+      "expected": "error",
+      "parse": "fail",
+      "plan": "not_run",
+      "execute": "not_run",
+      "error": "SQL error: ParserError(\"Expected: (, found: METRICS at Line: 1, Column: 20\")",
+      "verdict": "expected_rejection"
+    },
+    {
+      "id": "invalid_syntax",
+      "origin": "query",
+      "sql": "SELECT (1 + )",
+      "expected": "error",
+      "parse": "fail",
+      "plan": "not_run",
+      "execute": "not_run",
+      "error": "SQL error: ParserError(\"Expected: an expression, found: ) at Line: 1, Column: 13\")",
+      "verdict": "expected_rejection"
+    },
+    {
+      "id": "yaml_source",
+      "origin": "yaml.source",
+      "sql": "SELECT region, amount FROM sales",
+      "expected": [
+        [
+          "east",
+          100
+        ],
+        [
+          "east",
+          200
+        ],
+        [
+          "west",
+          300
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "region: string\namount: int64",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"region\" }), Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" })], input: TableScan(TableScan { table_name: Bare { table: \"sales\" }, source: \"...\", projection: None, projected_schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }, Field { name: \"revenue\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, filters: [], fetch: None, .. }), schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "east",
+          100
+        ],
+        [
+          "east",
+          200
+        ],
+        [
+          "west",
+          300
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "yaml_filter",
+      "origin": "yaml.filter",
+      "sql": "SELECT amount FROM sales WHERE amount > 100 ORDER BY amount",
+      "expected": [
+        [
+          200
+        ],
+        [
+          300
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "amount: int64",
+      "logical_plan": "Sort(Sort { expr: [Sort { expr: Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" }), asc: true, nulls_first: false }], input: Projection(Projection { expr: [Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" })], input: Filter(Filter { predicate: BinaryExpr(BinaryExpr { left: Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" }), op: Gt, right: Literal(Int64(100), None) }), input: TableScan(TableScan { table_name: Bare { table: \"sales\" }, source: \"...\", projection: None, projected_schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }, Field { name: \"revenue\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, filters: [], fetch: None, .. }) }), schema: DFSchema { inner: Schema { fields: [Field { name: \"amount\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), fetch: None })",
+      "rows": [
+        [
+          200
+        ],
+        [
+          300
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "yaml_dimension",
+      "origin": "yaml.dimension.expr",
+      "sql": "SELECT upper(region) FROM sales ORDER BY amount",
+      "expected": [
+        [
+          "EAST"
+        ],
+        [
+          "EAST"
+        ],
+        [
+          "WEST"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "upper(sales.region): string",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: None, name: \"upper(sales.region)\" })], input: Sort(Sort { expr: [Sort { expr: Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" }), asc: true, nulls_first: false }], input: Projection(Projection { expr: [ScalarFunction(ScalarFunction { func: ScalarUDF { inner: UpperFunc { signature: Signature { type_signature: Coercible([Exact { desired_type: Native(LogicalType(Native(String), String)), encoding_preservation: EncodingPreservation { preserve_dictionary: true } }]), volatility: Immutable, parameter_names: None } } }, args: [Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"region\" })] }), Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" })], input: TableScan(TableScan { table_name: Bare { table: \"sales\" }, source: \"...\", projection: None, projected_schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }, Field { name: \"revenue\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, filters: [], fetch: None, .. }), schema: DFSchema { inner: Schema { fields: [Field { name: \"upper(sales.region)\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None, Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } } }), fetch: None }), schema: DFSchema { inner: Schema { fields: [Field { name: \"upper(sales.region)\", data_type: Utf8, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "EAST"
+        ],
+        [
+          "EAST"
+        ],
+        [
+          "WEST"
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "yaml_measure_revenue",
+      "origin": "yaml.measure.expr",
+      "sql": "SELECT sum(amount) FROM sales",
+      "expected": [
+        [
+          600
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "sum(sales.amount): int64",
+      "logical_plan": "Projection(Projection { expr: [Column(Column { relation: None, name: \"sum(sales.amount)\" })], input: Aggregate(Aggregate { input: TableScan(TableScan { table_name: Bare { table: \"sales\" }, source: \"...\", projection: None, projected_schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }, Field { name: \"revenue\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, filters: [], fetch: None, .. }), group_expr: [], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" })], distinct: false, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(sales.amount)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(sales.amount)\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          600
+        ]
+      ],
+      "verdict": "match"
+    },
+    {
+      "id": "yaml_measure_average",
+      "origin": "yaml.measure.expr",
+      "sql": "SELECT sum(amount)::numeric / count(*) FROM sales",
+      "expected": [
+        [
+          "200"
+        ]
+      ],
+      "parse": "pass",
+      "plan": "pass",
+      "execute": "pass",
+      "schema": "sum(sales.amount) / count(*): decimal128(38, 14)",
+      "logical_plan": "Projection(Projection { expr: [BinaryExpr(BinaryExpr { left: Cast(Cast { expr: Column(Column { relation: None, name: \"sum(sales.amount)\" }), field: Field { name: \"\", data_type: Decimal128(38, 10), nullable: true } }), op: Divide, right: Alias(Alias { expr: Column(Column { relation: None, name: \"count(Int64(1))\" }), relation: None, name: \"count(*)\", metadata: None }) })], input: Aggregate(Aggregate { input: TableScan(TableScan { table_name: Bare { table: \"sales\" }, source: \"...\", projection: None, projected_schema: DFSchema { inner: Schema { fields: [Field { name: \"region\", data_type: Utf8, nullable: true }, Field { name: \"amount\", data_type: Int64, nullable: true }, Field { name: \"revenue\", data_type: Int64, nullable: true }], metadata: {} }, field_qualifiers: [Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" }), Some(Bare { table: \"sales\" })], functional_dependencies: FunctionalDependencies { deps: [] } }, filters: [], fetch: None, .. }), group_expr: [], aggr_expr: [AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Sum { signature: Signature { type_signature: OneOf([Coercible([Exact { desired_type: Decimal, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(UInt64), UInt64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(UInt8), UInt8)), Native(LogicalType(Native(UInt16), UInt16)), Native(LogicalType(Native(UInt32), UInt32))], default_casted_type: UInt64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Int64), Int64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Native(LogicalType(Native(Int8), Int8)), Native(LogicalType(Native(Int16), Int16)), Native(LogicalType(Native(Int32), Int32))], default_casted_type: Int64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Implicit { desired_type: Native(LogicalType(Native(Float64), Float64)), implicit_coercion: ImplicitCoercion { allowed_source_types: [Float], default_casted_type: Float64 }, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Duration, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }]), Coercible([Exact { desired_type: Interval, encoding_preservation: EncodingPreservation { preserve_dictionary: false } }])]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Column(Column { relation: Some(Bare { table: \"sales\" }), name: \"amount\" })], distinct: false, filter: None, order_by: [], null_treatment: None } }), AggregateFunction(AggregateFunction { func: AggregateUDF { inner: Count { signature: Signature { type_signature: OneOf([VariadicAny, Nullary]), volatility: Immutable, parameter_names: None } } }, params: AggregateFunctionParams { args: [Literal(Int64(1), None)], distinct: false, filter: None, order_by: [], null_treatment: None } })], schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(sales.amount)\", data_type: Int64, nullable: true }, Field { name: \"count(Int64(1))\", data_type: Int64 }], metadata: {} }, field_qualifiers: [None, None], functional_dependencies: FunctionalDependencies { deps: [] } } }), schema: DFSchema { inner: Schema { fields: [Field { name: \"sum(sales.amount) / count(*)\", data_type: Decimal128(38, 14), nullable: true }], metadata: {} }, field_qualifiers: [None], functional_dependencies: FunctionalDependencies { deps: [] } } })",
+      "rows": [
+        [
+          "200"
+        ]
+      ],
+      "verdict": "match"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+id = "024-temporal-types"
+status = "implemented"
+
+[[acceptance]]
+id = "H2401"
+test_file = "crates/metric-compiler/tests/sql_source/temporal_types.rs"
+test_name = "binds_temporal_types"
+
+[[acceptance]]
+id = "H2402"
+test_file = "crates/metric-compiler/tests/sql_source/temporal_types.rs"
+test_name = "rejects_invalid_temporal_types"
+
+[[acceptance]]
+id = "H2403"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_temporal_types"
+
+[[acceptance]]
+id = "H2404"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_temporal_types"
+
+[[acceptance]]
+id = "H2405"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_temporal_types"
+
+[[acceptance]]
+id = "H2406"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"

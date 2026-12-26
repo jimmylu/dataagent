@@ -1,0 +1,2650 @@
+{
+ "engine": "Apache Spark",
+ "version": "4.3.0",
+ "ansi": "true",
+ "results": [
+  {
+   "id": "sum_int64",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "sum_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "15.40"
+    ],
+    [
+     "b",
+     "0.25"
+    ],
+    [
+     "c",
+     "-0.25"
+    ]
+   ]
+  },
+  {
+   "id": "sum_all_null",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "6.00"
+    ],
+    [
+     "b",
+     "0.00"
+    ],
+    [
+     "c",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "count_rows",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "3"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "count_column",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "0"
+    ]
+   ]
+  },
+  {
+   "id": "count_distinct",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "0"
+    ]
+   ]
+  },
+  {
+   "id": "count_distinct_text",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "min_max_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "low",
+     "type": "decimal(12,2)"
+    },
+    {
+     "name": "high",
+     "type": "decimal(12,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "0.10",
+     "10.25"
+    ],
+    [
+     "b",
+     "0.10",
+     "0.15"
+    ],
+    [
+     "c",
+     "-0.25",
+     "-0.25"
+    ]
+   ]
+  },
+  {
+   "id": "avg_int64",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "double"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "0.3333333333333333"
+    ],
+    [
+     "b",
+     "0.5"
+    ],
+    [
+     "c",
+     "2.0"
+    ]
+   ]
+  },
+  {
+   "id": "avg_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(16,6)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "5.133333"
+    ],
+    [
+     "b",
+     "0.125000"
+    ],
+    [
+     "c",
+     "-0.250000"
+    ]
+   ]
+  },
+  {
+   "id": "sum_overflow",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "query",
+   "condition": "ARITHMETIC_OVERFLOW"
+  },
+  {
+   "id": "global_empty",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "total",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "0"
+    ]
+   ]
+  },
+  {
+   "id": "grouped_empty",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "total",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": []
+  },
+  {
+   "id": "global_grain",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "total",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "4",
+     "6"
+    ]
+   ]
+  },
+  {
+   "id": "ratio_int64",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "double"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "0.14285714285714285"
+    ],
+    [
+     "c",
+     "0.6666666666666666"
+    ]
+   ]
+  },
+  {
+   "id": "ratio_int64_zero",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "query",
+   "condition": "DIVIDE_BY_ZERO"
+  },
+  {
+   "id": "ratio_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(38,16)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2.5666666666666667"
+    ]
+   ]
+  },
+  {
+   "id": "ratio_decimal_zero",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "query",
+   "condition": "DIVIDE_BY_ZERO"
+  },
+  {
+   "id": "round_half",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,1)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "15.4"
+    ],
+    [
+     "b",
+     "0.3"
+    ],
+    [
+     "c",
+     "-0.3"
+    ]
+   ]
+  },
+  {
+   "id": "measure_reference",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "definition",
+   "condition": "UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_AGGREGATE_FUNC"
+  },
+  {
+   "id": "scaled_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(26,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1540.00"
+    ],
+    [
+     "b",
+     "25.00"
+    ],
+    [
+     "c",
+     "-25.00"
+    ]
+   ]
+  },
+  {
+   "id": "coalesce_aggregate",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "6.00"
+    ],
+    [
+     "b",
+     "0.00"
+    ],
+    [
+     "c",
+     "0.00"
+    ]
+   ]
+  },
+  {
+   "id": "aggregate_filter_clause",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "15.30"
+    ],
+    [
+     "b",
+     "0.15"
+    ],
+    [
+     "c",
+     "-0.25"
+    ]
+   ]
+  },
+  {
+   "id": "case_inside_sum",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(22,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "15.30"
+    ],
+    [
+     "b",
+     "0.15"
+    ],
+    [
+     "c",
+     "-0.25"
+    ]
+   ]
+  },
+  {
+   "id": "dim_int_division",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "half",
+     "type": "double"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-3.5",
+     "1"
+    ],
+    [
+     "0.3333333333333333",
+     "1"
+    ],
+    [
+     "0.6666666666666666",
+     "1"
+    ],
+    [
+     "3.5",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_int_remainder",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "rest",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-1",
+     "1"
+    ],
+    [
+     "0",
+     "1"
+    ],
+    [
+     "1",
+     "3"
+    ],
+    [
+     "2",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_int_arithmetic",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "score",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-1",
+     "1"
+    ],
+    [
+     "-16",
+     "1"
+    ],
+    [
+     "0",
+     "1"
+    ],
+    [
+     "1",
+     "1"
+    ],
+    [
+     "12",
+     "1"
+    ],
+    [
+     "2",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_int_overflow",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "query",
+   "condition": "ARITHMETIC_OVERFLOW"
+  },
+  {
+   "id": "dim_case",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "sign",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "non",
+     "2"
+    ],
+    [
+     "pos",
+     "4"
+    ]
+   ]
+  },
+  {
+   "id": "dim_upper",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "tier",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "1"
+    ],
+    [
+     "LITE",
+     "2"
+    ],
+    [
+     "PRO",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "dim_coalesce",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "tier",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "Lite",
+     "1"
+    ],
+    [
+     "Pro",
+     "2"
+    ],
+    [
+     "lite",
+     "1"
+    ],
+    [
+     "none",
+     "1"
+    ],
+    [
+     "pro",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_decimal_product",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "line",
+     "type": "decimal(33,2)"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-0.50",
+     "1"
+    ],
+    [
+     "-0.70",
+     "1"
+    ],
+    [
+     "0.00",
+     "1"
+    ],
+    [
+     "0.15",
+     "1"
+    ],
+    [
+     "5.05",
+     "1"
+    ],
+    [
+     "71.75",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_boolean",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "positive",
+     "type": "boolean"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "false",
+     "2"
+    ],
+    [
+     "true",
+     "4"
+    ]
+   ]
+  },
+  {
+   "id": "filter_null",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "filter_text_case",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_decimal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "3"
+    ],
+    [
+     "b",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "filter_boolean_logic",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_date",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_timestamp",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_timestamp",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_cast_date",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "d",
+     "type": "date"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10",
+     "1"
+    ],
+    [
+     "2024-03-11",
+     "2"
+    ],
+    [
+     "2024-12-30",
+     "1"
+    ],
+    [
+     "2025-01-01",
+     "1"
+    ],
+    [
+     "2025-01-05",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_cast_date",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "d",
+     "type": "date"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10",
+     "2"
+    ],
+    [
+     "2024-03-11",
+     "1"
+    ],
+    [
+     "2024-12-29",
+     "1"
+    ],
+    [
+     "2024-12-31",
+     "1"
+    ],
+    [
+     "2025-01-05",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_week_timestamp",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-04T00:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T00:00:00.000000Z",
+     "2"
+    ],
+    [
+     "2024-12-30T00:00:00.000000Z",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "time_week_timestamp",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-04T08:00:00.000000Z",
+     "2"
+    ],
+    [
+     "2024-03-11T07:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-12-23T08:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-12-30T08:00:00.000000Z",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "time_week_date",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-04T00:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T00:00:00.000000Z",
+     "2"
+    ],
+    [
+     "2024-12-30T00:00:00.000000Z",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "time_week_date",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-04T08:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T07:00:00.000000Z",
+     "2"
+    ],
+    [
+     "2024-12-30T08:00:00.000000Z",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "time_month_date",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-01T00:00:00.000000Z",
+     "3"
+    ],
+    [
+     "2024-12-01T00:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2025-01-01T00:00:00.000000Z",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "time_date_dimension",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "d",
+     "type": "date"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10",
+     "1"
+    ],
+    [
+     "2024-03-11",
+     "2"
+    ],
+    [
+     "2024-12-30",
+     "1"
+    ],
+    [
+     "2025-01-01",
+     "1"
+    ],
+    [
+     "2025-01-05",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_date_dimension",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "d",
+     "type": "date"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10",
+     "1"
+    ],
+    [
+     "2024-03-11",
+     "2"
+    ],
+    [
+     "2024-12-30",
+     "1"
+    ],
+    [
+     "2025-01-01",
+     "1"
+    ],
+    [
+     "2025-01-05",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_timestamp_dimension",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "t",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10T23:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T06:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T08:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-12-30T00:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2025-01-01T07:59:59.999999Z",
+     "1"
+    ],
+    [
+     "2025-01-05T23:59:59.000000Z",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "time_timestamp_dimension",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "t",
+     "type": "timestamp"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-10T23:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T06:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-03-11T08:00:00.000000Z",
+     "1"
+    ],
+    [
+     "2024-12-30T00:30:00.000000Z",
+     "1"
+    ],
+    [
+     "2025-01-01T07:59:59.999999Z",
+     "1"
+    ],
+    [
+     "2025-01-05T23:59:59.000000Z",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "fn_try_divide",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "double"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "0.14285714285714285"
+    ],
+    [
+     "b",
+     null
+    ],
+    [
+     "c",
+     "0.6666666666666666"
+    ]
+   ]
+  },
+  {
+   "id": "fn_count_if",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "fn_approx_distinct",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "0"
+    ]
+   ]
+  },
+  {
+   "id": "fn_div_operator",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "half",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-3",
+     "1"
+    ],
+    [
+     "0",
+     "3"
+    ],
+    [
+     "1",
+     "1"
+    ],
+    [
+     "3",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "fn_trunc_week",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "w",
+     "type": "date"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "2024-03-04",
+     "1"
+    ],
+    [
+     "2024-03-11",
+     "2"
+    ],
+    [
+     "2024-12-30",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "decimal_difference",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(23,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "9.40"
+    ],
+    [
+     "b",
+     "0.25"
+    ],
+    [
+     "c",
+     null
+    ]
+   ]
+  },
+  {
+   "id": "sum_decimal_product",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(38,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "76.10"
+    ],
+    [
+     "b",
+     "0.15"
+    ],
+    [
+     "c",
+     "-0.50"
+    ]
+   ]
+  },
+  {
+   "id": "ratio_decimal_count",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(38,18)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "5.133333333333333333"
+    ],
+    [
+     "b",
+     "0.125000000000000000"
+    ],
+    [
+     "c",
+     "-0.250000000000000000"
+    ]
+   ]
+  },
+  {
+   "id": "count_distinct_case",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "0"
+    ]
+   ]
+  },
+  {
+   "id": "count_literal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "3"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "min_max_int64",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "low",
+     "type": "bigint"
+    },
+    {
+     "name": "high",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "-7",
+     "7"
+    ],
+    [
+     "b",
+     "0",
+     "1"
+    ],
+    [
+     "c",
+     "2",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "min_max_date",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "low",
+     "type": "date"
+    },
+    {
+     "name": "high",
+     "type": "date"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2024-03-10",
+     "2024-03-11"
+    ],
+    [
+     "b",
+     "2024-12-30",
+     "2025-01-01"
+    ],
+    [
+     "c",
+     "2025-01-05",
+     "2025-01-05"
+    ]
+   ]
+  },
+  {
+   "id": "min_text",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "string"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "Pro"
+    ],
+    [
+     "b",
+     "Lite"
+    ],
+    [
+     "c",
+     "Pro"
+    ]
+   ]
+  },
+  {
+   "id": "avg_decimal_wide",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(24,14)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1.24485596340000"
+    ],
+    [
+     "b",
+     "2.16666666665000"
+    ],
+    [
+     "c",
+     "-1.50000000050000"
+    ]
+   ]
+  },
+  {
+   "id": "sum_decimal_wide",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(30,10)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "3.7345678902"
+    ],
+    [
+     "b",
+     "4.3333333333"
+    ],
+    [
+     "c",
+     "-1.5000000005"
+    ]
+   ]
+  },
+  {
+   "id": "dim_lower",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "tier",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "1"
+    ],
+    [
+     "lite",
+     "2"
+    ],
+    [
+     "pro",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "dim_unary_minus",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "flipped",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-1",
+     "2"
+    ],
+    [
+     "-2",
+     "1"
+    ],
+    [
+     "-7",
+     "1"
+    ],
+    [
+     "0",
+     "1"
+    ],
+    [
+     "7",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_decimal_scale",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "squared",
+     "type": "decimal(38,17)"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "0.00000000000000000",
+     "1"
+    ],
+    [
+     "1.00000000000000000",
+     "1"
+    ],
+    [
+     "1.52415787526596568",
+     "1"
+    ],
+    [
+     "11.11111111088888889",
+     "1"
+    ],
+    [
+     "2.25000000150000000",
+     "1"
+    ],
+    [
+     "6.25000000000000000",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_decimal_sum",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "both",
+     "type": "decimal(13,2)"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "2"
+    ],
+    [
+     "0.10",
+     "1"
+    ],
+    [
+     "0.15",
+     "1"
+    ],
+    [
+     "13.25",
+     "1"
+    ],
+    [
+     "8.05",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_concat",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "tag",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     null,
+     "1"
+    ],
+    [
+     "a-Pro",
+     "1"
+    ],
+    [
+     "a-pro",
+     "1"
+    ],
+    [
+     "b-Lite",
+     "1"
+    ],
+    [
+     "b-lite",
+     "1"
+    ],
+    [
+     "c-Pro",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_simple_case",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "flag",
+     "type": "int"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "0",
+     "3"
+    ],
+    [
+     "1",
+     "3"
+    ]
+   ]
+  },
+  {
+   "id": "dim_upper_identifier",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "score",
+     "type": "bigint"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "-14",
+     "1"
+    ],
+    [
+     "0",
+     "1"
+    ],
+    [
+     "14",
+     "1"
+    ],
+    [
+     "2",
+     "2"
+    ],
+    [
+     "4",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "two_dimensions",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "sign",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "non",
+     "1"
+    ],
+    [
+     "a",
+     "pos",
+     "2"
+    ],
+    [
+     "b",
+     "non",
+     "1"
+    ],
+    [
+     "b",
+     "pos",
+     "1"
+    ],
+    [
+     "c",
+     "pos",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_in_list",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "3"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_between",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_not",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_is_not_null",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2"
+    ],
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_not_equal_null",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "filter_text_order",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_like",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_int_decimal_literal",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "2"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_date_text",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_timestamp_text",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "2"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "filter_timestamp_text",
+   "zone": "America/Los_Angeles",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "dim_decimal_wide_product",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "squared",
+     "type": "decimal(38,4)"
+    },
+    {
+     "name": "n",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "0.0001",
+     "1"
+    ],
+    [
+     "1.0000",
+     "1"
+    ],
+    [
+     "10000.0000",
+     "1"
+    ],
+    [
+     "1524157875323882023167215013565.4544",
+     "1"
+    ],
+    [
+     "6.2500",
+     "1"
+    ],
+    [
+     "9999999999998000000000.0001",
+     "1"
+    ]
+   ]
+  },
+  {
+   "id": "sum_decimal_wide_product",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(38,4)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "12653815873765425.2815"
+    ],
+    [
+     "b",
+     "0.4000"
+    ],
+    [
+     "c",
+     "-25.0000"
+    ]
+   ]
+  },
+  {
+   "id": "sum_decimal_30",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(38,2)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1234467890123456.14"
+    ],
+    [
+     "b",
+     "3.50"
+    ],
+    [
+     "c",
+     "100.00"
+    ]
+   ]
+  },
+  {
+   "id": "avg_decimal_30",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "decimal(34,6)"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "411489296707818.713333"
+    ],
+    [
+     "b",
+     "1.750000"
+    ],
+    [
+     "c",
+     "100.000000"
+    ]
+   ]
+  },
+  {
+   "id": "name_mixed_case",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "Grp",
+     "type": "string"
+    },
+    {
+     "name": "Total",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "1"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "sql_source",
+   "zone": "UTC",
+   "outcome": "rows",
+   "columns": [
+    {
+     "name": "grp",
+     "type": "string"
+    },
+    {
+     "name": "m",
+     "type": "bigint"
+    }
+   ],
+   "rows": [
+    [
+     "a",
+     "8"
+    ],
+    [
+     "b",
+     "1"
+    ],
+    [
+     "c",
+     "2"
+    ]
+   ]
+  },
+  {
+   "id": "version_1_1",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "definition",
+   "condition": "INVALID_METRIC_VIEW_YAML"
+  },
+  {
+   "id": "dimension_reference",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "definition",
+   "condition": "UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_GROUP_BY"
+  },
+  {
+   "id": "measure_over_dimension",
+   "zone": "UTC",
+   "outcome": "error",
+   "stage": "definition",
+   "condition": "UNSUPPORTED_FEATURE.LATERAL_COLUMN_ALIAS_IN_AGGREGATE_FUNC"
+  }
+ ]
+}

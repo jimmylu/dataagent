@@ -1,0 +1,17 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: SELECT recorded_on, occurred_at FROM calendar_events WHERE recorded_on >= DATE '2024-02-29'\nfilter: occurred_at < TIMESTAMP '2024-04-01 04:00:00'\ndimensions:\n  - name: instant\n    expr: occurred_at\n  - name: local_quarter\n    expr: DATE_TRUNC('quarter', CAST(occurred_at AT TIME ZONE 'America/New_York' AS DATE))\nmeasures:\n  - name: events\n    expr: COUNT(*)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "calendar_events", "columns": [
+        {"name": "recorded_on", "type": "date", "nullable": true},
+        {"name": "occurred_at", "type": "timestamp", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT local_quarter, MEASURE(events) AS events FROM sales_metrics WHERE instant >= TIMESTAMPTZ '2024-03-31 00:00:00-04:00' GROUP BY local_quarter"
+}

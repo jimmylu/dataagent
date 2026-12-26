@@ -1,0 +1,27 @@
+id = "020-business-metric-parity"
+status = "implemented"
+
+[[acceptance]]
+id = "H2001"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_business_metrics"
+
+[[acceptance]]
+id = "H2002"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_business_models"
+
+[[acceptance]]
+id = "H2003"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_without_execution"
+
+[[acceptance]]
+id = "H2004"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H2005"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "rejects_lossy_business_metrics"

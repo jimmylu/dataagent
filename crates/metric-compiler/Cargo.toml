@@ -1,0 +1,22 @@
+[package]
+name = "metric-compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+datafusion = { version = "=55.2.0", default-features = false, features = ["sql", "recursive_protection", "string_expressions"] }
+
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+yaml-rust2 = { version = "0.13.2", default-features = false }
+
+[dev-dependencies]
+mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

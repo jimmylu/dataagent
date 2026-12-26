@@ -1,0 +1,37 @@
+id = "009-decimal-semantics"
+status = "implemented"
+
+[[acceptance]]
+id = "H901"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "checks_decimal_types_and_provider_schema"
+
+[[acceptance]]
+id = "H902"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "aggregates_exact_values_for_both_sources"
+
+[[acceptance]]
+id = "H903"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "rounds_before_grouping_and_summing"
+
+[[acceptance]]
+id = "H904"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "compares_fixed_point_literals_exactly"
+
+[[acceptance]]
+id = "H905"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "checks_final_precision_after_cancellation"
+
+[[acceptance]]
+id = "H906"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_semantics.rs"
+test_name = "rejects_lossy_literals_and_mixed_types"
+
+[[acceptance]]
+id = "H907"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_decimal_semantics"

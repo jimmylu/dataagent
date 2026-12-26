@@ -1,0 +1,38 @@
+id = "063-catalog-acceptance"
+status = "implemented"
+
+[[acceptance]]
+id = "H6301"
+test_file = "crates/metric-cli/tests/catalog/acceptance/end_to_end.rs"
+test_name = "stock_detail_end_to_end"
+pending = false
+
+[[acceptance]]
+id = "H6302"
+test_file = "crates/metric-cli/tests/catalog/acceptance/upgrade.rs"
+test_name = "packaged_upgrade_and_restore"
+pending = false
+
+[[acceptance]]
+id = "H6303"
+test_file = "crates/metric-cli/tests/catalog/acceptance/scale.rs"
+test_name = "catalog_scale"
+pending = false
+
+[[acceptance]]
+id = "H6304"
+test_file = "crates/metric-cli/tests/catalog/acceptance/isolation.rs"
+test_name = "fault_isolation"
+pending = false
+
+[[acceptance]]
+id = "H6305"
+test_file = "crates/metric-cli/tests/catalog/acceptance/observability.rs"
+test_name = "audit_and_status"
+pending = false
+
+[[acceptance]]
+id = "H6306"
+test_file = "crates/metric-cli/tests/catalog/acceptance/boundary.rs"
+test_name = "external_integrations_stay_optional"
+pending = false

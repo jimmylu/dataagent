@@ -1,0 +1,22 @@
+id = "054-doris-metadata-discovery"
+status = "implemented"
+
+[[acceptance]]
+id = "H5401"
+test_file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+test_name = "register_cli"
+
+[[acceptance]]
+id = "H5402"
+test_file = "crates/metric-doris/src/metadata.rs"
+test_name = "metadata_contract"
+
+[[acceptance]]
+id = "H5403"
+test_file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+test_name = "register_permissions"
+
+[[acceptance]]
+id = "H5404"
+test_file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+test_name = "register_table"

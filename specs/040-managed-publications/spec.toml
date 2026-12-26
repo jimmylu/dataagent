@@ -1,0 +1,22 @@
+id = "040-managed-publications"
+status = "implemented"
+
+[[acceptance]]
+id = "H4001"
+test_file = "crates/metric-cli/tests/catalog.rs"
+test_name = "managed_mode"
+
+[[acceptance]]
+id = "H4002"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "preflight_all_queries"
+
+[[acceptance]]
+id = "H4003"
+test_file = "crates/metric-cli/tests/catalog/managed.rs"
+test_name = "managed_inventory"
+
+[[acceptance]]
+id = "H4004"
+test_file = "crates/metric-api/src/catalog/managed.rs"
+test_name = "reader_limits_map_to_resource_limit"

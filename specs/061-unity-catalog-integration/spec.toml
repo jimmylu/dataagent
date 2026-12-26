@@ -1,0 +1,38 @@
+id = "061-unity-catalog-integration"
+status = "implemented"
+
+[[acceptance]]
+id = "H6101"
+test_file = "crates/metric-providers/src/unity/record.rs"
+test_name = "unity_records"
+pending = false
+
+[[acceptance]]
+id = "H6102"
+test_file = "crates/metric-providers/tests/transport.rs"
+test_name = "transport_wire"
+pending = false
+
+[[acceptance]]
+id = "H6103"
+test_file = "crates/metric-providers/tests/unity.rs"
+test_name = "unity_mapping"
+pending = false
+
+[[acceptance]]
+id = "H6104"
+test_file = "crates/metric-providers/src/config.rs"
+test_name = "unity_config"
+pending = false
+
+[[acceptance]]
+id = "H6105"
+test_file = "crates/metric-cli/tests/catalog/governance/external/unity.rs"
+test_name = "unity_entries"
+pending = false
+
+[[acceptance]]
+id = "H6106"
+test_file = "crates/metric-cli/tests/catalog/governance/external/unity.rs"
+test_name = "unity_live"
+pending = false

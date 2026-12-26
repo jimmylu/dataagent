@@ -1,0 +1,27 @@
+id = "036-fixed-grain-share"
+status = "implemented"
+
+[[acceptance]]
+id = "H3601"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_fixed_grain"
+
+[[acceptance]]
+id = "H3602"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "fixed_grain_compile_contract"
+
+[[acceptance]]
+id = "H3603"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "fixed_grain_candidates"
+
+[[acceptance]]
+id = "H3604"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H3605"
+test_file = "crates/metric-cli/tests/query/business.rs"
+test_name = "fixed_grain_queries"

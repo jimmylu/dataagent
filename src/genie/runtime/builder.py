@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from deepagents import create_deep_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
-from langchain.agents.middleware.types import AgentMiddleware, ModelRequest, ModelResponse
+from langchain.agents.middleware import (
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+)
+from langchain.agents.middleware.types import (
+    AgentMiddleware,
+    ModelRequest,
+    ModelResponse,
+)
 from langchain_core.language_models import BaseChatModel
 
 from genie.agents.definition import AgentDefinition
@@ -13,6 +21,7 @@ from genie.runtime.prompts import system_prompt
 from genie.runtime.services import Services
 from genie.semantic.context import select_context
 from genie.tools.sql_tools import build_tools
+
 
 class RestrictTools(AgentMiddleware):
     """Let the model see only the named tools.

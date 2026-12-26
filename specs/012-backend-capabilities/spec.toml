@@ -1,0 +1,42 @@
+id = "012-backend-capabilities"
+status = "implemented"
+
+[[acceptance]]
+id = "H1201"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "assesses_compiled_queries_without_scanning_or_mutating"
+
+[[acceptance]]
+id = "H1202"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "tracks_required_columns_and_query_shape"
+
+[[acceptance]]
+id = "H1203"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "distinguishes_checked_division_from_aggregate_ratios"
+
+[[acceptance]]
+id = "H1204"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "preserves_decimal_contracts_across_stages"
+
+[[acceptance]]
+id = "H1205"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "scopes_doris_hints_to_matching_evidence"
+
+[[acceptance]]
+id = "H1206"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "distinguishes_lost_inputs_from_lossy_operations"
+
+[[acceptance]]
+id = "H1207"
+test_file = "crates/metric-compiler/src/backend/tests.rs"
+test_name = "combines_paths_by_evidence_and_policy"
+
+[[acceptance]]
+id = "H1208"
+test_file = "crates/metric-compiler/tests/backend_capabilities.rs"
+test_name = "keeps_weighted_price_results_and_compile_contract"

@@ -1,0 +1,8 @@
+version: 0.1
+source: SELECT region, amount FROM main.shop.orders WHERE qty / 2 > 1
+dimensions:
+  - name: region
+    expr: region
+measures:
+  - name: revenue
+    expr: SUM(amount)

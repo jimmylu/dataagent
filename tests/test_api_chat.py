@@ -610,7 +610,7 @@ def test_only_one_turn_runs_at_a_time(chat):
     gate = Gate()
     models.append(GatedChatModel(replies=[AIMessage(content="答案")], gate=gate))
     session_id = new_session(c, headers=BOB)
-    thread, collected, failure = start_turn_in_background(c, session_id, "问题一")
+    thread, _collected, failure = start_turn_in_background(c, session_id, "问题一")
     wait_until(lambda: chat.app.state.platform.chat.is_running(session_id))
 
     second = c.post(f"{SESSIONS}/{session_id}/messages", json={"question": "问题二"}, headers=BOB)

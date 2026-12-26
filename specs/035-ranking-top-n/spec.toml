@@ -1,0 +1,27 @@
+id = "035-ranking-top-n"
+status = "implemented"
+
+[[acceptance]]
+id = "H3501"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_ranking"
+
+[[acceptance]]
+id = "H3502"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "ranking_compile_contract"
+
+[[acceptance]]
+id = "H3503"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "ranking_candidates"
+
+[[acceptance]]
+id = "H3504"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H3505"
+test_file = "crates/metric-cli/tests/query/business.rs"
+test_name = "ranking_queries"

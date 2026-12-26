@@ -1,0 +1,32 @@
+id = "017-aggregate-scalar-expressions"
+status = "implemented"
+
+[[acceptance]]
+id = "H1701"
+test_file = "crates/metric-compiler/tests/sql_source/aggregate_scalars.rs"
+test_name = "aggregate_scalars_at_query_grain"
+
+[[acceptance]]
+id = "H1702"
+test_file = "crates/metric-compiler/tests/sql_source/aggregate_scalars.rs"
+test_name = "aggregate_scalars_choose_results"
+
+[[acceptance]]
+id = "H1703"
+test_file = "crates/metric-compiler/tests/sql_source/aggregate_scalars.rs"
+test_name = "rejects_invalid_aggregate_scalars"
+
+[[acceptance]]
+id = "H1704"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_aggregate_scalars"
+
+[[acceptance]]
+id = "H1705"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_aggregate_scalars"
+
+[[acceptance]]
+id = "H1706"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"

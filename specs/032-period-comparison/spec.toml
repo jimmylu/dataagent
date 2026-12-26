@@ -1,0 +1,27 @@
+id = "032-period-comparison"
+status = "implemented"
+
+[[acceptance]]
+id = "H3201"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_period_comparison"
+
+[[acceptance]]
+id = "H3202"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "period_compile_contract"
+
+[[acceptance]]
+id = "H3203"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "period_candidates"
+
+[[acceptance]]
+id = "H3204"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H3205"
+test_file = "crates/metric-cli/tests/query/business.rs"
+test_name = "period_queries"

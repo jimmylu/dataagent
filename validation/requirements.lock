@@ -1,0 +1,4 @@
+datafusion==55.0.0
+pyarrow==26.0.1
+PyYAML==6.0.4
+typing_extensions==4.16.0

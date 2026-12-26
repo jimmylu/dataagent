@@ -1,0 +1,27 @@
+id = "034-rolling-window"
+status = "implemented"
+
+[[acceptance]]
+id = "H3401"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_rolling"
+
+[[acceptance]]
+id = "H3402"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "rolling_compile_contract"
+
+[[acceptance]]
+id = "H3403"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "rolling_candidates"
+
+[[acceptance]]
+id = "H3404"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H3405"
+test_file = "crates/metric-cli/tests/query/business.rs"
+test_name = "rolling_queries"

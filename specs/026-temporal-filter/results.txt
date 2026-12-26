@@ -1,0 +1,63 @@
+filter_quarter local=Rows([[Some("2024-01-01"), Some("2")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `local_quarter`, a0 AS `events` FROM (SELECT g0, COUNT(*) AS a0 FROM (SELECT CAST(DATE_TRUNC(CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE), 'quarter') AS DATE) AS g0 FROM `calendar_events` AS t0 WHERE (t0.`recorded_on` >= CAST(? AS DATE)) AND (t0.`occurred_at` < CAST(? AS DATETIME(6))) AND (t0.`occurred_at` >= CAST(? AS DATETIME(6)))) AS src GROUP BY g0) AS agg params=[Utf8("America/New_York"), Date32("2024-02-29"), TimestampMicrosecond(1711944000000000, Some("UTC")), TimestampMicrosecond(1711857600000000, Some("UTC"))]
+filter_bucket local=Rows([[Some("2024-01-01"), Some("2")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `local_quarter`, a0 AS `events` FROM (SELECT g0, COUNT(*) AS a0 FROM (SELECT CAST(DATE_TRUNC(CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE), 'quarter') AS DATE) AS g0 FROM `calendar_events` AS t0 WHERE (t0.`recorded_on` >= CAST(? AS DATE)) AND (CAST(DATE_TRUNC(CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE), 'quarter') AS DATE) = CAST(? AS DATE)) AND (t0.`occurred_at` >= CAST(? AS DATETIME(6)))) AS src GROUP BY g0) AS agg params=[Utf8("America/New_York"), Date32("2024-02-29"), Utf8("America/New_York"), Date32("2024-01-01"), TimestampMicrosecond(1711857600000000, Some("UTC"))]
+filter_group_empty local=Rows([]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `local_quarter`, a0 AS `events` FROM (SELECT g0, COUNT(*) AS a0 FROM (SELECT CAST(DATE_TRUNC(CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE), 'quarter') AS DATE) AS g0 FROM `calendar_events` AS t0 WHERE (t0.`recorded_on` >= CAST(? AS DATE)) AND (CAST(DATE_TRUNC(CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE), 'quarter') AS DATE) = CAST(? AS DATE)) AND (t0.`occurred_at` >= CAST(? AS DATETIME(6)))) AS src GROUP BY g0) AS agg params=[Utf8("America/New_York"), Date32("2024-02-29"), Utf8("America/New_York"), Date32("2024-01-01"), TimestampMicrosecond(1711944000000000, Some("UTC"))]
+filter_negative local=Rows([[Some("1")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ a0 AS `total` FROM (SELECT COUNT(DISTINCT v0) AS a0 FROM (SELECT t0.`occurred_at` AS v0 FROM `calendar_events` AS t0 WHERE (t0.`occurred_at` = CAST(? AS DATETIME(6)))) AS src) AS agg params=[TimestampMicrosecond(-1, Some("UTC"))]
+filter_leap local=Rows([[Some("1")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ a0 AS `total` FROM (SELECT COUNT(DISTINCT v0) AS a0 FROM (SELECT t0.`occurred_at` AS v0 FROM `calendar_events` AS t0 WHERE (t0.`recorded_on` = CAST(? AS DATE))) AS src) AS agg params=[Date32("2024-02-29")]
+filter_empty local=Rows([[Some("0")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ a0 AS `total` FROM (SELECT COUNT(DISTINCT v0) AS a0 FROM (SELECT t0.`occurred_at` AS v0 FROM `calendar_events` AS t0 WHERE ((t0.`occurred_at` >= CAST(? AS DATETIME(6))) AND (t0.`occurred_at` < CAST(? AS DATETIME(6))))) AS src) AS agg params=[TimestampMicrosecond(1711944000000000, Some("UTC")), TimestampMicrosecond(1711944000000000, Some("UTC"))]
+filter_spring local=Rows([[Some("2024-03-10"), Some("3")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `business_day`, a0 AS `instants` FROM (SELECT g0, COUNT(DISTINCT v0) AS a0 FROM (SELECT CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) AS g0, t0.`occurred_at` AS v0 FROM `temporal_events` AS t0 WHERE ((t0.`occurred_at` >= CAST(? AS DATETIME(6))) AND (t0.`occurred_at` < CAST(? AS DATETIME(6))))) AS src GROUP BY g0) AS agg ORDER BY `business_day` IS NULL ASC, `business_day` ASC params=[Utf8("America/New_York"), TimestampMicrosecond(1710046800000000, Some("UTC")), TimestampMicrosecond(1710129600000000, Some("UTC"))]
+filter_spring_day local=Rows([[Some("2024-03-10"), Some("3")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `business_day`, a0 AS `instants` FROM (SELECT g0, COUNT(DISTINCT v0) AS a0 FROM (SELECT CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) AS g0, t0.`occurred_at` AS v0 FROM `temporal_events` AS t0 WHERE (CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) = CAST(? AS DATE))) AS src GROUP BY g0) AS agg ORDER BY `business_day` IS NULL ASC, `business_day` ASC params=[Utf8("America/New_York"), Utf8("America/New_York"), Date32("2024-03-10")]
+filter_fall local=Rows([[Some("2024-11-03"), Some("4")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `business_day`, a0 AS `instants` FROM (SELECT g0, COUNT(DISTINCT v0) AS a0 FROM (SELECT CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) AS g0, t0.`occurred_at` AS v0 FROM `temporal_events` AS t0 WHERE ((t0.`occurred_at` >= CAST(? AS DATETIME(6))) AND (t0.`occurred_at` < CAST(? AS DATETIME(6))))) AS src GROUP BY g0) AS agg ORDER BY `business_day` IS NULL ASC, `business_day` ASC params=[Utf8("America/New_York"), TimestampMicrosecond(1730606400000000, Some("UTC")), TimestampMicrosecond(1730696400000000, Some("UTC"))]
+filter_fall_day local=Rows([[Some("2024-11-03"), Some("4")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `business_day`, a0 AS `instants` FROM (SELECT g0, COUNT(DISTINCT v0) AS a0 FROM (SELECT CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) AS g0, t0.`occurred_at` AS v0 FROM `temporal_events` AS t0 WHERE (CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) = CAST(? AS DATE))) AS src GROUP BY g0) AS agg ORDER BY `business_day` IS NULL ASC, `business_day` ASC params=[Utf8("America/New_York"), Utf8("America/New_York"), Date32("2024-11-03")]
+filter_repeat local=Rows([[Some("2024-11-03"), Some("2")], [None, Some("0")]]) sql=SELECT /*+ SET_VAR(enable_strict_cast=true) */ g0 AS `business_day`, a0 AS `instants` FROM (SELECT g0, COUNT(DISTINCT v0) AS a0 FROM (SELECT CAST(CONVERT_TZ(t0.`occurred_at`, '+00:00', ?) AS DATE) AS g0, t0.`occurred_at` AS v0 FROM `temporal_events` AS t0 WHERE (((t0.`occurred_at` = CAST(? AS DATETIME(6))) OR (t0.`occurred_at` = CAST(? AS DATETIME(6)))) OR (t0.`occurred_at` IS NULL))) AS src GROUP BY g0) AS agg ORDER BY `business_day` IS NULL ASC, `business_day` ASC params=[Utf8("America/New_York"), TimestampMicrosecond(1730611800000000, Some("UTC")), TimestampMicrosecond(1730615400000000, Some("UTC"))]
+column=local_quarter MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=events MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_quarter Doris [[Some("2024-01-01"), Some("2")]]
+filter_quarter WIRE_MISMATCH [Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: true }] validated=[Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: false }]
+filter_quarter MATCH
+column=local_quarter MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=events MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_bucket Doris [[Some("2024-01-01"), Some("2")]]
+filter_bucket WIRE_MISMATCH [Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: true }] validated=[Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: false }]
+filter_bucket MATCH
+column=local_quarter MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=events MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_group_empty Doris []
+filter_group_empty WIRE_MISMATCH [Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: true }] validated=[Column { name: "local_quarter", data_type: "date", nullable: true }, Column { name: "events", data_type: "int64", nullable: false }]
+filter_group_empty MATCH
+column=total MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_negative Doris [[Some("1")]]
+filter_negative WIRE_MISMATCH [Column { name: "total", data_type: "int64", nullable: true }] validated=[Column { name: "total", data_type: "int64", nullable: false }]
+filter_negative MATCH
+column=total MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_leap Doris [[Some("1")]]
+filter_leap WIRE_MISMATCH [Column { name: "total", data_type: "int64", nullable: true }] validated=[Column { name: "total", data_type: "int64", nullable: false }]
+filter_leap MATCH
+column=total MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_empty Doris [[Some("0")]]
+filter_empty WIRE_MISMATCH [Column { name: "total", data_type: "int64", nullable: true }] validated=[Column { name: "total", data_type: "int64", nullable: false }]
+filter_empty MATCH
+column=business_day MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=instants MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_spring Doris [[Some("2024-03-10"), Some("3")]]
+filter_spring WIRE_MISMATCH [Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: true }] validated=[Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: false }]
+filter_spring MATCH
+column=business_day MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=instants MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_spring_day Doris [[Some("2024-03-10"), Some("3")]]
+filter_spring_day WIRE_MISMATCH [Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: true }] validated=[Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: false }]
+filter_spring_day MATCH
+column=business_day MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=instants MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_fall Doris [[Some("2024-11-03"), Some("4")]]
+filter_fall WIRE_MISMATCH [Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: true }] validated=[Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: false }]
+filter_fall MATCH
+column=business_day MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=instants MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_fall_day Doris [[Some("2024-11-03"), Some("4")]]
+filter_fall_day WIRE_MISMATCH [Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: true }] validated=[Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: false }]
+filter_fall_day MATCH
+column=business_day MYSQL_TYPE_DATE length=10 scale=0 flags=ColumnFlags(0x0)
+column=instants MYSQL_TYPE_LONGLONG length=20 scale=0 flags=ColumnFlags(0x0)
+filter_repeat Doris [[Some("2024-11-03"), Some("2")], [None, Some("0")]]
+filter_repeat WIRE_MISMATCH [Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: true }] validated=[Column { name: "business_day", data_type: "date", nullable: true }, Column { name: "instants", data_type: "int64", nullable: false }]
+filter_repeat MATCH

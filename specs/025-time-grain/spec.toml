@@ -1,0 +1,32 @@
+id = "025-time-grain"
+status = "implemented"
+
+[[acceptance]]
+id = "H2501"
+test_file = "crates/metric-compiler/tests/sql_source/time_grain.rs"
+test_name = "executes_time_grain"
+
+[[acceptance]]
+id = "H2502"
+test_file = "crates/metric-compiler/tests/sql_source/time_grain.rs"
+test_name = "rejects_invalid_time_grain"
+
+[[acceptance]]
+id = "H2503"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_time_grain"
+
+[[acceptance]]
+id = "H2504"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_time_grain"
+
+[[acceptance]]
+id = "H2505"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "checks_time_grain"
+
+[[acceptance]]
+id = "H2506"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"

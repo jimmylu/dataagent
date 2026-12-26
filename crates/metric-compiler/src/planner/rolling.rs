@@ -1,0 +1,113 @@
+use datafusion::arrow::compute::kernels::cast_utils::Parser;
+use datafusion::arrow::datatypes::Date32Type;
+use datafusion::common::{JoinType, ScalarValue};
+use datafusion::logical_expr::{Expr, expr_fn::when, lit};
+use datafusion::prelude::DataFrame;
+
+use super::{Aggregates, calendar::BusinessDays, exact_column};
+use crate::definition::BoundDefinition;
+use crate::query::{BoundQuery, MeasureMode, Output, RollingWindow};
+use crate::{CompileError, ErrorCode, Stage};
+
+fn invalid() -> CompileError {
+    CompileError::new(
+        ErrorCode::InvalidQuery,
+        Stage::QueryBind,
+        "/query",
+        "滚动窗口需要单表、一个业务日、有效日期范围及 SUM 或 COUNT DISTINCT 度量",
+    )
+}
+
+fn start(day: &Expr, width: RollingWindow) -> Expr {
+    day.clone() - lit(width.interval())
+}
+
+fn conditional(mut expr: Expr, predicate: Option<Expr>) -> Result<Expr, CompileError> {
+    let input = match &mut expr {
+        Expr::Cast(result) => {
+            let Expr::AggregateFunction(sum) = result.expr.as_mut() else {
+                return Err(invalid());
+            };
+            if sum.func.name() != "sum" {
+                return Err(invalid());
+            }
+            let [Expr::Cast(wide)] = sum.params.args.as_mut_slice() else {
+                return Err(invalid());
+            };
+            wide.expr.as_mut()
+        }
+        Expr::AggregateFunction(count) if count.func.name() == "count" && count.params.distinct => {
+            count.params.args.first_mut().ok_or_else(invalid)?
+        }
+        _ => return Err(invalid()),
+    };
+    if let Some(condition) = predicate {
+        *input = when(condition, input.clone())
+            .end()
+            .map_err(CompileError::planner)?;
+    }
+    Ok(expr)
+}
+
+pub(super) fn build(
+    frame: DataFrame,
+    definition: &BoundDefinition,
+    query: &BoundQuery,
+    longest: RollingWindow,
+    aggregates: &mut Aggregates,
+) -> Result<DataFrame, CompileError> {
+    let BusinessDays {
+        key,
+        filter,
+        first,
+        last,
+    } = BusinessDays::bind(definition, query).ok_or_else(invalid)?;
+    let lower = first.checked_sub(longest.offset()).ok_or_else(invalid)?;
+    if lower < Date32Type::parse("0001-01-01").ok_or_else(invalid)? {
+        return Err(invalid());
+    }
+    let day = exact_column("METRIC_DAY");
+    let mut outputs = Vec::new();
+    for output in &query.outputs {
+        match output {
+            Output::Dimension { name, .. } => outputs.push(day.clone().alias(name)),
+            Output::Measure {
+                measure,
+                mode,
+                name,
+            } => {
+                let predicate = match mode {
+                    MeasureMode::Plain => Some(key.clone().eq(day.clone())),
+                    MeasureMode::Rolling(days) if *days == longest => None,
+                    MeasureMode::Rolling(days) => Some(key.clone().gt_eq(start(&day, *days))),
+                    _ => return Err(invalid()),
+                };
+                let value = definition.measures[*measure].value.expr.clone();
+                outputs.push(
+                    aggregates
+                        .project(conditional(value, predicate)?)?
+                        .alias(name),
+                );
+            }
+        }
+    }
+    let days = frame
+        .clone()
+        .filter(filter.clone())
+        .and_then(|frame| frame.aggregate(vec![key.clone().alias("METRIC_DAY")], vec![]))
+        .map_err(CompileError::planner)?;
+    let bound = |day| lit(ScalarValue::Date32(Some(day)));
+    let range = key
+        .clone()
+        .gt_eq(bound(lower))
+        .and(key.clone().lt_eq(bound(last)));
+    let history = frame.filter(range).map_err(CompileError::planner)?;
+    let window = key
+        .clone()
+        .gt_eq(start(&day, longest))
+        .and(key.clone().lt_eq(day.clone()));
+    days.join_on(history, JoinType::Inner, [window])
+        .and_then(|frame| frame.aggregate(vec![day], std::mem::take(&mut aggregates.expressions)))
+        .and_then(|frame| frame.select(outputs))
+        .map_err(CompileError::planner)
+}

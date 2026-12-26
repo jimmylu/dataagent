@@ -1,0 +1,20 @@
+id = "057-dynamic-source-binding"
+status = "draft"
+
+[[acceptance]]
+id = "H5701"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "registered_plan_policy"
+pending = false
+
+[[acceptance]]
+id = "H5702"
+test_file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+test_name = "registered_permissions"
+pending = false
+
+[[acceptance]]
+id = "H5703"
+test_file = "crates/metric-cli/tests/catalog/governance/registration.rs"
+test_name = "registered_execution"
+pending = false

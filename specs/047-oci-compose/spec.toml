@@ -1,0 +1,42 @@
+id = "047-oci-compose"
+status = "implemented"
+
+[[acceptance]]
+id = "H4701"
+test_file = "scripts/check_split.py"
+test_name = "test_config_files"
+
+[[acceptance]]
+id = "H4702"
+test_file = "scripts/check_compose.py"
+test_name = "check_runtime"
+
+[[acceptance]]
+id = "H4703"
+test_file = "scripts/check_compose.py"
+test_name = "check_rejections"
+
+[[acceptance]]
+id = "H4704"
+test_file = "scripts/check_compose.py"
+test_name = "publish"
+
+[[acceptance]]
+id = "H4705"
+test_file = "scripts/check_compose.py"
+test_name = "test_lifecycle"
+
+[[acceptance]]
+id = "H4706"
+test_file = "scripts/test_harness.py"
+test_name = "test_client_package"
+
+[[acceptance]]
+id = "H4707"
+test_file = "scripts/test_harness.py"
+test_name = "test_package_licenses"
+
+[[acceptance]]
+id = "H4708"
+test_file = "scripts/check_compose.py"
+test_name = "build"
