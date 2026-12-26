@@ -6,7 +6,20 @@
 
 ## 0. 结论速览
 
-（调研进行中，边看边补）
+> 范围说明：本速览与第 11 节只基于已巡检的第 1、2 节（Genie / Genie Agents）。第 3—10 节（Metric view、Catalog、Genie Code、SQL Editor、Dashboards、AI/ML、权限）**因调研期间 Mac 屏幕锁定未能巡检**，见第 13 节；相关结论待补。
+
+1. **事实**：Genie 的资产在界面上叫 `Genie Agent`，入口是侧栏 Analytics → Genie Agents（`/genie`），详情 URL 仍是 `/genie/rooms/<id>`。Databricks 用横幅把 **Genie One** 定位成「面向业务团队的 AI 同事，跨 agent、dashboard、文档的统一对话入口」。
+2. **事实**：agent 的知识上下文是「资产 + 字段级元数据」两层。Resources → Knowledge 里表与 metric view **平级**；点进单资产配置后，metric view 被拆成 **Measures** 与 **Fields** 两组分别治理，字段级有 description、`Synonyms`、`Format assistance`、`Entity matching` 四类标签。
+3. **事实**：Genie 消费 metric view 的方式是生成 `MEASURE(`度量名`)` 的 SQL，自己不写聚合；owner 的 Examples 却直接对物理表写普通聚合 SQL（示例与 metric view 可以脱节）。
+4. **事实**：Instructions 只有一个自由文本 Markdown 编辑器（`General instructions`），口径、数据限制、时间约定全靠人写；没有字段化表单。
+5. **事实**：Examples 分 `QUERY` / `MEASURE` / `JOIN` 三类，分别对应「整问 SQL / 单指标口径 / 表关联条件」。
+6. **事实**：答案呈现是 `Thought process`（自然语言步骤 + 显式列出命中的数据资产）→ 自然语言正文 → 结果表卡片（下载、加看板、`Show code`）→ 自动可视化 → 反馈行。**没有**独立的「口径说明」区块，也没有置信度提示。
+7. **事实**：反馈行除 `Yes` / `No` 外还有 `Request Review` 与 `Diagnose with Genie Code`，答错的会话可以直接进复核/诊断闭环。
+8. **事实**：评测门槛是「≥5 道基准题 + 基准准确率 ≥80%」，做成产品内的三段进度条 **Prepare context → Evaluation → Ready**（`Agent trust phases`），每段带门槛与推荐动作，另有三个 `Assisted …` 向导。
+9. **事实**：一道基准题 = 问题 + 自然语言评估标准（rubric）+ 可选 ground truth SQL；Run details 里每题一个评分标签（见到 `Good`，带铅笔可人工改判），汇总成 `N / N correct (%)`。
+10. **事实**：Monitor 的 `Activity digest` 四个指标是 Total questions / Unique users / Thumbs up / Thumbs down（带环比）；`Question history` 按 Conversation type / Rating / Request / User / Status 筛选。
+11. **事实**：拒答没有结构化机制——owner 把「无法计算的口径要说明并给替代分析」写进 instructions；基准里这样答的「毛利率」题被判 `Good`。
+12. **事实**：agent 绑定一个 SQL Warehouse（`Serverless Starter Warehouse`）；Chat 支持附件（CSV、XLSX）；`Connectors` 接外部应用（见到 Slack、Google Drive 图标）。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -109,7 +122,22 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 - 未验证：Genie 遇到歧义问题时是否反问澄清；答错时的原文呈现；`Status` 的枚举值。
 
 
-### 1.5 权限角色（待补）
+### 1.5 权限角色（只看到入口，角色名未验证）
+
+**事实**
+- agent 详情页顶栏有 `Configure / Share` 切换，**Share 就是权限入口**（未展开）。
+- Agent Overview 的 Ready 阶段文案是 `Your agent is ready to share with other users. Monitor usage to add benchmarks and context.`——「可分享」是评测流程的终点，评测与权限挂钩。
+- 编辑者动作的存在说明至少有两类能力：Resources 每项有 `Remove` / `Configure`，Examples 有 `Edit example`，Instructions 有 `Save`，Benchmark 有 `Add benchmark` / `Delete evaluation run`；而 Chat 视图只有提问与附件。
+- 列表页有 `Owned by me` 筛选；行尾有 `Favorite` 开关与 `Preview` 按钮。
+- Monitor → Question history 有 `User` 列与 `User` 筛选，平台按用户记录使用。
+
+**推断**
+- 存在「可编辑」与「只提问」两类角色；具体角色名、是否还有「可管理/可运行」等中间档未验证。
+
+**未验证**
+- Share 面板里的角色名称与权限粒度（对象级 / 行级 / 列级）。
+- Genie One 用户能看到哪些 agent（是否有独立的「可使用」授权）。
+- `Data Room actions`（⋮）菜单里的动作；`New` 下拉菜单项。
 
 ### 1.6 评测 / 基准 / 监控（事实）
 
@@ -154,24 +182,152 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 3. Metric view
 
+（未巡检：调研期间 Mac 屏幕锁定，`orca computer` 返回 `screen_locked`，见第 13 节。）
+
 ## 4. Genie Code
+
+（未巡检：同第 3 节。）
 
 ## 5. Catalog
 
+（未巡检：同第 3 节。）
+
 ## 6. SQL Editor / Queries / Query History
+
+（未巡检：同第 3 节。）
 
 ## 7. Dashboards
 
+（未巡检：同第 3 节。）
+
 ## 8. AI/ML
+
+（未巡检：同第 3 节。）
 
 ## 9. 其余入口
 
+（未巡检：同第 3 节。）
+
 ## 10. 权限与身份
+
+（未巡检：同第 3 节。按硬规则不进入 Verify identity、账户设置、计费、身份相关入口。）
 
 ## 11. 对标建议（P0 / P1 / P2）
 
+> 依据：只来自第 1、2 节的已巡检事实（第 3—10 节未巡检）。每条写「借鉴什么 → 对我们的含义」；我方判断标「推断」。
+
+### P0（目录两类资产 tables + metric_view；Genie One 零 SQL 问数）
+
+1. **借鉴**：Genie 把 metric view 与表在 Knowledge 里平级，但配置时拆成 **Measures** 与 **Fields** 两组，字段级有 description、`Synonyms`、`Format assistance`、`Entity matching`。
+   **对我们的含义**：目录只保留 `tables` 与 `metric_view` 时，metric_view 详情不能只列列名与类型；应按「度量 / 维度」分组，每个度量与维度至少有 description 与同义词两个字段位。这是「口径来自受治理的 metric view」的前提——治理的最小单位是度量/维度级元数据，而不是资产级注释。
+   *注：这是从 Genie 侧的单资产配置页看到的；Catalog 侧 metric view 详情页未巡检，Databricks 是否在目录里也这样分组未验证。*
+
+2. **借鉴**：Genie 对 metric view 提问时生成 `MEASURE(...)` SQL，不自己写聚合；但 owner 的 Examples 直接对物理表写普通聚合 SQL。
+   **对我们的含义**：零 SQL 问数要让 agent 只能引用度量名，聚合由 metric view 定义决定。我方需要一条可检查的规则（推断）：生成 SQL 或示例 SQL 里出现对 metric_view 底层表的聚合，即视为口径越界。Databricks 侧未看到这类校验。
+
+3. **借鉴**：答案的 `Thought process` 显式列出命中的数据资产（`Found relevant data` + 资产名），步骤是自然语言；答案里没有独立的口径区块。
+   **对我们的含义**：Genie One 视图不暴露 SQL，但应把「用了哪个 agent、哪些资产、哪些度量」做成答案里的结构化引用，而不只是自然语言里提一句。这与我们「已确认的语义差异必须在产品里可见、不得静默降级」是同一类要求：口径信息要有固定位置。
+
+4. **借鉴**：平台给内置度量（`count`）自动生成了描述。
+   **对我们的含义**：metric_view 接入目录时，缺 description 的度量/维度由平台生成草稿描述并标「自动生成，待确认」，降低治理起步成本。（我方设计，推断。）
+
+### P1（评测、监控、反馈闭环）
+
+5. **借鉴**：评测门槛做成产品内的阶段进度条 **Prepare context → Evaluation → Ready**，每段有门槛与推荐动作；门槛是「≥5 题 + ≥80%」。
+   **对我们的含义**：60 题 ≥90% 是验收门槛；产品里可以先展示一个轻量的「上下文准备度」（instructions、示例、基准题覆盖），不必等评测跑完才有反馈。
+
+6. **借鉴**：一道基准题 = 问题 + 自然语言评估标准 + 可选 ground truth SQL；Run details 里每题一个评分标签（`Good`），带铅笔可人工改判。
+   **对我们的含义**：评测记录保留「判分依据」与「人工改判」，让 60 题结果可追溯；评估标准写成可判定的句子。
+
+7. **借鉴**：反馈行 `Yes` / `No` 之外有 `Request Review` 与 `Diagnose with Genie Code`。
+   **对我们的含义**：点踩之后要有复核入口；问数页的错误反馈不应止于一个计数。
+
+8. **借鉴**：Monitor 的 `Activity digest` 四指标（Total questions / Unique users / Thumbs up / Thumbs down，带环比）与 `Question history` 的多维筛选。
+   **对我们的含义**：监控页至少这四个指标；Thumbs up / down 与我们已有的反馈对应。
+
+9. **借鉴**：Examples 分 `QUERY` / `MEASURE` / `JOIN` 三类。
+   **对我们的含义**：示例按「整问 SQL / 单指标口径 / 表关联」分类治理；`JOIN` 对应我们的表间关联约定。
+
+10. **借鉴**：Instructions 是单一自由文本，owner 自己分节写了「指标口径 / 数据限制 / 时间约定 / 关联约定」。
+    **对我们的含义**：短期自由文本够用，但要意识到拒答与限制靠人写；中期把「数据限制」「时间约定」提成结构化字段，才能在答案里可靠呈现。
+
+### P2（定位与外围能力）
+
+11. **借鉴**：Databricks 把 Genie One 定位成「跨 agent、dashboard、文档的统一对话入口」。
+    **对我们的含义**：命名与定位重合；我们当前只有路由 + 委派，能力边界要在产品里写清楚，避免承诺大于实现。
+
+12. **借鉴**：结果表与可视化都有 `Add to dashboard`，可视化有 `Download as PNG`。
+    **对我们的含义**：问数结果加入仪表盘的路径已有，可对照动作命名与粒度。
+
+13. **借鉴**：agent 绑定一个 SQL Warehouse，问数跑在指定 warehouse 上。
+    **对我们的含义**：执行资源（我们对应 Doris / 执行身份）应显式展示在 agent 详情里。
+
+14. **借鉴**：`Connectors` 接外部应用（Slack、Google Drive 等）、Chat 支持附件（CSV、XLSX）。
+    **对我们的含义**：暂不跟进，记为能力差距。
+
 ## 12. 看不到的清单
+
+**因屏幕锁定未能巡检（不是权限不足）**
+- Catalog 里 metric view 详情页：页签（Overview / Definition / Lineage 等）、维度与度量的展示方式、权限与治理信息名称、版本或历史信息。
+- Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
+- Catalog 目录浏览器结构（层级、对象类型页签、资产详情页的页签与动作名称）、搜索与筛选、权限/治理入口名称。
+- Genie Code 的入口与界面结构。
+- SQL Editor / Queries / Query History 的界面结构与动作名称。
+- Dashboards 列表与详情结构。
+- AI/ML 与其余侧栏入口。
+- 权限与身份：角色/权限入口名称（只看到 Genie agent 详情页的 `Share`）。
+
+**按硬规则主动不看**
+- Verify identity、账户设置、计费、身份相关页面。
+
+**没展开的菜单（存在但未打开）**
+- Genie 列表页 `New` 下拉、`Show all filters`。
+- agent 详情页 `Data Room actions`（⋮）、`Chat` 下拉（提问框左下）。
+- 答案里 `Response actions`（⋮）、`Column actions`（⋮）。
+- `Add knowledge` 下拉、`Add connector`。
+- `Explore Genie One`（横幅按钮，可能跳转 Genie One）。
+- Benchmark 的 `Run all benchmarks` 下拉。
+
+**版本/权限边界**
+- 只看了 owner 的 Free Edition 工作区；付费版或 Preview 能力未覆盖。
 
 ## 13. 未验证清单
 
+**A. 因屏幕锁定未能巡检**
+- 第 3—10 节全部内容。2026-12-26 巡检到第 2 节后，Mac 屏幕锁定或休眠，`orca computer get-app-state` 对 Chrome 窗口 147 连续返回 `screen_locked`；协调者复核同样无法读取，owner 尚未解锁。解锁后按 Metric view → Catalog → Genie Code → SQL Editor → Dashboards → 权限 的顺序继续。
+
+**B. 看到了但语义未确认（推断）**
+- 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
+- Monitor → Question history 的 `Type` 列 `Chat` 与 `Agent` 的区别（推断是「space 内对话」与「经 Genie One 提问」）。
+- `Status` 的枚举值（只见到 `Completed`）。
+- 基准评分的其他标签取值（只见到 `Good`）。
+- 基准判分由谁执行（推断是模型按 rubric 判，未确认）。
+- Genie space 与 Genie Agent 是否两套对象、能否互转。
+- Chat 视图是否有「追问建议」chips（Monitor 抽屉里的回答没有）。
+- 答案是否有置信度/不确定性提示（未见到）。
+
+**C. 需要交互才能验证、但按只读规则未做**
+- Genie 遇到歧义问题是否反问澄清；答错时的原文呈现。
+- `Add knowledge` 里 functions / sub-agents / files 的形态。
+- Connectors 支持的应用清单。
+- metric view 在 Catalog 侧的 YAML 定义与版本历史。
+
 ## 14. 越界风险记录
+
+**实际发生的写操作：无。** 本次调研全程只读巡检，未创建、修改、删除任何对象，未保存、未发布、未上传、未改设置，未运行查询，未启动计算资源。
+
+**已取消的对话框**
+- Benchmark 的 `Update question` 表单：打开看过字段后取消，未保存。
+
+**看到但没有点的、可能改对象或触发执行的按钮**
+- 答案区：`Show code` 里的 `Run`、`Add to dashboard`、`Edit visualization`、`Download all rows`、`Download as PNG`、`Request Review`、`Diagnose with Genie Code`、`Yes` / `No` 反馈。
+- 会话：`Delete conversation`、`Delete`、`Copy link`。
+- Benchmark：`Run all benchmarks`、`Generate with Genie`、`Add benchmark`、`Assisted agent optimization`、`Delete evaluation run`、题目 `Run`、评分铅笔。
+- Agent Overview：三个 `Assisted …` 向导的 `Start`。
+- 配置：各 `Edit`、`Add knowledge`、`Add connector`、`Add`、`Remove`、`Save`。
+- 身份/账户/计费：按规则不进入。
+
+**其他**
+- 未加 `--restore-window`，未把窗口升到前台。
+- 截图只落在本地临时路径，未提交仓库。
+- 报告只写界面结构、功能、文案标签、字段名、URL 路径；未抄行数据、数值、邮箱、令牌、连接串、内部主机名、owner 的 instructions 原文。
