@@ -27,6 +27,7 @@
 17. **事实**：Catalog 树里 metric view 与表同在 schema 的 `Tables (N)` 分组下，靠图标与类型标签区分；同 schema 还有 `Skills (N)` 分组。筛选维度 `Type` / `Tag` / `Domain` / `Location` / `Owners` / `Certification` + `Show only objects I can query`。
 18. **事实**：度量与字段的 Comment 有 `AI generate` 入口（未点）。
 19. **事实**：SQL Editor（`/editor/queries/<id>?contextId=sql-editor`）与 Genie Code 同壳：工具栏有 `Run query`、`Change catalog` / `Change schema`、warehouse 选择器、调度、`Save`、`Comments`、`Share`；编辑器内 `Generate with Genie Code`（⌘+I）；参数化查询是一等能力（`Add parameter` / `Parameters panel`）；查询有 `Version history`。
+20. **事实**：Dashboards 列表页（`/sql/dashboards`）的筛选维度有 `Domain`、`Certified`、`Popular`、`Favorited`、`Owned by me`、`Modified this week`；每行有 `Preview` 与 `Summarize`；创建入口支持从文件、Tableau、Power BI 导入。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -374,8 +375,19 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 7. Dashboards
 
-- 事实（入口）：侧栏 Analytics 分组下有 `Dashboards`。
-- 未巡检：列表与详情结构（见第 13 节）。
+### 7.1 列表页（事实，2026-12-27 owner 点进页面后读取）
+
+- URL：`/sql/dashboards?o=<workspaceId>`；标题 `Dashboards`；右上 `View samples gallery` 链接。
+- 动作：`Create dashboard` 按钮 + 右侧下拉（菜单项：`Create dashboard`、`Import dashboard from file`、`Import from Tableau`、`Import from Power BI`）。
+- 搜索与筛选：`Search dashboards...` 搜索框、`Show all filters` 按钮、`Domain filter` 下拉、开关 `Owned by me` / `Modified this week` / `Favorited` / `Certified` / `Popular`。
+- 列表：`All dashboards` 标题、`Send feedback`、排序 `Relevance`、视图 `List`；表格列 `Name` / `Modified` / `Owner` / `Tags` / `Select columns`。
+- 每行：仪表盘名链接 + `Popularity` 图标、`Favorite` 开关、`Preview` 按钮、`Summarize` 按钮。
+- 事实：仪表盘列表的筛选维度里有 `Certified`（认证）与 `Domain`（业务域），与我方目录的认证/业务域维度同类；每行有 `Summarize`（AI 摘要入口）。
+- 按只读规则未做：未打开任何仪表盘详情（打开会触发其数据集查询）；`Show all filters` 展开后的完整筛选项未读到；`Preview` / `Summarize` 未点。
+
+### 7.2 详情页
+
+- 未巡检（见第 13 节）。
 
 ## 8. AI/ML
 
@@ -468,7 +480,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 **未巡检（不是权限不足；原因见第 13 节 A）**
 - Queries / Query History / SQL Warehouses 的界面结构与动作名称（只看到侧栏入口名；SQL Editor 已巡检，见第 6 节）。
-- Dashboards 列表与详情结构（只看到侧栏入口名）。
+- Dashboards 详情页结构（列表页已巡检，见第 7 节；打开详情会触发数据集查询，按只读规则未做）。
 - AI/ML 各入口页面结构（只看到侧栏入口名）。
 - 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
 - Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
@@ -494,7 +506,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 第二轮（12-26 19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`isOffscreen: true`），页面不渲染；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝。只补到入口名称与 URL（第 9 节）。
 - 第三轮（12-27 00:56 起）：owner 解锁并授权切到前台后，窗口可读，第 3 节 Metric view、第 5 节 Catalog、第 4 节 Genie Code 巡检完成（见各节）。之后三轮接续 worker 先后因模型额度中断（MiniMax 429；WorkBuddy deepseek 429；OpenCode Zen Free 429），第 6—8、10 节未继续。
 - 第 6—8、10 节未能巡检的直接原因：侧栏分组（Analytics / Lakehouse / AI/ML）里的入口在 accessibility 树里只暴露为一个纯文本容器，没有可点的链接元素；地址栏 `set-value` 写入 `/sql/editor` 后 `Return` 未触发导航（前后台各试一次）。要继续需要 owner 在 Chrome 里点进对应页面，或由能占前台的 worker 操作。
-- 继续条件：owner 把窗口切到 Dashboards / AI/ML / Queries / Query History 任一页面后告知，按 Dashboards → Queries / Query History → AI/ML → 权限 的顺序读页面结构（SQL Editor 已于 12-27 读取，见第 6 节）。
+- 继续条件：owner 把窗口切到 Queries / Query History / AI/ML 任一页面后告知，按 Queries / Query History → AI/ML → 权限 的顺序读页面结构（SQL Editor 与 Dashboards 列表页已于 12-27 读取，见第 6、7 节）。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
