@@ -2,8 +2,9 @@
 
 > 用途：平台工程侧主笔的**规格草案**，供安全与治理工程师、项目经理、数据架构师会签。**只写文档**：不改代码、不改 workflow、不动任何外部状态。
 > 基线：本工作区 `jimmylu/docs-spec-drafts-data` @ `5412fa8`（Merge PR #7）。
-> 写法约定：**【事实】**＝本基线代码直接读到，给 `文件:行号`；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定。
+> 写法约定：**【事实】**＝本基线代码直接读到，给 `文件:行号`；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定；**【已裁决】**＝项目经理 2026-12-26 已定（见 §8.1）；**【待会签】**＝仍待安全与治理工程师或数据架构师会签（见 §8.2、§8.3）。
 > 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007 决策 4 过渡期条款 (a)、决策 5）、`docs/agent/security/authz-freeze-retire-draft.md`（授权冻结门禁 §5.5、退役判据 C0—C7）、`/tmp/platform-metricview-gate-report.md` 第 8 节第 5 项。
+> 修订记录：2026-12-26 按**项目经理裁决**修订（裁决 7—10 与两条补充落到 §1.2、§1.4、§3.3、§3.4、§5、§8.1）。裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。**仍待安全与治理工程师、数据架构师会签的项保留为待会签，见 §8.2、§8.3。**
 
 ---
 
@@ -18,6 +19,7 @@
 | 5 | 只做 git 侧基线不够：运行时经 Agent 构建器写 `agents/<id>/agent.yaml`（`src/genie/agents/store.py:97-104`）会绕过 git，必须在写路径加同一检查 | 事实 + 建议 |
 | 6 | 退役判据必须可机器判定，且与安全侧授权冻结共用一个退役开关，避免出现「口径已解冻、授权仍冻结」的半冻结状态 | 建议 |
 | 7 | 明确不做：不解析自然语言口径与 SQL 是否一致（属 ADR-007 决策 5 的冲突检测 ADR，归数据架构师） | 边界 |
+| 8 | 已按项目经理 2026-12-26 裁决修订：C 档不阻断、P1 观察期判据、基线更新双签与 `approval_ref` 形式、A 档新增 agent 的阻断与例外、评测与冻结的关系；已裁决项见 §8.1 | 已裁决 |
 
 ---
 
@@ -36,13 +38,21 @@
 | 档 | 字段 | 理由 | 冻结强度 |
 |---|---|---|---|
 | A（必冻） | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` | 任务指定；这三类当前**无任何语义校验**（`KnowledgeStore` 只是 `dict[str, str]` / `str`，`src/genie/agents/definition.py:23-28,57-66`），且直接进提示词 | 新增=失败、修改=失败、删除=允许 |
-| B（建议同批冻） | `example_sql`、`trusted_assets`、`benchmarks` | 新增一条示例/可信资产/基准题就是新增一份口径表达；`trusted_assets` 更是可执行路径（`run_trusted_asset`）。这三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径 | 同上 |
-| C（暂不冻） | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 属说明性上下文与范围声明；ADR-007 决策 5 允许平台补充说明性上下文。**是否纳入【待裁决】** | 仅记录、不阻断 |
+| B（是否同批冻由数据架构师定） | `example_sql`、`trusted_assets`、`benchmarks` | 新增一条示例/可信资产/基准题就是新增一份口径表达；`trusted_assets` 更是可执行路径（`run_trusted_asset`）。这三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径 | **已裁决（裁决 10）**：是否与 A 档同批冻结由数据架构师定（见 §8.3）；未定前按「仅记录」运行 |
+| C（不阻断） | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 属说明性上下文与范围声明；ADR-007 决策 5 允许平台补充说明性上下文 | **已裁决（裁决 7）**：不阻断，只记录 |
 
 ### 1.3 与 ADR-007 的关系
 
 - 决策 4 过渡期条款 (a) 已经写了「冻结期内不得在平台侧新增指标定义、聚合口径或语义实现」——本门禁是该条款的**机器化**，不新增任何政策。
 - 决策 5 写了「后端 metric view YAML 是口径的唯一权威；平台 knowledge store 只能补充说明性上下文」，并把冲突检测「另立 ADR」。本门禁**不触碰**冲突检测，只保证平台侧条目集合不再增长。
+
+### 1.4 评测与冻结的关系
+
+**已裁决（项目经理，2026-12-26，两条补充）**：
+
+1. **冻结期内评测不得以平台侧 `sql_expressions` 作为口径依据。** 平台 knowledge store 在冻结期只是说明性上下文（ADR-007 决策 5）；评测题目、期望结果与准确率口径都不得引用或依赖 `knowledge_store.sql_expressions`。评测记录若涉及平台口径，必须标注「过渡期演示、非口径依据」。
+2. **试点评测在 `metric-duckdb` 与身份透传落地后开始**（对应 §4 的 F1、F2）；在此之前不启动试点评测。
+3. **冻结门禁不能替代试点验收**：门禁只保证平台侧口径条目集合不增长，不判定口径正确性、不判定结果语义；试点验收仍按既有评测与验收流程独立进行。
 
 ---
 
@@ -115,8 +125,9 @@
 | 基线无、当前有（新增 key / 新增行 / 新增示例） | **失败** | 新增口径 |
 | 基线有、当前有但 `value_sha256` 不同（修改） | **失败** | 可能是 bug 修复，也可能是改口径——机器不判断，交给评审（§3.4） |
 | 基线有、当前无（删除） | 通过 | 删除是退役方向 |
-| 当前 agent 不在基线里（新 agent） | **失败** | 新 agent 的口径条目全部是新增 |
-| `column_values` / `joins` / `tables` 变化 | 仅记录（C 档，【待裁决】是否升为阻断） | 说明性上下文 |
+| 当前 agent 不在基线里，且**含 A 档字段条目**（新 agent） | **失败** | **已裁决（裁决 10）**：冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent |
+| 当前 agent 不在基线里，且**不含任何 A 档字段条目** | **失败，除非带产品负责人批准** | **已裁决（裁决 10）**：不含 A 档的新增 agent 需**产品负责人批准**；批准以 `approval_ref` 落到基线条目（§3.4），口头批准不接受 |
+| `column_values` / `joins` / `tables` 变化 | 仅记录 | **已裁决（裁决 7）**：C 档不阻断，只记录 |
 
 **「不得放宽」的附加断言**（与安全侧 `authz-freeze-retire-draft.md` §5.5 分工：那边管授权执行点，这边管口径与校验覆盖）：
 
@@ -128,11 +139,12 @@
 
 - **生成**：`uv run pytest tests/test_metric_definition_freeze.py --update-freeze-baseline`，把当前 `agents/*/agent.yaml` 写成基线，`origin` 默认 `baseline-initial`，并记录 `generated_from`（当前 HEAD sha）。
 - **更新（新增或修改条目）**：必须显式带审批引用，例如 `--approve-ref ADR-008` 或 `--approve-ref openspec/changes/metric-freeze-exception`；生成的条目 `origin: "approved-change"` + `approval_ref` 非空。
+- **已裁决（裁决 9）：双签与 `approval_ref` 形式**——基线更新由**产品负责人与数据架构师双签**（抄送安全与治理工程师）；`approval_ref` **必须是 ADR 编号或 openspec change 目录，不接受口头批准**。
 - **机器判定「无声改基线」**（三条断言，缺一即失败）：
-  1. 基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`）。
+  1. 基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`），且引用必须**可解析**（ADR 文件或 change 目录真实存在，不接受悬空引用）。
   2. 基线 `generated_from` 必须是当前 HEAD 的祖先（`git merge-base --is-ancestor`），防止基线来自未合并分支。
- 3. 阶段 3 起（§5）`--update-freeze-baseline` **只允许删除**：出现新增/修改条目时命令直接失败，必须走人工评审 + 审批引用。
-- **评审面**：基线文件的 diff 就是「本次新增/修改了哪些口径」的评审清单；评审人（数据架构师 + 项目经理，抄送安全与治理工程师）在 PR 里只看这一个 diff。
+  3. 阶段 3 起（§5）`--update-freeze-baseline` **只允许删除**：出现新增/修改条目时命令直接失败，必须走人工评审 + 审批引用。
+- **评审面**：基线文件的 diff 就是「本次新增/修改了哪些口径」的评审清单；**已裁决（裁决 9）**：评审人为**产品负责人与数据架构师双签**（抄送安全与治理工程师），在 PR 里只看这一个 diff；口头批准不接受。
 
 ### 3.5 运行时写入路径必须同样冻结
 
@@ -191,12 +203,14 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 阶段 | 内容 | 门禁行为 | 进入下一阶段的条件 |
 |---|---|---|---|
 | P0（本文） | 只写文档：冻结范围、基线结构、差异规则、失败信息、退役判据 | 无代码、无门禁 | 会签通过 |
-| P1 观察 | 落基线与检查器，`config/freeze/gates.json` 的 `mode: "report"` | CI 仍绿，报告输出新增/修改条目 | 连续 N 天无新增（**N【待裁决】**） |
+| P1 观察 | 落基线与检查器，`config/freeze/gates.json` 的 `mode: "report"` | CI 仍绿，报告输出新增/修改条目 | **已裁决（裁决 8）**：观察期**两周或 20 个 PR，取先到者**；期间**只 report 不 block** |
 | P2 阻断（git 侧） | `mode: "block"` | `uv run pytest` 红；失败信息按 §3.6 | P1 稳定 |
 | P3 阻断 + 运行时 | 运行时写路径 422 `METRIC_DEFINITION_FROZEN`；`--update-freeze-baseline` 只减不增；「不得放宽」附加断言生效 | git 与运行时双阻断 | 与安全侧授权冻结门禁同批（§6） |
 | P4 退役 | 判据 F1—F6 全部满足后，`mode: "retired"`，检查器改为「必须为空」 | 冻结字段必须为空 | — |
 
 **顺序理由**：先观察再阻断，避免把过渡期内的正常 bug 修复变成阻塞；运行时阻断必须晚于 git 阻断（否则先改了线上行为却没人看得见基线 diff）。
+
+**已裁决（裁决 8）**：P1 观察期判据是**两周或 20 个 PR，取先到者**，期间只 report 不 block；进入 P2 的条件即该判据到期（不再要求「连续 N 天无新增」）。
 
 ---
 
@@ -224,30 +238,37 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 2. **不做跨层比对**：不比较平台 knowledge store 与后端 YAML。
 3. **不判断「这次修改是不是真的只修 bug」**：机器只能判定「值变了」；是否属于 bug 修复由评审判断，靠 `approval_ref` 留痕。
 4. **不收紧也不放宽现有 SqlGuard 覆盖**：冻结期改校验会同时踩「不得放宽」与「不得改行为」两条；收紧属另一切片。
-5. **不代替资产版本化**：`AgentDefinition` 无 version 是另一件事（见事件 schema 草案 §7.2 第 6 项）。
+5. **不代替资产版本化**：`AgentDefinition` 无 version 是另一件事（见事件 schema 草案 §7.1 裁决 6：平台资产版本本轮不补齐，用 `version_source: missing` 显式标注）。
 6. **不改代码、不改 workflow**：本草案只定义形态；实现属后续平台切片（`openspec/changes/`）。
 
 ---
 
-## 8. 待裁决项
+## 8. 裁决与会签
 
-### 8.1 待安全与治理工程师
+§8.1 是项目经理 2026-12-26 的裁决与落点；§8.2、§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1 的条目同样未定，不得当作已定。
+
+### 8.1 已裁决（项目经理，2026-12-26）
+
+| 裁决 | 内容 | 落点 |
+|---|---|---|
+| 7 | C 档字段（`tables`/`joins`/`column_values`/`name`/`description`）不阻断，只记录 | §1.2 C 档行；§3.3 差异检查表最后一行 |
+| 8 | P1 观察期：两周或 20 个 PR，取先到者；期间只 report 不 block | §5 P1 行与表下的判据段 |
+| 9 | 基线更新审批人：产品负责人与数据架构师双签；`approval_ref` 必须是 ADR 编号或 openspec change 目录，不接受口头批准 | §3.4 新增的双签条目、机器断言第 1 条（引用必须可解析）、评审面条目 |
+| 10 | 冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent；不含 A 档的新增 agent 需产品负责人批准；B 档是否同批冻结由数据架构师定 | §1.2 B 档行；§3.3 新增两行（新 agent 含 A 档 = 失败；不含 A 档 = 需产品负责人批准）；B 档转 §8.3 |
+| 补充 1 | 冻结期内评测不得以平台侧 `sql_expressions` 作为口径依据 | §1.4 第 1 条 |
+| 补充 2 | 试点评测在 `metric-duckdb` 与身份透传落地后开始；冻结门禁不能替代试点验收 | §1.4 第 2、3 条 |
+
+裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。
+
+### 8.2 待安全与治理工程师会签
 
 1. 运行时 422 `METRIC_DEFINITION_FROZEN` 是否必须进审计（属事件 schema 草案 §4.3 的「拒绝」类）。
 2. 基线文件包含口径文本（业务语义），是否需要限制读权限或只存哈希（建议只存哈希 + 字段路径，明文留在 `agent.yaml`）。
-3. `approval_ref` 允许的形式与校验强度；是否要求同时引用 `openspec/changes/` 条目。
+3. `approval_ref` 的**校验强度**（裁决 9 已定形式：ADR 编号或 openspec change 目录；是否还要求同时引用 `openspec/changes/` 条目、是否要求双签留痕在 PR 描述里）仍待定。
 4. 冻结期内的例外流程（临时豁免）是否允许，若允许需不需要过期时间。
 
-### 8.2 待项目经理裁决
-
-1. C 档字段（`tables`/`joins`/`column_values`/`name`/`description`）是否纳入阻断。
-2. P1 观察期长度 N，以及 P2/P3 的排期与负责人。
-3. 谁有权批准基线更新（建议数据架构师 + 项目经理，抄送安全与治理工程师）。
-4. 冻结期内是否允许新增 agent（建议否：新增 agent 的全部口径条目都是新增）。
-5. 冻结门禁与「60 题评测 / 试点验收」的关系：冻结期内平台口径不作为验收依据（与 ADR-007 决策 4(a) 一致），是否需要在评测口径里显式标注。
-
-### 8.3 待数据架构师裁决
+### 8.3 待数据架构师会签
 
 1. `instructions` 按行拆条目的粒度是否合适（行内改写会被判为「修改」，需评审）。
-2. B 档（`example_sql`/`trusted_assets`/`benchmarks`）是否与 A 档同批冻结。
+2. **B 档（`example_sql`/`trusted_assets`/`benchmarks`）是否与 A 档同批冻结**（裁决 10 交由数据架构师定；未定前按「仅记录」运行）。
 3. 与冲突检测 ADR 的边界确认：本门禁只冻结「条目集合不增长」，不代替语义一致性判断。
