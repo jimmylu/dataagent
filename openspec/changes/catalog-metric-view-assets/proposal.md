@@ -20,11 +20,11 @@
 问数（`genie-chat`）
 
 - 任何答案与查询记录都能指回 metric_view 限定名 + 版本（口径来源），口径说明在产品里可见；不经 metric_view 的自由 SQL 标为「无口径来源」。
-- Genie One 视图零 SQL：智能体路径只使用受管查询工具，不向用户暴露 SQL；自由 SQL 留在 SQL 工作区由人写。
+- Genie One 视图零 SQL：Genie One 会话不向用户暴露 SQL；Genie Agent 会话归 Analytics and AI 视图，显示后端生成的受管查询 SQL；两个视图的智能体路径都只用受管查询工具，自由 SQL 留在 SQL 工作区由人写。
 
 Agent 构建器（`agent-builder`）
 
-- **BREAKING**：平台侧不再新增口径定义。`agent.set_knowledge` 的 `sql_expressions`、`instructions` 里的口径规则、`trusted_assets` 收敛为引用而非删除；冻结落到写入路径（动作层与路由拒绝新增/修改，前端对应字段编辑禁用）。
+- **BREAKING**：平台侧不再新增口径定义。`sql_expressions`、`instructions`（过渡期整字段只读）、`trusted_assets` 收敛为引用而非删除；冻结落到全部写入路径（`agent.set_knowledge`、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save` 与草稿路由），前端对应字段编辑禁用。
 - Agent 定义可引用后端 metric_view（后端限定名 + 版本），引用在目录里可跳转；装配与提示词注入仍在智能体与平台层。
 
 治理（`governance`）

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 口径来源可见
-每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的版本；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式；口径来源 SHALL 能跳到目录里的 metric_view 详情。
+每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的版本；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示。
 
 #### Scenario: 答案带口径来源
 - **WHEN** 一轮回答完成
@@ -11,19 +11,35 @@
 
 #### Scenario: 口径说明可见
 - **WHEN** 用户在 Genie One 会话查看答案
-- **THEN** 页面展示后端给出的自然语言口径说明，不含表达式；平台不改写、不转述成新的口径
+- **THEN** 页面展示后端给出的自然语言口径说明，不含表达式；平台不改写、不转述成新的口径，模型也不生成口径说明
 
 #### Scenario: 后端没有给出自然语言说明
 - **WHEN** 后端只给出表达式、没有给出自然语言口径说明
-- **THEN** Genie One 答案不展示口径说明，并提示口径说明见 metric_view 详情；平台不把表达式转述成自然语言（呈现方式待裁决，开放问题 O15）
+- **THEN** Genie One 答案显示「口径说明未提供」、metric_view 名与版本与跳转入口，不展示表达式；平台不把表达式转述成自然语言，模型也不生成口径说明
 
 #### Scenario: Genie Agent 会话的答案
 - **WHEN** 用户在 Genie Agent 会话查看答案
 - **THEN** 页面显示 metric_view 后端限定名与实际使用的版本，以及后端生成的受管查询 SQL；不展示表达式
 
-#### Scenario: 跳到目录详情
-- **WHEN** 用户点击答案里的口径来源
-- **THEN** 页面打开该 metric_view 的目录详情
+#### Scenario: Genie Agent 会话的口径来源跳转
+- **WHEN** 用户在 Genie Agent 会话点击答案里的口径来源
+- **THEN** 页面打开目录里该 metric_view 的详情
+
+#### Scenario: Genie One 的口径卡片
+- **WHEN** 用户在 Genie One 会话点击答案里的口径来源
+- **THEN** 页面在 Genie One 视图内显示口径卡片：自然语言说明、维度与度量名称列表、版本、语义差异提示，不含表达式，不跨视图跳转
+
+#### Scenario: 口径卡片上的语义差异提示
+- **WHEN** 口径卡片显示语义差异提示
+- **THEN** 有已确认差异时显示差异说明，后端没有给出差异判定时显示「未评估」
+
+#### Scenario: 从口径卡片查看完整口径
+- **WHEN** 用户在口径卡片上点击「查看完整口径」且有权限
+- **THEN** 页面打开 Analytics and AI 视图里该 metric_view 的目录详情
+
+#### Scenario: 没有权限时
+- **WHEN** 用户没有该 metric_view 的目录详情权限
+- **THEN** 页面不提供「查看完整口径」入口，口径卡片内容保持可见
 
 #### Scenario: 查询记录可回指
 - **WHEN** 用户之后查看该轮的查询记录
