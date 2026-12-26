@@ -2,7 +2,7 @@
 
 > **入库说明（item 24，2026-12-26）。** 本文件是**现状调研产物**（只读调研，不修改代码），此前只存在于工作区副本 `/Users/jimmylu/orca/workspaces/data_agent/bobtail/docs/agent/architecture/architecture-draft.md`，本次入库到 `docs/agent/architecture/` 以免丢失。
 > **调研基线**是合并前的 `origin/jimmylu/repo-merge-p2` @ `a81280f`；该分支已随 PR #7 合入 `main`（`5412fa8`），因此文中的行号、路径与「未合入 `main`」等描述对应的是调研当时的状态。
-> **会签状态已过时**：文中「ADR-007 与 PROJECT.md 仍为草案、待会签」的表述不再成立——两份文档现已会签并随 PR #7 合入 `main`。本次只修正这一处过时描述与调研基线说明，**正文不改写**；其中的判断、差异清单与「需谁裁决」条目仍是调研当时的记录，不代表最新结论（动作归属真空已由 [ADR-008](../../decisions/008-action-ownership-and-registry.md) 记录）。
+> **会签状态已过时**：文中「ADR-007 与 PROJECT.md 仍为草案、待会签」的表述不再成立——两份文档现已会签并随 PR #7 合入 `main`。本次只修正这两处过时的会签状态描述（正文会签状态行与 §4.1 差异图的 TARGET 子图标签）与调研基线说明，**正文不改写**；其中的判断、差异清单与「需谁裁决」条目仍是调研当时的记录，不代表最新结论（动作归属真空已由 [ADR-008](../../decisions/008-action-ownership-and-registry.md) 记录）。
 
 > 用途：团队对齐模块职责与边界。**只读调研产物**，不改代码、不提交、不推送、不开 PR。
 > 调研基线：`origin/jimmylu/repo-merge-p2` @ `a81280f`（PR https://github.com/jimmylu/dataagent/pull/7 ，调研时未合入 `main`，现已随 PR #7 合入）。

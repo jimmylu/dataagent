@@ -45,4 +45,4 @@
 
 - Doris 仍是硬依赖；feature 化与门禁矩阵调整另立切片（见“决定摘要”第 4 条）。
 - 旧仓库 `jimmylu/metric_view` 的历史链接仍出现在 `specs/*/evidence.md`、`docs/plans/`、`docs/research/` 与 `docs/backend/README.md` 的发布资产链接里：它们记录的是旧仓库上的 CI 运行、PR 与已上传的 Release 资产，改指新仓库会变成死链并篡改证据链，因此保留原地址并在当前文档里标明仓库已并入 `jimmylu/dataagent`。新仓库重建 Release（P5）后再改发布资产链接。
-- `docs/PROJECT.md` 的产品边界与 ADR-007（进程与模式边界）均为草案，待产品负责人与数据架构师会签。
+- `docs/PROJECT.md` 的产品边界与 ADR-007（进程与模式边界）已由产品负责人与数据架构师于 2026-12-26 会签通过；ADR-007 随 PR #7 合入 `main`。（迁移当时的记录是「均为草案，待会签」，现已过时。）
