@@ -43,6 +43,9 @@ owner 裁决：「销售额」＝毛销售额，与「净销售额」并存。`a
   （home 是 `/Users/jimmylu/.orca/bots/bot`）。
 - `role` 与 `signer` 是两个独立字段，不合并成一个字符串（合并会让「两个不同 signer」误通过）。
 - 门禁只校验 `signer` 非空且两条记录不同，**不解析 bot 编号**。
+- 对应关系说明：`owner-decision.md` 的「产品负责人签署原文」里提到的 `dual_signoff.product_owner`
+  在 `config/freeze/exceptions.json` 里的实际结构是 `approvals` 数组（两条记录，各含 `role` 与 `ref`，
+  `ref` 指向本目录 `approvals/` 下的会签文件）。签署原文照抄不改，这里只说明两者的对应关系。
 
 ## Capabilities
 
