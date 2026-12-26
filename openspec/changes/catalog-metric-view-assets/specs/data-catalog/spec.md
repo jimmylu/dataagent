@@ -55,6 +55,10 @@ metric_view 详情 SHALL 显示后端限定名与显示名、版本、发布状�
 - **WHEN** 页面显示口径说明
 - **THEN** 显示内容与后端给出的口径结构一致，平台不改写、不转述成新的口径
 
+#### Scenario: 表达式只在 Analytics and AI 视图的详情展示
+- **WHEN** 用户在 Analytics and AI 视图的 metric_view 详情查看某个维度或度量
+- **THEN** 页面展示后端给出的口径说明与表达式；Genie One 答案不展示表达式
+
 #### Scenario: 发布状态来自后端
 - **WHEN** 页面显示发布状态
 - **THEN** 显示后端给出的状态，平台不自行推断
@@ -144,7 +148,11 @@ metric_view 详情 SHALL 显示后端给出的已确认语义差异（DuckDB 与
 
 #### Scenario: 过渡期演示来源标注
 - **WHEN** 跨层合同尚未落地，目录显示平台本地演示数据的表
-- **THEN** 页面标明这些表来自本地演示数据、不是后端权威，且不作为口径依据
+- **THEN** 页面标明「本地演示数据、非后端权威、不作为口径依据」，`metric_view` 不出现并说明原因
+
+#### Scenario: 过渡期不对试点用户开放
+- **WHEN** 跨层合同尚未落地，当前用户是试点用户
+- **THEN** 目录不对该用户开放；落地方式（入口不可用、拒绝访问还是按身份白名单）待裁决（开放问题 O14）
 
 ### Requirement: metric_view 检索
 数据目录 SHALL 支持按后端限定名、显示名、维度名与度量名检索 metric_view。
@@ -162,12 +170,16 @@ metric_view 详情 SHALL 显示后端给出的已确认语义差异（DuckDB 与
 - **THEN** 页面显示没有匹配的提示
 
 ### Requirement: 从 metric_view 跳到问数
-metric_view 详情 SHALL 提供入口，用预填的问题打开 Genie One 会话；详情 SHALL 不提供用 SQL 打开的入口。
+metric_view 详情 SHALL 提供入口，用预填的问题打开 Genie One 会话；Genie One 视图 SHALL 不提供用 SQL 打开的入口；Analytics and AI 视图是否提供「在 SQL 工作区用受管查询打开」待定（SQL 工作区形态未定）。
 
 #### Scenario: 带着问题去问数
 - **WHEN** 用户在 metric_view 详情点击去问数
 - **THEN** 问数页面打开并新建 Genie One 会话，输入框预填与该 metric_view 相关的问题
 
-#### Scenario: 没有用 SQL 打开的入口
-- **WHEN** 用户查看 metric_view 详情
+#### Scenario: Genie One 视图没有用 SQL 打开的入口
+- **WHEN** 用户在 Genie One 视图查看 metric_view 详情
 - **THEN** 页面不提供用 SQL 打开的入口，口径由后端生成
+
+#### Scenario: Analytics and AI 视图的 SQL 入口待定
+- **WHEN** 用户在 Analytics and AI 视图查看 metric_view 详情
+- **THEN** 是否提供「在 SQL 工作区用受管查询打开」待定（SQL 工作区形态未定）
