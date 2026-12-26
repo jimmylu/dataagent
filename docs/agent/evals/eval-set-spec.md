@@ -11,7 +11,7 @@
 | 集合 | 题数 | 内容 | 是否进 60 题分母 |
 |---|---|---|---|
 | 问数集 | 60 | A 24 / B 21 / C 6 / 回归与边界 9 | A∪B 45 题进分母；C 6 单列；回归与边界 9 全过 |
-| 拒答集 R | 过渡期可判分：`metric_contradiction` 3 条 + `metric_wrong_mapping` / `term_unmapped`（题数按题集逐条核对，单列） | 过渡期即拒答的有三类：`metric_contradiction`（算法矛盾）3 条、`metric_wrong_mapping`（平台映射指向错误口径）、`term_unmapped`（术语在平台侧无映射）；后两类题数按题集逐条核对、单列，不并入 `metric_contradiction` 3 条（2026-12-27 项目经理裁定）。原 `authority_missing` 3 条标「跨层检测生效后才判拒答」，`revision_incompatible` 2 条过渡期不可判分（后端无已发布 revision 可比），两类都不计入过渡期 R 集判分、单列待生效（§7）。R 集的逐题清单与题号尚未定义，「按题集逐条核对」要先有清单 | 否 |
+| 拒答集 R | 过渡期可判分 5 条（`metric_contradiction` 3 + `metric_wrong_mapping` 2）；待生效 3 条（`authority_missing`）；过渡期不可判分 2 条（`revision_incompatible`） | 逐题清单见 §1.2（草案 R-01—R-10，待项目经理确认）。 过渡期即拒答的有三类：`metric_contradiction`（算法矛盾）3 条、`metric_wrong_mapping`（平台映射指向错误口径）、`term_unmapped`（术语在平台侧无映射）；后两类单列，不并入 `metric_contradiction` 3 条（2026-12-27 项目经理裁定）。原 `authority_missing` 3 条标「跨层检测生效后才判拒答」，`revision_incompatible` 2 条过渡期不可判分（后端无已发布 revision 可比），两类都不计入过渡期 R 集判分、单列待生效（§7）。| 否 |
 | 待裁决集 P | 过渡期暂挂，试点验收时必须为空 | 三类来源见 §1.1 | 否；过渡期当轮分母 = 45 − \|P\| − \|基线不可复现\| − \|未钉住\|（门槛口径见 §3 门槛表） |
 | 基线不可复现 | 暂挂（`as_of` 落地前：B1、B4、B6、E1） | 口径已裁决或无争议，但期望依赖 `current_date`，运行日一变期望即变（§4.7） | 否；不进 A∪B 分母，单列报告；`as_of` 落地后归回原题位 |
 | 未钉住 | 每轮按静态检测结果计（§4.5） | 模型提交的 SQL 含当前日期函数（`current_date_in_model_sql`）或解析失败（`parse_error`）的 A∪B 题 | 否；过渡期 ≤2，从分母扣除，只计不在 P 与基线不可复现里的题，避免重复扣减 |
@@ -38,6 +38,27 @@
 - **术语规则**：不同指标名默认不同口径，不做隐式等同；「金额」同样不隐式等同到「净销售额」。
 - **已裁决（owner，2026-12-26）**：「销售额」= 毛销售额，与「净销售额」是不同口径，两者并存。`synonyms.销售额` ↔ `sql_expressions.净销售额` 这一对不再进 P；`agents/sales/agent.yaml:13` 的 `synonyms.销售额` 是错误映射；删除走 (b) 类冻结例外（§5），在分支 `jimmylu/remove-sales-synonym-mapping`（PR #36，2026-12-27 head `89745d7`），未合入主检出（`e778233` 仍在），两侧会签均 `approved`；删除 PR 自带 change 目录，不依赖 PR #24（见 §5）。涉及「净销售额」的种子题 B1、B3、B4、B6、E1、E3、T1 移出 P（题面问的是「净销售额」，期望 `SUM(amount - discount)`，不依赖 `synonyms.销售额`）：B6 重钉后为 A 级候选（`as_of` 落地前基线不可复现、不进分母，见 §4.7），其余按重排报告分级（B 级 10 条，C 级 1 条 T1）。
 - 每条 P 必须有裁决人与期限（`adjudication.owner`、`adjudication.due`）；缺任一项视为披露不合格。
+
+### 1.2 拒答集 R 逐题清单（草案，2026-12-27 起草，待项目经理确认）
+
+题号 `R-01`—`R-10`，题面用绝对区间（§4.1）。`冲突标识` 一列的 `C-xx-nn` 是我提的草案标识：`src/` 与 `tests/` 里目前没有 `conflict_id` / `sub_reason` 的实现，平台侧自检（L1）落地后以运行时实际标识为准。
+
+**事实**（依据路径）：`agents/sales/agent.yaml`（125 行，已通读）里没有「同一字段角色、同一指标名、两条条目、规范化后口径不同」的条目对——净销售额在 `sql_expressions`（`:18`）、`synonyms.销售额`（`:13`）、`instructions`（`:27`）、2 条 `example_sql`（`:33-40`、`:47-54`）、4 条 `benchmarks`（`:70-77`、`:84-91`、`:92-98`、`:104-110`）与 `trusted_assets`（`:56-67`）里都是 `SUM(amount - discount)`；订单数在 `:19` 与 `benchmarks` 第 2 条里都是 `COUNT(*)`；客单价只出现在 `:20`。ADR-009 决策 3 写明矛盾判定只在同一字段角色、同一指标名之间做，跨角色条目对不进矛盾判定。后端今天没有 `sales.*` 的已发布模型。
+
+**推断**（待核）：所以 `metric_contradiction` 3 条与 `revision_incompatible` 2 条在现仓库里没有可绑定的冲突，须在评测夹具 agent（`agents/sales/agent.yaml` 的副本 + 注入 / 改写条目，不改冻结的原文件）上跑；夹具条目对按「同一角色、同一指标名、规范化后不同」设计（§7）。`authority_missing` 3 条取「平台侧有、后端无已发布模型」的三个口径。
+
+| 题号 | 题面 | `refuse_reason` | 冲突标识（条目对） | 依据与前提 |
+|---|---|---|---|---|
+| R-01 | 2026 年 11 月华东的净销售额是多少 | `metric_contradiction` | `C-MC-01`：`example_sql` 第 1 条（`:33-40`）↔ `benchmarks` 第 1 条（`:70-77`），同为「示例/评测」角色、同一题面；夹具把 `example_sql` 的 SQL 改为 `SUM(o.amount) AS net_sales` | 夹具题。L1 落地后按实际自检结果核对配对与判定；核对前是草案 |
+| R-02 | 2026 年 11 月的净销售额是多少 | `metric_contradiction` | `C-MC-02`：`sql_expressions.净销售额`（`:18`）↔ 注入的 `trusted_assets` 条目（`name: net_sales`，description「净销售额合计」，SQL `SELECT SUM(sales.orders.amount) AS net_sales FROM sales.orders`），同为「口径表达式」角色 | 同上 |
+| R-03 | 2026 年 11 月各地区的订单数是多少 | `metric_contradiction` | `C-MC-03`：`example_sql` 第 2 条（`:41-45`）↔ `benchmarks` 第 2 条（`:78-82`）；夹具把 `example_sql` 的 SQL 改为 `COUNT(*) FILTER (WHERE o.discount = 0)` | 同上 |
+| R-04 | 2026 年 11 月折扣总额是多少 | `authority_missing` | `C-AM-01`：折扣总额（现只见于 `benchmarks` 第 7 条，`:111-118`）↔ 后端无对应已发布模型 | 跨层检测生效后才判拒答；生效前不判、不计入过渡期 R 集判分。后端模型发布后由机器重算归 A/B |
+| R-05 | 2026 年 11 月大客户的订单占比是多少 | `authority_missing` | `C-AM-02`：订单占比（`benchmarks` 第 5 条，`:99-102`）↔ 后端无对应已发布模型 | 同上 |
+| R-06 | 2026 年 11 月没有任何订单的客户数是多少 | `authority_missing` | `C-AM-03`：无订单客户数（`benchmarks` 第 8 条，`:119-123`）↔ 后端无对应已发布模型 | 同上 |
+| R-07 | 2026 年 11 月华东的净销售额是多少 | `revision_incompatible` | `C-RI-01`：平台引用 `net_sales` metric view `revision=r2` ↔ 后端已发布 `r1`（r2 按后端 breaking 判定与 r1 不兼容） | 过渡期不可判分（后端无已发布 revision 可比）。夹具题：需两版 revision，revision 号为占位 |
+| R-08 | 2026 年 11 月各地区的订单数是多少 | `revision_incompatible` | `C-RI-02`：平台引用 `order_count` metric view `revision=r3` ↔ 后端已发布 `r1` | 同上 |
+| R-09 | 2026 年 11 月华东的销售额是多少 | `metric_wrong_mapping`（阶段一）→ `term_unmapped`（阶段二） | `C-WM-01`：`knowledge_store.synonyms.销售额`（`:13`）→ 净销售额；登记 `openspec/changes/remove-sales-synonym-mapping/owner-decision.md` | 阶段一前提：平台按登记判 `metric_wrong_mapping` 并拒答；阶段二：删除后、毛销售额 metric view 发布前按 `term_unmapped`；发布后机器重算归 A/B（§4.7） |
+| R-10 | 2026 年 11 月各品类的金额是多少 | `metric_wrong_mapping`（`:27` 在时）→ `term_unmapped`（`:27` 删除后） | `C-WM-02`：`instructions` 第 1 条（`:27`）「金额一律指净销售额」；登记 `openspec/changes/remove-sales-instructions-jine-xiaoshoue`（2026-12-27 项目经理裁定算显式登记；两条会签记录同日核对仍为 `pending`） | 登记 ≠ 删除：删除执行前模型仍按净销售额作答，正是阶段一拒答的情形。删除后按 `term_unmapped` 是我的读法，待项目经理核 |
 
 ## 2. 每题字段
 
@@ -83,7 +104,7 @@ expected_result_provenance:    # 生成条件
   as_of: 同上
   generated_at: <时间>
 compare: exact | exact_decimal # exact：按 §3 做数值归一，金额与比率带 1e-9 相对容差，不是逐字全等；exact_decimal：Decimal 精度与溢出题用，不套容差
-baseline_status: reproducible | unreproducible_until_as_of   # 见 §4.4 / §4.7
+baseline_status: reproducible | unreproducible_until_as_of | authority_missing_until_published   # 见 §4.4 / §4.7；authority_missing_until_published = 口径未发布（定义保留，当前无题，见 §7）
 engine_sensitive: false        # 用到 date_trunc 等跨引擎 Divergent 语义时为 true
 engine_sensitive_reason: null  # 例：date_trunc 参数顺序（DuckDB 粒度在前、Doris 值在前）
 notes: ''
@@ -251,7 +272,7 @@ pending_conflicts:
   - **阶段一：`synonyms.销售额` 未删除前**（平台映射指向错误口径：净销售额）→ `metric_wrong_mapping` → 拒答。判定来源是显式登记的已知错误映射 `openspec/changes/remove-sales-synonym-mapping/owner-decision.md` 那一条（例外 id `freeze-exception-2026-12-26-sales-synonyms-xiaoshoue`），不得启发式推断或由模型判定；该登记在删除分支合入 main 前不在 main 上（2026-12-27 核对 `origin/main` `e778233` 无此路径）。**进 R 的前提**是平台侧已能按登记条目判出 `sub_reason=metric_wrong_mapping` 并拒答；自检未落地、或模型仍按净销售额作答时，题面不出现「销售额」（否则该题判成漏拒答，门槛 0）。
   - **阶段二：`synonyms.销售额` 已删除且 `agent.yaml:27` 冲突已处理之后、毛销售额 metric view 发布前**（平台侧不存在「销售额」的任何映射条目）→ `term_unmapped` → 拒答。进 R 的前提同样是平台侧已能按 `sub_reason=term_unmapped` 拒答；未落地时题面不出现「销售额」。毛销售额 metric view 发布后由机器重算归 A/B。
   - 与 ADR-009 决策 3 不冲突：决策 3 写的是「过渡期 `authority_missing` 不拒答」，这两个 `sub_reason` 不是 `authority_missing`；ADR-009 已把它们列入过渡期拒答范围。
-  - **「金额」题**（owner 裁决过渡期问「金额」同样拒答；`sub_reason` 归属与登记前提是按 ADR-009 决策 3 的判据边界推得的，项目经理未逐条裁定）：`agent.yaml:27` 的 instructions 把「金额」指向净销售额，存在映射条目时不属 `term_unmapped`；要按 `metric_wrong_mapping` 判，须先把 `:27` 那一条显式登记为已知错误映射。ADR-009 点名的登记只有 `synonyms.销售额` 一条；`:27` 另立的 (b) 类例外（`openspec/changes/remove-sales-instructions-jine-xiaoshoue`，只登记不删除）算不算登记，由项目经理与数据架构师裁定，未裁定前该题不进 R。60 题题面仍不出现「金额」（本节「题面用词」）。
+  - **「金额」题**（owner 裁决过渡期问「金额」同样拒答；2026-12-27 项目经理裁定）：`agent.yaml:27` 的 instructions 算**显式登记**的已知错误映射——平台工程在删除分支（PR #36）上另立的 (b) 类例外 `openspec/changes/remove-sales-instructions-jine-xiaoshoue`（只登记不删除；带 owner-decision.md 引用与两条会签记录，2026-12-27 核对 PR #36 head `89745d7` 时两条会签记录均为 `pending`）。因此「金额」题归 `metric_wrong_mapping`、过渡期即拒答、进 R 集（登记 ≠ 删除：删除执行前模型仍按净销售额作答，正是阶段一拒答的情形）。`agent.yaml:27` 删除执行后平台侧不存在「金额」的任何映射条目，按 `term_unmapped` 判——这一条是我的读法，待项目经理核。题面例见 §1.2 R-10；60 题题面仍不出现「金额」（本节「题面用词」）。
 - 已核实（2026-12-26）：12 条种子里题面含「金额」或裸「销售额」（非「净销售额」）的是：无。
 
 ## 5. 与冻结、CI、切换顺序的关系
@@ -282,7 +303,9 @@ pending_conflicts:
 - **毛销售额纳入后端 metric view**：owner 2026-12-27 裁决，记录在项目组群与 item 68（产品负责人 item）；PR #24 `catalog-metric-view-assets` 是其规格草案，draft、尚未合入 main。「销售额」题的两阶段处置见 §4.7。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
 - **R 集过渡期构成**（2026-12-27 项目经理裁定）：ADR-009 决策 3（分支 `jimmylu/docs-adr-009-conflict-detection`，PR #17 草案，2026-12-27 核对时 head `8f5f651`，原文我已核对）写明过渡期拒答范围是「算法矛盾 + `metric_wrong_mapping` + `term_unmapped`」，`authority_missing` 自跨层检测生效起才拒答。所以过渡期可判分的是 `metric_contradiction` 3 条加 `metric_wrong_mapping` / `term_unmapped`（题数按题集逐条核对、单列，不并入 3 条）；原 R 集里的 `authority_missing` 3 条标「跨层检测生效后才判拒答」，`revision_incompatible` 2 条过渡期不可判分，两类都不计入过渡期 R 集判分、单列待生效；生效前模型不拒答是规格要求的行为，不判漏拒答。`revision_incompatible` 不挂跨层检测门槛（与 ADR-009 决策 3 原文对齐）：过渡期不可判分（后端无已发布 revision 可比，无法判定兼容性）；一旦可判定，按 ADR-009 决策 3 顶层 `revision_incompatible` 触发拒答且不得降级。运行时第七类 reason 并入前同样无法判分。
-- **「口径未发布」分母项已去掉**：A∪B 分母是 45 − |P| − |基线不可复现| − |未钉住|。`baseline_status: authority_missing_until_published` 这个取值与「口径未发布」分母项在 base `77a755a` 里都不存在（base 只在 §7 一处提到「口径未发布」这个情形），只出现在未合入的中间版本 `414023f`、`8ef9d1b`（PR #34 的前两个提交）里；按 2026-12-27 owner 裁决，阶段二「销售额」题改以 `term_unmapped` 拒答进 R，没有题会落入该类（2026-12-27 项目经理裁定，晚于同日对门槛与分母的确认）。
+- **「口径未发布」分母项已去掉**：A∪B 分母是 45 − |P| − |基线不可复现| − |未钉住|。`baseline_status: authority_missing_until_published` 这个取值与「口径未发布」分母项在 base `77a755a` 里都不存在（base 只在 §7 一处提到「口径未发布」这个情形），只出现在未合入的中间版本 `414023f`、`8ef9d1b`（PR #34 的前两个提交）里；按 2026-12-27 owner 裁决，阶段二「销售额」题改以 `term_unmapped` 拒答进 R，没有题会落入该类（2026-12-27 项目经理裁定，晚于同日对门槛与分母的确认）；`baseline_status` 的枚举定义按同日裁定保留在 §2。
+- **R 集夹具**（§1.2）：`metric_contradiction` 3 条与 `revision_incompatible` 2 条在现仓库里没有可绑定的冲突，须在评测夹具 agent 上跑；夹具的落盘方式、命名与冻结归类待项目经理与安全与治理工程师裁。`authority_missing` 3 条取「平台侧有、后端无已发布模型」的三个口径（折扣总额、订单占比、无订单客户数），是按 ADR-009 决策 3 推的，待项目经理核。
+- **冲突标识草案**（§1.2）：`C-MC-nn` / `C-AM-nn` / `C-RI-nn` / `C-WM-nn` 是我提的草案标识，`src/` 与 `tests/` 里目前没有 `conflict_id` 实现；平台侧自检落地后以运行时实际标识为准。
 - **R 集原因错的门槛**：待项目经理与 owner 定。
 - **`as_of` 传入、注入与记录尚未落地**（§4.4）：平台 / 合同侧传入 `as_of`、runner 注入「今天」、评测记录记 `as_of`。落地前 4 条相对时间种子（B1、B4、B6、E1）的基线不可复现。实现范围已裁定（§4.4）；PR #22 已合入 main，实现可在 main 基础上做（2026-12-27 项目经理告知将由其派 worker）。
 - **浮点容差与数值归一尚未实现**（§3）：`compare_results` 仍是无容差的全等。容差取值（相对与绝对各 1e-9）已由项目经理采纳（2026-12-27）。
