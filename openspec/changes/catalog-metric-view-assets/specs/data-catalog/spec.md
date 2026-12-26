@@ -1,0 +1,173 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: 资产类型
+数据目录 SHALL 只列出 `tables` 与 `metric_view` 两类资产；后端返回的其他类型（视图、外部目录对象、未发布模型等）不进目录。
+
+#### Scenario: 只有两类资产
+- **WHEN** 用户打开数据目录
+- **THEN** 目录中的资产类型只有 `tables` 与 `metric_view` 两类
+
+#### Scenario: 后端返回其他类型
+- **WHEN** 后端合同返回了 `tables` 与 `metric_view` 之外的类型
+- **THEN** 这些对象不出现在目录的任何列表、检索结果与详情中
+
+#### Scenario: 未发布的模型
+- **WHEN** 后端存在没有任何发布版本的 metric_view
+- **THEN** 该模型不出现在目录中
+
+#### Scenario: 过渡期没有 metric_view 数据
+- **WHEN** 跨层合同尚未落地，目录只能显示平台本地演示数据
+- **THEN** 目录只显示 `tables`，并说明 `metric_view` 暂不可用的原因
+
+### Requirement: metric_view 列表
+数据目录 SHALL 列出当前身份可见的 metric_view，每项显示后端限定名、显示名、当前发布版本与发布状态。
+
+#### Scenario: 列出 metric_view
+- **WHEN** 用户打开数据目录的 metric_view 一类
+- **THEN** 页面逐项显示后端限定名、显示名、当前发布版本与发布状态
+
+#### Scenario: 显示名缺失
+- **WHEN** 某个 metric_view 没有显示名
+- **THEN** 列表项显示后端限定名，不留空白
+
+#### Scenario: 没有可见的 metric_view
+- **WHEN** 当前身份没有任何可见的 metric_view
+- **THEN** 页面显示没有可见 metric_view 的提示
+
+#### Scenario: 不可见的 metric_view
+- **WHEN** 某个 metric_view 不在当前身份的可见范围内
+- **THEN** 该 metric_view 不出现在列表中
+
+### Requirement: metric_view 详情
+metric_view 详情 SHALL 显示后端限定名与显示名、版本、发布状态、维度与度量（含口径说明）、来源表与血缘。
+
+#### Scenario: 查看详情
+- **WHEN** 用户打开一个 metric_view
+- **THEN** 页面显示后端限定名与显示名、版本、发布状态、维度与度量、来源表与血缘
+
+#### Scenario: 维度与度量带口径说明
+- **WHEN** 用户查看某个维度或度量
+- **THEN** 页面显示后端给出的口径说明；后端没有给出说明时显示「未提供说明」
+
+#### Scenario: 口径说明不被改写
+- **WHEN** 页面显示口径说明
+- **THEN** 显示内容与后端给出的口径结构一致，平台不改写、不转述成新的口径
+
+#### Scenario: 发布状态来自后端
+- **WHEN** 页面显示发布状态
+- **THEN** 显示后端给出的状态，平台不自行推断
+
+### Requirement: metric_view 版本
+metric_view 详情 SHALL 能浏览该 metric_view 的版本列表并查看指定版本的口径结构，当前发布版本 SHALL 有标识。
+
+#### Scenario: 版本列表
+- **WHEN** 用户在 metric_view 详情打开版本
+- **THEN** 页面按后端给出的顺序列出该 metric_view 的版本，并标出当前发布版本
+
+#### Scenario: 查看指定版本
+- **WHEN** 用户选择一个非当前发布的版本
+- **THEN** 页面显示该版本的口径结构，并标明它不是当前发布版本
+
+#### Scenario: 只有一个版本
+- **WHEN** 该 metric_view 只有一个版本
+- **THEN** 版本列表显示这一个版本并标为当前发布版本
+
+### Requirement: metric_view 血缘
+metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游依赖；来源表 SHALL 能跳到表详情。
+
+#### Scenario: 显示上游来源表
+- **WHEN** 用户在 metric_view 详情查看血缘
+- **THEN** 页面列出后端给出的上游来源表
+
+#### Scenario: 从来源表跳到表详情
+- **WHEN** 用户点击某个来源表
+- **THEN** 页面打开该表的详情
+
+#### Scenario: 显示下游依赖
+- **WHEN** 后端给出该 metric_view 的下游依赖
+- **THEN** 页面显示这些下游依赖；后端没有给出时不显示该区块
+
+#### Scenario: 血缘含不可见资产
+- **WHEN** 血缘中引用了当前身份不可见的资产
+- **THEN** 页面不显示该资产的任何内容；具体呈现方式待安全与治理工程师会签（开放问题 O1）
+
+### Requirement: 按最终用户身份过滤
+目录的列表、检索与详情 SHALL 按最终用户身份过滤；平台只转发身份，不做权限判定。
+
+#### Scenario: 不同身份看到不同列表
+- **WHEN** 两个最终用户身份分别打开目录
+- **THEN** 各自只看到本人可见范围内的资产
+
+#### Scenario: 切换身份后重新过滤
+- **WHEN** 用户切换身份后重新打开目录或详情
+- **THEN** 页面按新身份重新取数，不复用上一身份的列表、详情与缓存
+
+#### Scenario: 直接访问不可见资产
+- **WHEN** 用户直接打开一个不在本人可见范围内的资产详情
+- **THEN** 页面不显示该资产的任何内容；接口返回 403 还是 404 待安全与治理工程师会签（开放问题 O1）
+
+#### Scenario: 检索不泄露
+- **WHEN** 用户检索一个不在本人可见范围内的资产名称
+- **THEN** 检索结果不出现该资产，也不提示它存在
+
+### Requirement: 语义差异可见
+metric_view 详情 SHALL 显示后端给出的已确认语义差异（DuckDB 与 Spark/Doris）；后端未给出差异判定时 SHALL 显示「未评估」，不得显示「无差异」，不得省略该区块。
+
+#### Scenario: 有已确认差异
+- **WHEN** 后端在口径结构上给出某维度或度量的已确认语义差异
+- **THEN** 详情在该维度或度量旁显示差异说明
+
+#### Scenario: 未评估
+- **WHEN** 后端没有给出某维度或度量的差异判定
+- **THEN** 详情显示「未评估」，不显示「无差异」
+
+#### Scenario: 平台不自行推断
+- **WHEN** 平台没有从后端拿到差异标记
+- **THEN** 平台不根据自身实现推断差异，也不把缺少标记当作没有差异
+
+### Requirement: 目录数据来源
+目录数据 SHALL 只来自后端 HTTP 合同；平台不直连后端元数据库，不把后端资产复制成权威。
+
+#### Scenario: 目录读取
+- **WHEN** 目录加载列表、详情、版本、血缘或口径结构
+- **THEN** 数据经后端 HTTP 合同取得
+
+#### Scenario: 平台不直连后端元数据库
+- **WHEN** 平台需要后端的目录元数据
+- **THEN** 平台不打开后端元数据库的连接，也不持有后端的查询共享令牌与目录凭据
+
+#### Scenario: 不复制后端资产成权威
+- **WHEN** 平台展示后端的 metric_view
+- **THEN** 平台不把口径结构持久化为平台自有数据，也不把任何平台侧副本作为口径、版本或可见性的依据
+
+#### Scenario: 过渡期演示来源标注
+- **WHEN** 跨层合同尚未落地，目录显示平台本地演示数据的表
+- **THEN** 页面标明这些表来自本地演示数据、不是后端权威，且不作为口径依据
+
+### Requirement: metric_view 检索
+数据目录 SHALL 支持按后端限定名、显示名、维度名与度量名检索 metric_view。
+
+#### Scenario: 按限定名或显示名检索
+- **WHEN** 用户输入某个 metric_view 的限定名或显示名的一部分
+- **THEN** 目录只显示匹配的 metric_view
+
+#### Scenario: 按维度或度量名检索
+- **WHEN** 用户输入某个维度名或度量名
+- **THEN** 目录显示包含该维度或度量的 metric_view
+
+#### Scenario: 没有匹配
+- **WHEN** 检索词在当前身份可见的 metric_view 中没有任何匹配
+- **THEN** 页面显示没有匹配的提示
+
+### Requirement: 从 metric_view 跳到问数
+metric_view 详情 SHALL 提供入口，用预填的问题打开 Genie One 会话；详情 SHALL 不提供用 SQL 打开的入口。
+
+#### Scenario: 带着问题去问数
+- **WHEN** 用户在 metric_view 详情点击去问数
+- **THEN** 问数页面打开并新建 Genie One 会话，输入框预填与该 metric_view 相关的问题
+
+#### Scenario: 没有用 SQL 打开的入口
+- **WHEN** 用户查看 metric_view 详情
+- **THEN** 页面不提供用 SQL 打开的入口，口径由后端生成
