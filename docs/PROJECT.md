@@ -20,7 +20,7 @@
 - **Rust 后端只提供 API 与 CLI。** 后端不建设 Web 前端，也不提供页面级交互；它的交互面就是 HTTP API、`metric` 命令和 Rust SDK。
 - **Web 前端属于 data_agent 产品层。** `web/` 的产品面与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
 - **数据访问只在 Rust 侧收口；平台层不持有数据后端。** 只读执行面归后端：DuckDB 以内嵌、单进程、只读连接的方式运行在后端（新增 `metric-duckdb`，与 `metric-doris` 同构）。平台侧 `src/genie/backends/duckdb_backend.py` 降级为本地演示数据（`data/*.duckdb`，配置路径 `data/demo.duckdb`，`.gitignore` 忽略、文件不在仓库内，运行时由 `genie seed` 生成），不承载产品查询路径，并按 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 4 的退役条件删除。过渡期 SQL 语义口径唯一归属后端 emitter，平台侧不自行实现指标语义；口径权威来源与合并规则见 ADR-007 决策 5。
-- **最终用户身份透传到后端。** 平台不得持有查询共享令牌，不做数据权限判定；行级过滤、列掩码与审计都在后端按用户执行。详见 ADR-007 决策 3。（产品级权限判定——谁能执行某个动作、谁能进入某个页面、谁能改哪个产品资源——留在平台层动作注册表，见下一条与 ADR-008。）
+- **最终用户身份透传到后端。** 平台不得持有查询共享令牌，不做数据权限判定；行级过滤、列掩码与后端侧审计都在后端按用户执行。详见 ADR-007 决策 3。（产品级权限判定——谁能执行某个动作、谁能进入某个页面、谁能改哪个产品资源——留在平台层动作注册表，见下一条与 ADR-008。）
 - **动作在平台层只实现一次，Rust 只提供被动作调用的能力。** 产品写操作（产品资源的创建、修改、删除）由平台层动作注册表 `src/genie/actions/` 唯一实现，页面与智能体共用同一注册表；入参校验、产品级权限判定（谁能执行该动作、谁能进入该页面、谁能改哪个产品资源，不含数据权限）、审计、失败回滚与撤销都在平台层，**数据权限判定（表、行、列可见性）不在平台层**。后端不实现动作，只提供被动作调用的查询、目录与口径能力。**动作不得成为绕过授权的后门**：任何动作最终的数据访问都经后端合同并带最终用户身份，动作层不做数据权限判定、只转发最终用户身份。动作不得直连数据库、不得持有后端执行令牌，只能经后端 HTTP 合同调用；**该合同尚未存在**——平台层今天对后端零 HTTP 调用，动作的数据访问今天经平台侧 DuckDB（过渡期冻结路径，见 ADR-007 决策 4）。会话与回合运行状态、评测运行状态与种子数据不算动作；现有绕过注册表的写路径的归类与处置方向见 [ADR-008](decisions/008-action-ownership-and-registry.md)。
 - 两层之间只通过 HTTP 合同接入，不互相链接代码。**这是目标态：合同尚未落地，现状平台层对后端零调用**，依赖该合同的排期（身份透传、`metric-duckdb`、目录读、动作改走后端）都还没有落点。
 - `specs/` 的切片编号只属于后端，`openspec/changes/` 只属于平台层，两者互不复用；跨两层的改动在两边各留记录并互相引用。
@@ -34,24 +34,24 @@
 - 平台现有 SQL 路径在此期间冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」（与 ADR-007 决策 4 过渡期条款 (a) 一致）；切换到后端合同的前置是身份透传切片落地，未落地不得切换。
 - **冻结范围按路径点名**（与 ADR-007 决策 4 过渡期条款 (a) 同口径，避免歧义）：`src/genie/api/queries.py` 的 `run_query`（SQL 工作区、仪表盘、目录样本）、`src/genie/tools/sql_tools.py` 的 `run_sql` / `run_trusted_asset`（智能体路径）、`src/genie/evals/runner.py`（评测，经 `build_guard` 过 guard）。三条入口今天都直连平台侧 DuckDB。
 - **平台侧授权与平台侧 DuckDB 同批冻结。** `src/genie/policy/sql_guard.py`、`src/genie/policy/service.py` 与 `src/genie/backends/duckdb_backend.py` 在同一冻结批次内、冻结起点相同。平台侧 DuckDB 冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」；平台侧数据授权在过渡期仍是唯一执行点，冻结为「只修 bug、不新增语义、不得放宽现有限制」，**不降级为演示**。退役条件是后端逻辑计划层注入 + 身份透传落地 + 60 题回归通过，**三条同时满足**；其中平台侧授权的退役判据与时点由安全与治理工程师另定。
-- **口径双写冻结。** `agents/*/agent.yaml` 的 `knowledge_store.sql_expressions` 与 `instructions` 里的口径规则算指标语义：过渡期冻结不新增，`metric_view` 进目录后逐条迁为 metric view；评测不得以平台侧 `sql_expressions` 作为口径依据。
+- **口径双写冻结（平台侧口径定义冻结）。** `agents/*/agent.yaml` 的 `knowledge_store.sql_expressions`、`instructions` 里的口径规则与 `trusted_assets` 都算指标语义：过渡期冻结不新增，收敛为引用而非删除（`instructions` 过渡期整字段只读），`metric_view` 进目录后逐条迁为 metric view；评测不得以平台侧 `sql_expressions` 作为口径依据。**冻结须落到全部写入路径**：`agent.set_knowledge`、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save` 与草稿路由（`PUT /api/v1/agent-definitions/{agent_id}/draft`），前端对应字段编辑一并禁用；新增能力走 P0 草案 `openspec/changes/catalog-metric-view-assets`（尚未合入 `main`）。
 - 冻结期内动作层不得新增绕过注册表的产品写路径，也不得新增直连数据库的路径；SQL 草稿、Agent 草稿与仪表盘撤销纳入注册表之前（见 ADR-008 决策 2），这些操作仍不经注册表，Genie Code 不覆盖它们。
 
-### 产品布局（草案）：两个视图
+### 产品布局：两个视图
 
-owner 已定的产品布局是**两个视图**：**Genie One 视图**（面向普通用户）与 **Analytics and AI 视图**。现有六个产品面映射到两个视图的草案如下：
+owner 已定的产品布局是**两个视图**。映射已由产品负责人确认（2026-12-26）：
 
 | 视图 | 面向 | 产品面（现状路径） |
 |---|---|---|
-| Genie One 视图 | 普通用户 | 问数（`/chat`） |
-| Analytics and AI 视图 | 分析与治理用户 | SQL 工作区（`/sql`）、仪表盘（`/dashboards`）、数据目录（`/catalog`）、Agent 构建器（`/agents`）、治理（`/governance`） |
+| **Genie One 视图** | 普通用户 | 问数（`/chat`） |
+| **Analytics and AI 视图** | 分析与治理用户 | SQL 工作区（`/sql`）、仪表盘（`/dashboards`）、数据目录（`/catalog`）、Agent 构建器（`/agents`）、Genie Agent 会话、治理（`/governance`）、Genie Code、评测 |
 
-> **双视图尚未落地**：现状是六个平铺页面（`web/src/app/routes.ts` 的 `productSurfaces`），`src/genie/one` 目前是路由智能体（`build_router`）而非视图；**最终映射待产品负责人确认**。
+- **Genie One 视图零 SQL**：答案是结论 + 口径说明（引用哪个 `metric_view` 的哪个版本）+ 可选图表，**不展示 SQL**；有权限的用户可跳到 **Analytics and AI 视图**查看 SQL 与口径详情。
+- Genie Code 与 Genie Agent 会话**只在 Analytics and AI 视图**，显示后端生成的受管查询 SQL；两个视图的智能体路径**都只用受管查询工具**。
+- 评测是 **Analytics and AI 视图的一级入口**（60 题评测集是团队级资产）；Agent 构建器内只保留该 Agent 的基准题。现状没有独立页面，待办。
+- 口径覆盖不到的问题要**明确拒答**，并给出可用的 `metric_view` 列表或跳转 SQL 工作区，**不得用自由 SQL 兜底**。
 
-补充（不进当前映射表）：
-
-- **Genie Code 归 Analytics and AI 视图**；它是否也出现在 Genie One 视图的规划里尚未写明，先不进映射。
-- **评测**在规划里属于 Analytics and AI 视图，但仓库只有 `src/genie/evals` 模块、没有独立页面，标注待定、不进当前映射。
+> **双视图尚未落地**：现状是六个平铺页面（`web/src/app/routes.ts` 的 `productSurfaces`），`src/genie/one` 目前是路由智能体（`build_router`）而非视图。**Genie One 入口在 `metric_view` 资产进目录前不对试点用户开放。**
 
 ### 产品约束（草案）
 
