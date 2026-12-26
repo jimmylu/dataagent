@@ -2,9 +2,10 @@
 
 > 用途：平台工程侧主笔的**规格草案**，供安全与治理工程师、项目经理、数据架构师会签。**只写文档**：不改代码、不改 workflow、不动任何外部状态。
 > 基线：本工作区 `jimmylu/docs-spec-drafts-data` @ `5412fa8`（Merge PR #7）。
-> 写法约定：**【事实】**＝本基线代码直接读到，给 `文件:行号`；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定；**【已裁决】**＝项目经理 2026-12-26 已定（见 §8.1）；**【待会签】**＝仍待安全与治理工程师或数据架构师会签（见 §8.2、§8.3）。
+> 写法约定：**【事实】**＝本基线代码直接读到，给 `文件:行号`；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定；**【已裁决】**＝项目经理 2026-12-26 已定（见 §8.1）；**【已定（安全侧）】**＝安全与治理工程师 2026-12-26 已定（见 §8.2）；**【待会签】**＝仍待安全与治理工程师或数据架构师会签（见 §8.3）。
 > 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007 决策 4 过渡期条款 (a)、决策 5）、`docs/agent/security/authz-freeze-retire-draft.md`（授权冻结门禁 §5.5、退役判据 C0—C7）、`/tmp/platform-metricview-gate-report.md` 第 8 节第 5 项。
 > 修订记录：2026-12-26 按**项目经理裁决**修订（裁决 7—10 与两条补充落到 §1.2、§1.4、§3.3、§3.4、§5、§8.1）。裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。**仍待安全与治理工程师、数据架构师会签的项保留为待会签，见 §8.2、§8.3。**
+> 修订记录（第二轮）：2026-12-26 吸收**安全与治理工程师对本文的要求**（门禁 mode 两条规则、不重复实现 SqlGuard 断言、基线只存哈希/只读/不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、`config/freeze/exceptions.json` 与四类不允许例外、运行时 422 进审计），落到 §3.1、§3.2、§3.3、§3.5、§3.6、新增 §3.8、§6、§8.2。**仍待会签项见 §8.3。** 安全侧后续独立交付 `config/audit/event-vocabulary.json` 与 `config/freeze/authz-surface.json`，本文只引用、不代写内容。
 
 ---
 
@@ -20,6 +21,7 @@
 | 6 | 退役判据必须可机器判定，且与安全侧授权冻结共用一个退役开关，避免出现「口径已解冻、授权仍冻结」的半冻结状态 | 建议 |
 | 7 | 明确不做：不解析自然语言口径与 SQL 是否一致（属 ADR-007 决策 5 的冲突检测 ADR，归数据架构师） | 边界 |
 | 8 | 已按项目经理 2026-12-26 裁决修订：C 档不阻断、P1 观察期判据、基线更新双签与 `approval_ref` 形式、A 档新增 agent 的阻断与例外、评测与冻结的关系；已裁决项见 §8.1 | 已裁决 |
+| 9 | 已吸收安全与治理工程师 2026-12-26 对本文的要求：门禁 mode 改为两条规则、不重复实现 SqlGuard 断言（引用授权门禁 12 处白名单）、基线只存哈希且只读且不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、例外登记 `config/freeze/exceptions.json`（带到期，四类不允许例外）、运行时 422 进审计；已定项见 §8.2 | 已定（安全侧） |
 
 ---
 
@@ -77,7 +79,8 @@
 
 | 组件 | 建议路径 | 理由 |
 |---|---|---|
-| 基线快照 | `config/freeze/metric-definitions.json` | `config/` 在 python 路径过滤内；`docs/`、`openspec/` 不在任何门禁内，放那里等于没有门禁 |
+| 基线快照 | `config/freeze/metric-definitions.json` | `config/` 在 python 路径过滤内；`docs/`、`openspec/` 不在任何门禁内，放那里等于没有门禁。**安全侧要求**：基线**只存哈希**（key + `value_sha256`），不存口径明文 |
+| 冻结例外登记 | `config/freeze/exceptions.json` | **安全侧要求**：例外带 `approval_ref` 与到期（`expires_at` / `expires_when`），过期即门禁失败，治理页可展示（§3.8） |
 | 检查器 | `tests/test_metric_definition_freeze.py` | 随 `uv run pytest` 运行，无需改 workflow |
 | 运行时写路径检查 | `src/genie/agents/`（`validate_agent` 或 `AgentStore` 写前） | 覆盖构建器与撤销/恢复路径（§3.5） |
 | 门禁模式开关 | `config/freeze/gates.json` | 与安全侧授权冻结共用（§6） |
@@ -109,6 +112,8 @@
 }
 ```
 
+**安全侧要求（2026-12-26）**：基线**只存哈希**（条目 key + `value_sha256`），**不存口径明文**；基线文件**对服务进程只读**；**不从 workspace 目录加载**（只能来自随代码发布的 `config/freeze/`，避免运行时目录被改写后绕过门禁）；失败信息**只打 key 与哈希**，不打口径原文（§3.6）。
+
 **规范化规则（只做文本层面，不做语义解析）**：
 
 - YAML 解析后取值（不比较原文件字节，因此纯格式改动不触发失败）。
@@ -129,10 +134,9 @@
 | 当前 agent 不在基线里，且**不含任何 A 档字段条目** | **失败，除非带产品负责人批准** | **已裁决（裁决 10）**：不含 A 档的新增 agent 需**产品负责人批准**；批准以 `approval_ref` 落到基线条目（§3.4），口头批准不接受 |
 | `column_values` / `joins` / `tables` 变化 | 仅记录 | **已裁决（裁决 7）**：C 档不阻断，只记录 |
 
-**「不得放宽」的附加断言**（与安全侧 `authz-freeze-retire-draft.md` §5.5 分工：那边管授权执行点，这边管口径与校验覆盖）：
+**「不得放宽」的附加断言**（与安全侧 `authz-freeze-retire-draft.md` §5.5 分工：那边管授权执行点，这边管口径）：
 
-- `validate_agent` 对 `example_sql`/`benchmarks`/`trusted_assets` 的 SqlGuard 调用点集合**不得减少**（防「以修 bug 为名摘掉校验」）。
-- `src/genie/config/settings.py` 的 `max_rows` 不得放大。
+- **安全侧要求（2026-12-26）**：本门禁**不重复实现**「SqlGuard 调用点不得减少」与「`max_rows` 不得放大」——这两条**引用授权门禁**（`config/freeze/authz-surface.json`，安全侧交付）：SqlGuard 调用点集合**精确等于 12 处白名单，增减都失败**。本门禁只断言不与之冲突，不复制同一断言。
 - 冻结字段不得新增写入入口（新增 `agent.*` 动作能改 `knowledge_store` / `instructions` 即失败）。
 
 ### 3.4 基线生成与更新（禁止无声改基线）
@@ -152,24 +156,28 @@
 
 因此：**同一份基线必须随代码发布到运行时可读路径**，并在写路径（建议在 `validate_agent` 之后、`_write` 之前）执行同一套「当前条目 ⊆ 基线条目且值一致」检查，失败返回 `422 METRIC_DEFINITION_FROZEN`，错误体沿用平台统一错误体（`{"error": {"code", "message", "details"}}`，`details` 列出新增/修改的字段路径）。
 
+**安全侧要求（2026-12-26）**：基线**对服务进程只读**，且**不从 workspace 目录加载**（只从随代码发布的 `config/freeze/` 读）；运行时 422 属拒绝类事件，必须进审计（事件 schema 草案 §4.3、安全要求 9）。
+
 ### 3.6 失败信息样例
 
 ```text
 FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 口径冻结门禁失败：平台侧新增或修改了 2 条口径定义（基线 config/freeze/metric-definitions.json @ 5412fa8）
   + agents/sales/agent.yaml  knowledge_store.sql_expressions["毛利率"]
-      = "SUM(amount - discount - cost) / SUM(amount - discount)"   [新增]
-  ~ agents/sales/agent.yaml  instructions 第 3 行
-      基线: "金额一律指净销售额（amount - discount），不要用 amount 直接求和。"
-      当前: "金额一律指净销售额（amount - discount），毛利率需扣成本。"   [修改]
+      value_sha256 = 9f2c…（基线无此 key）                    [新增]
+  ~ agents/sales/agent.yaml  instructions lines["<key>"]
+      基线 value_sha256 = 41ab…
+      当前 value_sha256 = c07d…                              [修改]
 过渡期内平台侧不得新增口径定义，也不得改写既有口径（ADR-007 决策 4 过渡期条款 (a)）。
 处理方式：
   1) 删除新增/改回原值（推荐）；或
   2) 走评审后更新基线：uv run pytest tests/test_metric_definition_freeze.py \
        --update-freeze-baseline --approve-ref ADR-0XX
-     并在 PR 中由数据架构师 + 项目经理会签基线 diff。
-不得通过直接编辑基线文件绕过（每条非初始条目必须带 approval_ref）。
+     并在 PR 中由产品负责人与数据架构师双签基线 diff。
+不得通过直接编辑基线文件绕过（每条非初始条目必须带可解析的 approval_ref）。
 ```
+
+**安全侧要求（2026-12-26）**：失败信息**只打 key 与哈希**，**不打口径原文**（口径文本属业务语义，且可能含敏感写法）；需要看原文时由有审计角色的人在 PR diff 或 `agent.yaml` 里看。
 
 ### 3.7 备选方案与不采用原因
 
@@ -180,6 +188,24 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 只冻结 A 档、不冻 B 档 | 新增 `example_sql`/`trusted_assets` 同样是新增口径表达，且 `trusted_assets` 可执行 |
 | 用 SqlGuard 覆盖 `sql_expressions`/`synonyms` | SqlGuard 只判「单条只读 + 表范围」，判不了口径；且会与「不得放宽/不得收紧现有校验」的冻结原则冲突 |
 | 解析自然语言判断是否与 SQL 一致 | 明确不做（§7），属冲突检测 ADR |
+
+### 3.8 冻结例外登记（安全与治理工程师，2026-12-26）
+
+冻结期内的例外**只能**登记在 `config/freeze/exceptions.json`，由门禁读取：
+
+| 字段 | 要求 |
+|---|---|
+| `approval_ref` | 必填，**必须可解析**（ADR 文件或 openspec change 目录真实存在，不接受悬空引用）；形式沿用裁决 9（ADR 编号或 openspec change 目录，不接受口头批准） |
+| 到期 | 必填：`expires_at`（绝对时间）或 `expires_when`（可机器判定的条件，如某切片落地）；**过期即门禁失败** |
+| 范围 | 必填：适用哪个 agent、哪些字段、哪条规则 |
+| 展示 | 治理页可展示例外清单（含到期） |
+
+**四类不允许例外**（安全侧要求）：
+
+1. 平台新增授权执行点；
+2. 放宽 fail-closed；
+3. 新增直连数据库；
+4. 平台新增策略语义或口径定义。
 
 ---
 
@@ -222,13 +248,13 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 |---|---|
 | 目录 | 共用 `config/freeze/`：`metric-definitions.json`（本门禁）、`authz-surface.json`（安全侧）、`gates.json`（模式开关） |
 | 检查器入口 | 同一 pytest 会话（建议 `tests/test_freeze_gates.py` 或同目录两个测试文件），一次 `uv run pytest` 同时覆盖两类冻结；不新增 workflow |
-| 模式开关 | `gates.json`：两个 gate 各有一个 `mode` 字段，取值 `report`、`block`、`retired`；**检查器断言两个 gate 不允许一个 `retired` 而另一个 `block`**（避免半冻结） |
+| 模式开关 | `gates.json`：两个 gate 各有一个 `mode` 字段，取值 `report`、`block`、`retired`。**安全侧要求（2026-12-26）改为两条规则**：① 口径门禁**一旦离开观察期就不得回到 `report`**（`report` 只用于两个门禁都未阻断的观察期）；② **允许两个门禁处于不同 `mode`，不要求同一个 PR 切换**——口径 `retired`（字段必须为空）与授权 `block` 并存是**允许的**（更严） |
 | 审批引用 | 共用 `approval_ref` 规则（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`）与「非初始条目必须带引用」的断言 |
 | 基线更新命令 | 共用 `--update-<gate>-baseline` 语义；阶段 3 起两者都只减不增 |
 | 失败信息模板 | 共用同一段骨架（门禁名、基线路径与 sha、条目明细、处理方式、禁止绕过提示），条目明细各自不同 |
-| 退役联动 | 两者退役都依赖身份透传切片（F1/C0）；退役 PR 必须同时切两个 `mode` |
+| 退役联动 | 两者退役都依赖身份透传切片（F1/C0）；**不要求同一个 PR 切换两个 `mode`**（见模式开关第 ② 条） |
 
-**分工边界**（避免重复断言）：安全侧管授权执行点（`src/genie/policy/` 的文件与导出、`SqlGuard`/`backend.execute` 调用位置集合、直连库 import、`config/users.yaml` 键集合）；本门禁管**口径条目集合**与**口径相关校验覆盖不得减少**（§3.3 附加断言）。任何一条断言只出现在一处。
+**分工边界**（避免重复断言）：安全侧管授权执行点（`src/genie/policy/` 的文件与导出、`SqlGuard`/`backend.execute` 调用位置集合、直连库 import、`config/users.yaml` 键集合）；本门禁管**口径条目集合**与**冻结字段写入入口**（§3.3 附加断言）。任何一条断言只出现在一处——**SqlGuard 调用点与 `max_rows` 的断言由授权门禁负责**（`config/freeze/authz-surface.json`，安全侧交付；调用点集合精确等于 12 处白名单，增减都失败）。
 
 ---
 
@@ -260,14 +286,29 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 
 裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。
 
-### 8.2 待安全与治理工程师会签
+### 8.2 已定（安全与治理工程师，2026-12-26）
 
-1. 运行时 422 `METRIC_DEFINITION_FROZEN` 是否必须进审计（属事件 schema 草案 §4.3 的「拒绝」类）。
-2. 基线文件包含口径文本（业务语义），是否需要限制读权限或只存哈希（建议只存哈希 + 字段路径，明文留在 `agent.yaml`）。
-3. `approval_ref` 的**校验强度**（裁决 9 已定形式：ADR 编号或 openspec change 目录；是否还要求同时引用 `openspec/changes/` 条目、是否要求双签留痕在 PR 描述里）仍待定。
-4. 冻结期内的例外流程（临时豁免）是否允许，若允许需不需要过期时间。
+| 安全要求 | 内容 | 落点 |
+|---|---|---|
+| 门禁 mode 两条规则 | ① 口径门禁一旦离开观察期就**不得回到 `report`**（`report` 只用于两个门禁都未阻断的观察期）；② **允许两个门禁处于不同 `mode`**，不要求同一个 PR 切换，口径 `retired`（字段必须为空）与授权 `block` 并存是允许的（更严） | §6 模式开关行、退役联动行 |
+| 不重复实现 SqlGuard 断言 | 「SqlGuard 调用点不得减少」「`max_rows` 不得放大」**不重复实现**，改为引用授权门禁（调用点集合**精确等于 12 处白名单，增减都失败**） | §3.3 附加断言、§6 分工边界 |
+| 基线只存哈希、只读、不从 workspace 加载 | 基线只存 key + `value_sha256`，不存口径明文；对服务进程只读；**不从 workspace 目录加载**（只从随代码发布的 `config/freeze/` 读） | §3.1 落点表、§3.2 段首、§3.5 |
+| 失败信息只打 key 与哈希 | 失败信息不打口径原文 | §3.6 失败信息样例与段末 |
+| `approval_ref` 必须可解析 | 引用文件或目录必须真实存在，不接受悬空引用 | §3.4 机器断言第 1 条 |
+| 冻结例外登记 | 例外登记在 `config/freeze/exceptions.json`，带 `approval_ref` 与到期（`expires_at` / `expires_when`），**过期即门禁失败**，治理页可展示；**四类不允许例外**（平台新增授权执行点、放宽 fail-closed、新增直连数据库、平台新增策略语义或口径定义） | §3.1 落点表、新增 §3.8 |
+| 运行时 422 进审计 | 冻结门禁的 422 属拒绝类事件，必须进审计（事件 schema 草案 §4.3、安全要求 9） | §3.5 段末 |
 
-### 8.3 待数据架构师会签
+安全侧后续独立交付 `config/audit/event-vocabulary.json` 与 `config/freeze/authz-surface.json`；本文只引用，**不代写内容**。
+
+### 8.3 仍待会签
+
+**安全与治理工程师**
+
+1. `approval_ref` 的**校验强度**（裁决 9 已定形式：ADR 编号或 openspec change 目录；是否还要求同时引用 `openspec/changes/` 条目、是否要求双签留痕在 PR 描述里）仍待定。
+2. 基线只存哈希后，评审面是否需要另附可读的口径清单（例如在 PR 描述里给出 key 与原文对照）。
+3. 例外登记的 `expires_when` 允许引用哪些可机器判定的条件。
+
+**数据架构师**
 
 1. `instructions` 按行拆条目的粒度是否合适（行内改写会被判为「修改」，需评审）。
 2. **B 档（`example_sql`/`trusted_assets`/`benchmarks`）是否与 A 档同批冻结**（裁决 10 交由数据架构师定；未定前按「仅记录」运行）。
