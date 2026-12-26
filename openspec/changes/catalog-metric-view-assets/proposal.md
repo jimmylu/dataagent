@@ -24,7 +24,7 @@
 
 Agent 构建器（`agent-builder`）
 
-- **BREAKING**：平台侧不再新增口径定义。`sql_expressions`、`instructions`（过渡期整字段只读）、`trusted_assets` 收敛为引用而非删除；冻结落到全部写入路径（`agent.set_knowledge`、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save` 与草稿路由），前端对应字段编辑禁用。
+- **BREAKING**：平台侧不再新增口径定义。`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`（过渡期整字段只读）、`example_sql`、`trusted_assets`、`benchmarks` 收敛为引用而非删除；冻结落到全部写入路径（`agent.set_knowledge`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save` 与草稿路由），前端对应字段编辑禁用。
 - Agent 定义可引用后端 metric_view（后端限定名 + 版本），引用在目录里可跳转；装配与提示词注入仍在智能体与平台层。
 
 治理（`governance`）
