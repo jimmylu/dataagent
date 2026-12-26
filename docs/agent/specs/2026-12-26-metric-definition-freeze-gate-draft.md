@@ -250,6 +250,8 @@
 | 门禁模式开关 | `config/freeze/gates.json` | **待实现**（不存在） | 与安全侧授权冻结共用（§6） |
 | 迁移义务字段级映射 | `config/freeze/migration_duty_by_field` | **待实现**（不存在） | **本轮裁决**：D 档迁移义务按**字段**声明（`joins = immediate`、`column_values = pending`），**不加 per-entry 字段、条目不重复记**；映射变更需双签并进基线 diff（§1.2、§8.10） |
 
+**基线范围（第十五轮，安全与治理工程师裁决；项目经理 2026-12-27 采纳）**：基线的**包含清单是 `agents/*/agent.yaml`**，**不设 `tests/fixtures/` 跳过规则**；**排除按路径、不按 `x-eval-fixture` 标记**（pydantic v2 默认 `extra="ignore"`，该标记在加载时不产生效果，**按标记排除等于可自证的绕过口**）；标记**只作人读与测试自检**；夹具模式**写死为单层** `tests/fixtures/agents/eval-fixture-*/agent.yaml`，**不放宽成 `tests/**`**。机器断言见 §3.4 第 10、11 条与「基线范围与评测夹具」块。
+
 ### 3.2 基线内容与规范化
 
 基线按 **agent → 冻结字段 → 条目** 组织，条目是「可比较的最小单位」：
@@ -374,7 +376,7 @@
 - **生成**：`uv run pytest tests/test_metric_definition_freeze.py --update-freeze-baseline`，把当前 `agents/*/agent.yaml` 写成基线，`origin` 默认 `baseline-initial`，并记录 `generated_from`（当前 HEAD sha）。
 - **更新（新增或修改条目）**：必须显式带审批引用，生成的条目 `origin: "approved-change"` + `approval_ref` 非空。**示例引用必须真实存在**（**数据架构师必改一**）：本仓库 `docs/decisions/` 只有 `001`—`007`，`openspec/changes/` 只有 `archive` 目录（不是 change），因此示例统一用 **`--approve-ref ADR-007`**（`docs/decisions/007-process-and-mode-boundaries.md` 真实存在）。原草案里的 `ADR-008` 与 `openspec/changes/metric-freeze-exception` **在本仓库不存在**，写进示例会让「引用必须可解析」的断言直接失败，已删除。真实的口径基线变更必须**先新建**对应 ADR 或 openspec change 目录再引用；示例命令不得当作可执行命令直接跑。
 - **已裁决（裁决 9）：双签与 `approval_ref` 形式**——基线更新由**产品负责人与数据架构师双签**（抄送安全与治理工程师）；`approval_ref` **必须是 ADR 编号或 openspec change 目录，不接受口头批准**。**第十五轮定稿（项目经理 2026-12-27）**：**`approval_ref` 一律是 change 目录**——§3.4 的三条目录断言（正则 `^openspec/changes/(?!archive$)[a-z0-9-]+$`、目录存在、含 `.openspec.yaml`）**不动**；**会签记录与 `approvals[].ref` 这类目录内路径引用由新增的机器断言第 9 条「目录内路径引用」管**（**与目录断言不互斥，硬校验不削弱**）。**会签记录的机器判定见下方机器断言第 8 条（本轮收紧：只有 `conclusion = approved` 算通过）**。
-- **机器判定「无声改基线」**（九条断言，缺一即失败）：
+- **机器判定「无声改基线」**（十一条断言，缺一即失败）：
   1. **正则形式（硬断言）**：基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`，形式为 `^ADR-\d{3}$` 或 **`^openspec/changes/(?!archive$)[a-z0-9-]+$`**（**已裁决**：正则**排除 `archive`**；`openspec/changes/archive` 不是有效引用，**已归档 change 不得作为新例外依据**）。**`approval_ref` 一律是 change 目录**（**第十五轮定稿，项目经理 2026-12-27**；同日早些时候「目录或目录内文件两种形式」的说明**已被本定稿覆盖**）。**只过正则不算通过**，必须同时满足第 2、3 条。
   2. **存在性（硬断言）**：`approval_ref` 指向的**目录必须真实存在**，**不存在即失败**（不接受悬空引用）；**ADR 引用同理**：`ADR-NNN` 必须能解析到 `docs/decisions/NNN-*.md`（**现状 001—007**）。**本条与第 1 条是两条独立断言，缺一即失败——门禁实现不得只做正则校验**。ADR-009 决策 8 已写明：例外登记生效前 `openspec/changes/catalog-metric-view-assets` 目录必须先创建，否则本断言会失败（§3.8）。
   3. **标记文件（硬断言，已裁决）**：引用目录必须存在**且含 `.openspec.yaml`**（安全侧已核对 `openspec/changes/archive/*/` 每个 change 目录都有）；**只有目录不够——空目录或半成品目录不算有效引用**。
@@ -384,6 +386,15 @@
   7. **例外到期（第十五轮收紧，§3.8）**：`expires_at` **必填**；`expires_when` **只能取封闭谓词集**（`path_exists` / `path_absent` / `gate_mode_equals` / `adr_exists` / `all_of` / `any_of`，**嵌套不超过两层**）且**必须同时带 `expires_at` 最迟到期日**；**两者取先到者**；**门禁每次检查时求值**——**谓词未知、字段缺失、类型不符、求值出错一律门禁失败（例外视为已到期）**；**到期即门禁失败**；**口径门禁切到 `retired` 那一刻该例外即过期**，按「过期即失败」判失败并**要求先清理条目**，**不得在 `retired` 模式下静默忽略例外**；**续期只能新登记一条带新 `approval_ref` 与新双签的例外，不得原地改到期**。**`gates.json` 落地 / 门禁 key 名对齐时必须同步改写 `expires_when` 谓词，该改写按「例外条目的修改」处理、需重新双签**（**§8.13 裁决 2**；否则谓词里的 key 永不成立，例外会静默变成永久例外）；**门禁不得把「key 不匹配 / gate 不存在」实现成「条件未成立」而静默放行**。
   8. **会签记录判定（硬断言，本轮收紧；第十五轮把格式与判定项写全）**：基线变更与例外登记的**双签记录必须机器可读**，且**不得只校验文件存在**——① 记录位于承载该变更/例外的 change 目录 `approvals/` 下，**文件数正好两个**（**多出或缺少一律失败**；「多出 / 缺少」指**记录文件数**，记录里的辅助字段不计入）；② **两个 `role` 正好是产品负责人与数据架构师各一条**（**未知 `role` 一律失败**）；③ **`role` 与 `signer` 必须是两个独立字段**（**不得只用一个合并字段承载两者**，否则「两个不同 signer」的判定会误通过），**`signer` 非空且两者不同**（**`signer` 为空或两位同一 `signer` 一律失败**；`signer` 是否带角色名前缀由登记方与安全侧对齐，门禁不解析 bot 编号）；④ **`date` 为 ISO 8601 日期**；⑤ **只有 `conclusion = approved` 算通过**——`pending`、`rejected`、**缺字段**、**未知取值**一律**门禁失败**；⑥ **会签记录的 `ref` 必须正好是 `<approval_ref>/owner-decision.md`**（按第 9 条「目录内路径引用」断言校验；**文字引用不合格**）。**门禁只以 `approvals/` 下的两个会签文件为准**——例外条目的 `approvals[]` **只留 `role` + `ref`**，**条目内联的 `signer` / `date` / `conclusion` 副本一律删除**（**若保留则必须与文件逐字段一致、不一致即失败**——「文件 `pending`、内联 `approved`」是误判来源，**本草案写明直接删**）。**PR 描述不算记录**。此前建议的 `{approved, rejected}` 两值集**作废**（`pending` 必须被判为未通过，未知取值必须失败）。
   9. **目录内路径引用（硬断言，第十五轮新增）**：适用于**例外条目的 `approvals[].ref`** 与**会签记录文件内的 `ref`**——① **repo 相对路径正则** `^openspec/changes/(?!archive$)[a-z0-9-]+/[A-Za-z0-9._/-]+$`（**不允许绝对路径、不允许 `..`、不允许 `archive`**；注意该字符类本身允许 `.` 与 `/`，因此**必须另加「路径中不得出现 `..` 段、不得逃出仓库根」的硬检查，不得只靠这条正则**）；② **文件真实存在且不是目录**（存在但为目录即失败）；③ **`approvals[].ref` 必须在 `<approval_ref>/approvals/` 下**；④ **会签记录的 `ref` 必须正好是 `<approval_ref>/owner-decision.md`**；⑤ **被引用文件内容非空**；⑥ **(b) 类另加：`<approval_ref>/owner-decision.md` 必须存在**。**任一不满足即门禁失败**；本条**与第 1—3 条的目录断言不互斥、也不削弱任何一条**（`approval_ref` 一律是目录，目录内路径由本条管）。
+  10. **夹具标记放错位置（硬断言，第十五轮新增，安全与治理工程师裁决）**：**`agents/*/agent.yaml` 内出现 `x-eval-fixture` 键 ⇒ 门禁失败**（放错位置——该标记只能出现在评测夹具 `tests/fixtures/agents/eval-fixture-*/agent.yaml` 里）。**理由**：基线范围是 `agents/*/agent.yaml`（见下方「基线范围与评测夹具」块），在基线范围内的文件带夹具标记，等于给「把夹具伪装成正式 agent」留口子。
+  11. **`agent.yaml` 路径白名单（硬断言，第十五轮新增，安全与治理工程师裁决）**：**仓库内（按 git 跟踪文件判定，忽略 `__pycache__` / `.venv` / `node_modules`）出现 `agents/*/agent.yaml` 与 `tests/fixtures/agents/eval-fixture-*/agent.yaml` 这两类路径之外的任何 `agent.yaml` ⇒ 门禁失败**。**夹具模式写死为单层** `tests/fixtures/agents/eval-fixture-*/agent.yaml`，**不得放宽成 `tests/**`**。
+
+**基线范围与评测夹具（第十五轮，安全与治理工程师裁决；项目经理 2026-12-27 采纳）**
+
+- **基线范围是包含清单 `agents/*/agent.yaml`，不设 `tests/fixtures/` 跳过规则**——门禁**不做「跳过 tests/fixtures」这类排除规则**，范围只认包含清单；夹具之所以不进基线，是因为它**不在包含清单里**，而不是因为被某条规则跳过。
+- **排除按路径，不按 `x-eval-fixture` 标记**：**`x-eval-fixture` 标记只作人读与测试自检，门禁不得按标记排除任何文件**。**理由**：pydantic v2 默认 `extra="ignore"`，该标记在加载时不产生任何效果；**按标记排除等于留一个可自证的绕过口**（写上标记就能逃过冻结检查）。**夹具模式写死为单层** `tests/fixtures/agents/eval-fixture-*/agent.yaml`，不放宽成 `tests/**`。
+- **兜底断言的实现落点**：`tests/test_metric_definition_freeze.py`（**落在 CI python 作业的 `tests/` 路径过滤内**，见 §3.1「检查器」行）——第 10、11 条与本块的口径都由该文件的断言兜底，**不得只写在文档里**。
+- **提示（不是门禁）**：夹具**不得承载「先写后搬」**——把夹具搬进 `agents/` 的那一刻即新增基线条目，**按正常基线变更走**（双签 + `approval_ref` + 基线 diff 可见）；若将来要支持多 agents 根或可配置 agents 目录，**必须先做门禁范围评审**（本草案不预留该扩展）。
 
   **`catalog-metric-view-assets` 的前置**：`openspec/changes/catalog-metric-view-assets` 目录**尚未创建**；**前置未满足前该引用必须判失败，不要为了让它通过而放宽存在性断言**（第 2、3 条）。**本轮注明**：产品负责人的 P0 草案目录在本地分支 `jimmylu/spec-catalog-metric-view`（该分支上 `openspec/changes/catalog-metric-view-assets/` 已存在且含 `.openspec.yaml` 等 8 个文件），**需先合入 main**；**前置保留为硬断言，前置未满足即判失败**。**第十五轮语义澄清（不削弱）**：该前置**只对引用 `catalog-metric-view-assets` 的情况生效**；引用**其它** change 目录的例外按「**对检查时的仓库状态求值**」判定——承载删除的 PR 自带 change 目录与双签记录时，合入后引用即可解析（§3.8「引用可解析性的语义澄清」、§8.12 裁决 5）。**本断言不删、不放宽**。
 - **评审面**：基线文件的 diff 就是「本次新增/修改了哪些口径」的评审清单；**已裁决（裁决 9）**：评审人为**产品负责人与数据架构师双签**（抄送安全与治理工程师），在 PR 里只看这一个 diff；口头批准不接受。
@@ -533,6 +544,8 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | (b) | **「仅删除」机器判定** | 每条例外声明 `(path, field, entry)`；门禁核对四条：① **变更后条目集合 = 变更前 − 声明条目**；② **其余条目哈希与基线一致**；③ **同一变更里其它字段与其它文件无差异**；④ **声明条目变更后不存在**。**任一不满足即失败**。**判定范围待明确（登记方已提出）**：③ 的「其它文件无差异」按声明的 `path` 范围解释，**登记文件本身（`config/freeze/exceptions.json` 与 change 目录）是否计入**须在门禁落地时写明；**在写明前不得放宽对 agent 定义文件的核对** |
 | (c) | **到期** | 按本节到期口径：`expires_at` 必填；`expires_when` 只能取封闭谓词集且必须同时带 `expires_at` 最迟到期日、两者取先到者；**到期即门禁失败** |
 | (d) | **范围不变** | **一条例外只覆盖它声明的那一条**；**`instructions:27` 的删除另立一条例外，不并进 synonyms 那条** |
+
+**例外登记不得引用 `tests/fixtures/`（第十五轮，安全与治理工程师裁决；项目经理 2026-12-27 采纳）**：例外条目的 **`scope.agent`、被引用的任何路径，以及 (a) 类清单（`<approval_ref>/benchmark-exceptions.json`）的题键，必须落在 `agents/` 基线内**；**引用 `tests/fixtures/` 下的任何路径或 agent id 即门禁失败**——夹具不是基线内容，**不得作为例外依据**（与 §3.4 第 10、11 条同一口径：范围按路径判定，不看 `x-eval-fixture` 标记）。
 
 **已裁决（项目经理，2026-12-27，第十五轮；安全与治理工程师复核中）：`expires_when` 封闭谓词集与 `expires_at` 兜底**
 
