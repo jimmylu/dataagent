@@ -35,7 +35,7 @@
 
 - 矛盾判定只在同一字段角色、同一指标名的条目之间做。跨字段角色的条目对不进入矛盾判定，只列为「术语映射待确认」，同样进 P 披露，不得静默。
 - **术语规则**：不同指标名默认不同口径，不做隐式等同；「金额」同样不隐式等同到「净销售额」。
-- **已裁决（owner，2026-12-26）**：「销售额」= 毛销售额，与「净销售额」是不同口径，两者并存。`synonyms.销售额` ↔ `sql_expressions.净销售额` 这一对不再进 P；`agents/sales/agent.yaml:13` 的 `synonyms.销售额` 是错误映射；删除与冻结例外登记只在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未合入主检出（`b910df0` 仍在），两条会签记录为 `pending`，待 PR #24 合入后开 PR（见 §5）。涉及「净销售额」的种子题 B1、B3、B4、B6、E1、E3、T1 移出 P（题面问的是「净销售额」，期望 `SUM(amount - discount)`，不依赖 `synonyms.销售额`）：B6 重钉后为 A 级候选（`as_of` 落地前基线不可复现、不进分母，见 §4.7），其余按重排报告分级（B 级 10 条，C 级 1 条 T1）。
+- **已裁决（owner，2026-12-26）**：「销售额」= 毛销售额，与「净销售额」是不同口径，两者并存。`synonyms.销售额` ↔ `sql_expressions.净销售额` 这一对不再进 P；`agents/sales/agent.yaml:13` 的 `synonyms.销售额` 是错误映射；删除与冻结例外登记只在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未合入主检出（`b910df0` 仍在），两条会签记录为 `pending`；删除 PR 自带 change 目录，不依赖 PR #24（见 §5）。涉及「净销售额」的种子题 B1、B3、B4、B6、E1、E3、T1 移出 P（题面问的是「净销售额」，期望 `SUM(amount - discount)`，不依赖 `synonyms.销售额`）：B6 重钉后为 A 级候选（`as_of` 落地前基线不可复现、不进分母，见 §4.7），其余按重排报告分级（B 级 10 条，C 级 1 条 T1）。
 - 每条 P 必须有裁决人与期限（`adjudication.owner`、`adjudication.due`）；缺任一项视为披露不合格。
 
 ## 2. 每题字段
@@ -251,7 +251,7 @@ pending_conflicts:
 - **入库前置**：每题带口径来源标注（ADR-009 决策 8）；解冻判据「评测集每题口径来源均指向已发布 metric view」。
 - **冻结例外**：基准题改造走 `config/freeze/exceptions.json`，`approval_ref = openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 且限该 change 目录，带到期。例外范围仅限 `benchmarks`（2026-12-27 项目经理裁定）；instructions 没有例外路径（§4.1）。
 - **CI**：PR 上跑无凭据的确定性回归（DuckDB 语义回归、越权负向回归、口径一致性）；口径 revision 变更触发 60 题与语义回归。前提是 seed 锚点显式化与逻辑摘要工具已落地（§4.2），以及 `as_of` 注入与记录落地（§4.4）。
-- **阶段 0**：12 条种子逐条标口径来源、冲突标识、`as_of` 日期；平台侧自检对全部种子给出明确分类（重复 / 矛盾 / 待裁决），待裁决项有人工裁决结论；R 集在平台侧自检落地后即可跑；错误术语映射 `synonyms.销售额` 的删除待 PR #24 合入后落地（2026-12-27 项目经理裁定）：仍算阶段 0 验收项，由平台工程负责合入；删除与例外登记已在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未开 PR，开 PR 的前置是 PR #24 先合入；两条会签记录目前为 `pending`（产品负责人一侧已同意，数据架构师一侧待签）。截至 2026-12-27 主检出 `b910df0` 的 `agents/sales/agent.yaml:13` 仍含该映射。以上列为阶段 0 验收项。instructions 不在阶段 0 改写，冻结例外登记不适用。
+- **阶段 0**：12 条种子逐条标口径来源、冲突标识、`as_of` 日期；平台侧自检对全部种子给出明确分类（重复 / 矛盾 / 待裁决），待裁决项有人工裁决结论；R 集在平台侧自检落地后即可跑；错误术语映射 `synonyms.销售额` 的删除未合入（2026-12-27 项目经理裁定）：仍算阶段 0 验收项，平台工程负责合入；删除与例外登记已在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未开 PR；删除 PR 自带 change 目录 `openspec/changes/remove-sales-synonym-mapping`，不依赖 PR #24。合入条件：change 目录（含 `.openspec.yaml` 标记文件）随同一 PR 合入 main；两条会签记录 conclusion 为 approved 且两个不同 signer（产品负责人一侧已同意，数据架构师一侧待签）；登记的 baseline 从 `fb243e9` 更新到当前 main。截至 2026-12-27 主检出 `b910df0` 的 `agents/sales/agent.yaml:13` 仍含该映射。以上列为阶段 0 验收项。instructions 不在阶段 0 改写，冻结例外登记不适用。
 - **阶段 1 入口**：入集题必须平台侧自检无矛盾；含平台重复定义的题可跑但结果只作回归，事件标 `platform_metric_expression` 且不得声明 `authoritative`。
 - **跨层检测**：先影子运行（只报告不拒答）再启用；启用不得早于 60 题涉及的度量全部迁为已发布 metric view。
 
