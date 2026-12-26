@@ -4,7 +4,7 @@
 
 动机见 `proposal.md` 的 Why。本设计只说明资产模型、边界与取舍；可判定的行为见 `specs/`。
 
-与本设计相关的现状事实（基线 `origin/main` @ `5412fa8`）：
+与本设计相关的现状事实（基线：起草时 main `5412fa8`；2026-12-27 核对 `origin/main` = `dcda29e`（PR #22 已合入），本变更未 rebase）：
 
 - 平台数据目录今天只有 `tables`，数据来自平台侧 DuckDB 元数据；平台层对 Rust 后端零 HTTP 调用，跨层合同尚未存在。
 - 后端已有 metric view YAML（Spark metric view 0.1 结构：维度、度量、来源、filter）、编译、版本、发布与血缘；后端**没有**「读已发布模型口径结构的只读端点」（任务输入已核实；若数据架构师确认现有只读入口已能提供口径结构，该需求降为「对平台开放」）。
@@ -58,7 +58,7 @@
 | C5 | 按最终用户列出与读取可见的表资产 | 表列表与详情 | 后端目录元数据在 PostgreSQL | 跨层合同 + 身份透传 |
 | C6 | 在口径结构上给出已确认语义差异的标记，或明确「未评估」 | 详情页语义差异 | 无；差异清单另立 ADR | 数据架构师另立 ADR + 跨层合同 |
 | C7 | 查询结果携带口径来源：metric_view 后端限定名 + revision | 答案与查询记录回指 | 后端查询路径已有模型与发布绑定 | 跨层合同 |
-| C8 | 在口径结构里提供显示名与口径说明，随 revision 发布，范围含视图级与维度、度量级；前置：须先给出快照迁移方案并另立后端 specs 切片单独验收——扩字段必然 bump metric-compiler 版本，COMPILER 常量变化会使全部既有快照 503（CATALOG_UNAVAILABLE） | 显示名映射、详情字段位 | 无；后端定义层需扩字段（O2 已裁决；ADR-009 决策 4） | 跨层合同 |
+| C8 | 在口径结构里提供显示名与口径说明，随 revision 发布，范围含视图级与维度、度量级；前置：扩键（显示名、口径说明、同义词）必须改 metric-compiler 的解析器，改解析器就会 bump crate 版本 → COMPILER 常量变化 → 全部既有快照 restore 失败（503 `CATALOG_UNAVAILABLE`）；C8 依赖「COMPILER 常量与 crate 版本解耦」的独立后端 specs 切片（item 95，单独验收），解耦不可行时才走全量快照迁移（不可逆 + 需停机窗口，须 owner 批准）——避免后端按「0.1 扩键不触发 503」推进却因版本 bump 踩到全量 503 | 显示名映射、详情字段位 | 无；后端定义层需扩字段（O2 已裁决；ADR-009 决策 4） | 跨层合同 |
 | C9 | 读某个 metric_view 的引用方列表：引用它的 agent、仪表盘、受管查询（只读） | 详情页「被谁引用」 | 无；引用登记与合同形态待数据架构师定 | 跨层合同 |
 
 - 平台对后端只读：目录、口径结构、版本、血缘、差异标记都经 HTTP 合同读取；平台不直连后端元数据库，不持有后端查询共享令牌与目录凭据。
@@ -105,7 +105,7 @@
 - **冻结按字段执行，口径归属按内容判定**（来源：ADR-007 决策 5 修订，提交 4a3a121，未合入；冻结清单按第九轮提交 87f6819 补全）。过渡期按字段整体冻结为不新增、不修改的字段：`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`（八个）；不等口径归属裁决。口径归属、冲突检测、提示方式、名称映射与版本协商由 ADR-009 裁定。
 - 是否构成指标语义按内容判定、不按字段名：决定「一个数字怎么算出来」的内容（度量、聚合、派生口径、时间口径、来源与过滤口径）是指标语义，权威在后端已发布模型；术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序属说明性上下文。同一字段可以同时含两类内容。
 - 收敛为引用而非删除：已有内容保留、可读，不批量删除；不得新增或修改。
-- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions`、`synonyms`、`joins`、`column_values`，`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。删除视同修改冻结字段：三条删除动作过渡期同样被拒，已有内容保留可读（O18 已裁决）。例外范围与 O18 一致：仅 `benchmarks` 字段且仅限本 change 目录内的题；`example_sql`、`trusted_assets`、`instructions`、`knowledge_store` 一律不在例外范围内。
+- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions`、`synonyms`、`joins`、`column_values`，`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。删除视同修改冻结字段：三条删除动作过渡期同样被拒，已有内容保留可读（O18 已裁决）。例外范围与 O18 一致：本 change 的例外范围仅 `benchmarks` 字段且仅限本 change 目录内的题；`example_sql`、`trusted_assets`、`joins`、`column_values`、`knowledge_store.sql_expressions` 一律不在例外范围内；`instructions` 与 `knowledge_store.synonyms` 的单条删除属门禁 (b) 类，由承载该删除的 change 声明范围并登记，不在本 change 范围内。
 - Agent 定义新增对 metric_view 的引用（后端限定名 + revision），引用在目录里可跳转；引用字段的具体形态由平台层实现切片定。
 - `instructions` 是自由文本，「哪些条目是口径规则」机器不可判定：O7 的产品侧结论（整字段只读）与 ADR-007 决策 5 的修订一致，修订把同样的按字段冻结扩到 `synonyms`、`joins`、`column_values`、`example_sql`、`benchmarks`。解冻顺序由 ADR-009 或迁移计划写明；解冻走门禁的基线变更双签（产品负责人 + 数据架构师），例外只用于临时放行且双签 + 到期。
 - O17 已裁决：`knowledge_store.joins` 与 `knowledge_store.column_values` 过渡期按字段整体冻结（来源：ADR-007 决策 5 第 3 条，提交 87f6819；产品负责人已会签）。至此 `knowledge_store` 四个子字段全部冻结，过渡期知识库不再有可编辑的子字段。
@@ -150,9 +150,10 @@
 
 - 验收报告须显式披露待裁决集 P 的清单与条数；试点验收走查时 P 必须为空。
 - 问「销售额」的题：毛销售额 metric view 发布前按拒答集判（预期拒答）；发布后机器重算归 A/B；期望口径来源写「毛销售额 metric view」。这不是冲突，不进 P。前置：「销售额」题若进拒答集，前提是 `synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理；否则题面不出现「销售额」。
-- 拒答判据区分：`authority_missing` 是「平台有口径、后端无对应已发布模型」的过渡期正常态、不拒答；「销售额」是错误映射（平台现映射指向净销售额），按 `metric_missing` 拒答。术语在平台侧无映射（已删除或从未定义，如 `synonyms.销售额` 删除后、毛销售额发布前的「销售额」）同样按 `metric_missing` 拒答，不得归入 `authority_missing`；`authority_missing` 只用于平台确有口径定义而后端无对应已发布模型的情形。与 owner 裁决（过渡期问「销售额」或「金额」拒答）一致。
+- 拒答判据区分：`authority_missing` 是「平台有口径、后端无对应已发布模型」的过渡期正常态、不拒答；「销售额」是错误映射（平台现映射指向净销售额），按 `metric_missing` 拒答。术语在平台侧无映射（已删除或从未定义，如 `synonyms.销售额` 删除后、毛销售额发布前的「销售额」）同样按 `metric_missing` 拒答，不得归入 `authority_missing`；`authority_missing` 只用于平台确有口径定义而后端无对应已发布模型的情形。与 owner 裁决（过渡期问「销售额」或「金额」拒答）一致。运行时取值：「销售额」在毛销售额发布前：运行时 `reason = metric_missing`、`sub_reason = metric_wrong_mapping`（平台映射指向错误口径）；`synonyms.销售额` 删除后、毛销售额发布前：`sub_reason = term_unmapped`（术语在平台侧无映射）；两者都不得用 `authority_missing`。
 - 依据：owner 裁决 2026-12-27（销售额 = 毛销售额；毛销售额纳入后端 metric view）；评测集规格 `docs/agent/evals/eval-set-spec.md`（分支 `jimmylu/docs-eval-set-spec`）。
 - 本变更只写披露要求，评测本身不在本变更范围（见决策 8）。
+- ADR-009 决策 3 草案把 `authority_missing` 定义为「后端无对应已发布模型」并写「过渡期内只有平台侧自检确认的算法矛盾才拒答」；本条按 owner 裁决（过渡期问「销售额」或「金额」拒答）收窄，差异待数据架构师在 ADR-009 对齐。
 
 ### 13. 示例与取值字典的目标态落点
 
@@ -214,15 +215,15 @@
 - **O8 过渡期目录**：保留本地演示 `tables`，但必须标注「本地演示数据、非后端权威、不作为口径依据」；`metric_view` 不出现并说明原因；过渡期不存在试点用户（试点在身份透传与 `metric-duckdb` 两个切片落地后才开始），不另设门禁（O14）。
 - **O11 口径说明粒度**：Genie One 答案给自然语言口径说明 + metric_view 名与 revision，不含表达式；表达式只在 Analytics and AI 视图的 metric_view 详情里展示。
 - **O12 口径一致的判定**（待数据架构师会签）：三条同时成立——(1) 每条成功的答案与查询记录带 metric_view 名 + revision（`denied` / `unauthenticated` 事件的 asset 必须为空）；(2) 同一 revision 下同一查询条件经不同入口（Genie One 问数、SQL 工作区受管查询、仪表盘）结果一致；(3) 平台侧不存在第二份口径定义（写入路径拒绝，且平台代码里没有口径计算）。判据 (3) 的可检查形式见决策 11：生成 SQL 或示例 SQL 对 metric_view 底层表做聚合即视为口径越界，越界即 (3) 不成立；越界判定自 ADR-009 决策 8 解冻顺序第 2 步完成起适用，过渡期按 ADR-009 决策 3 的过渡期拒答范围处理、不判越界。建议评测与质量工程师做成回归。
-- **O13 示例 SQL 与基准题**：基准题的期望改为「期望口径来源（metric_view 名 + revision）+ 期望结果」，示例 SQL 改为受管查询示例。裁决人：产品负责人 + 智能体研发专家 + 评测与质量工程师；不阻塞本变更。状态：产品侧已裁决；落地受 ADR-009 解冻顺序约束——`example_sql` 与 `benchmarks` 过渡期整体只读，O13 的改造要等 ADR-009 裁定后解冻才能落地。60 题评测集若放在 `agent.yaml` 的 `benchmarks`，解冻顺序要在 ADR-009 或迁移计划里写明。评测集迁移（基准题改造）挂在「毛销售额发布与『销售额』术语映射」那一步，由评测与质量工程师触发；该步按内容对应 ADR-009 决策 8 解冻顺序第 2 步（待数据架构师确认：本设计 Migration Plan 的阶段 0—4、ADR-009 决策 8 解冻顺序四步与门禁草案 §1.6 都没有同名步骤）。基准题改造的冻结例外挂在承载该改造的 change 上，不挂本 change（本 change 的例外范围见 O18：仅 `benchmarks` 字段且仅限本 change 目录内的题）。
+- **O13 示例 SQL 与基准题**：基准题的期望改为「期望口径来源（metric_view 名 + revision）+ 期望结果」，示例 SQL 改为受管查询示例。裁决人：产品负责人 + 智能体研发专家 + 评测与质量工程师；不阻塞本变更。状态：产品侧已裁决；落地受 ADR-009 解冻顺序约束——`example_sql` 与 `benchmarks` 过渡期整体只读，O13 的改造要等 ADR-009 裁定后解冻才能落地。60 题评测集若放在 `agent.yaml` 的 `benchmarks`，解冻顺序要在 ADR-009 或迁移计划里写明。评测集迁移分两步挂：基准题改造（期望改为「期望口径来源 + 期望结果」、示例 SQL 改为受管查询示例）挂在 ADR-009 决策 8 解冻顺序第 3 步，由评测与质量工程师触发；「销售额」题的拒答集与发布后重算归 A/B 挂在毛销售额 metric view 发布那一步（属解冻顺序第 2 步的第一条口径条目），由评测与质量工程师触发。两步的步骤名称以 ADR-009 决策 8 为准。基准题改造由本 change 承载（见 `tasks.md` 的 1.12），冻结例外 `approval_ref` = 本 change 目录，范围见 O18。
 - **O14 过渡期目录「不对试点用户开放」的落地方式**（待安全与治理工程师会签）：不做身份白名单、不做拒绝访问。前提是可判定条件：身份透传切片未落地（不存在真实最终用户身份）；身份透传落地后目录必须已切到后端合同或关闭演示数据入口。理由：过渡期平台只作演示，过渡期不存在试点用户；唯一必需的是页面标注「本地演示数据、非后端权威、不作为口径依据」。
 - **O15 Genie One 答案里自然语言口径说明的来源**（待数据架构师会签）：自然语言口径说明由后端在口径结构里提供（把 C2 扩成「维度、度量、来源、filter 及各自的自然语言口径说明，说明允许为空」）；平台不得把表达式转述成自然语言，模型也不得生成口径说明。后端只给表达式时，Genie One 答案显示「口径说明未提供」+ metric_view 名与 revision + 跳转入口，不展示表达式。
-- **O16 Genie One 用户点击口径来源后详情在哪里展示**：在 Genie One 视图内提供「口径卡片」——自然语言说明、维度与度量名称列表、revision、语义差异提示，不含表达式；不跨视图跳转。卡片上提供「查看完整口径」入口，有读权限的用户跳到 Analytics and AI 视图的目录详情；口径卡片跟随读权限，本 change 不设独立的「目录详情权限」。
+- **O16 Genie One 用户点击口径来源后详情在哪里展示**：在 Genie One 视图内提供「口径卡片」——自然语言说明、维度与度量名称列表、revision、语义差异提示，不含表达式；不跨视图跳转。卡片上提供「查看完整口径」入口，有读权限的用户跳到 Analytics and AI 视图的目录详情；口径卡片跟随读权限，本 change 不设独立的「目录详情权限」：没有读权限时只隐藏口径明细（口径说明、维度与度量列表、语义差异提示），metric_view 后端限定名与 revision 跟随答案引用规则照常显示。理由：存在「可见 + 可执行 + 无读权限」的身份，他能拿到答案，而需求要求每条答案指回限定名与实际使用的 revision；「无读权限就不得基于该 metric_view 得到答案」是访问模型的变更（execute 依赖 read），由后端合同决定，平台不做判定。读取时机：口径明细在生成答案时按最终用户身份读一次已发布 revision 的口径结构（C2，action `read_published_model`，落一次事件），内容随答案返回；打开卡片不产生单独事件；「查看完整口径」跳转目录详情属目录详情路径的另一次读取。读被拒时（可见但无读权限）记 `denied` + `authz` + `forbidden`（403），事件不带资产名与口径来源；答案仍按后端受管查询结果给出并指回限定名与 revision，正文不展示口径说明、显示「口径说明无权查看」，卡片只显示名 + revision。过渡期：身份透传切片未落地时不做权限判定，口径明细按平台现有冻结路径取得，卡片与正文按演示标注。
 - **O17 `knowledge_store.joins` 与 `knowledge_store.column_values` 冻结**（已裁决，产品负责人已会签）：过渡期按字段整体冻结为不新增、不修改，来源 ADR-007 决策 5 第 3 条（分支 `jimmylu/docs-action-ownership-adr` 的提交 87f6819）。冻结字段由六个扩到八个，`knowledge_store` 四个子字段全部只读；S1 的写入路径拒绝与前端禁用按八个字段实现。
 - **O18 三条删除动作纳入冻结**（已裁决，裁决结论不变：删除视同修改冻结字段）：`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark` 过渡期同样被拒。理由：删除即修改冻结字段，且删除基准题会改动 60 题评测基线。例外不走解冻，走 ADR-009 决策 8 的例外登记 `config/freeze/exceptions.json`（尚未实现）：
   - 前置：该目录合入 main 前，引用它的例外登记一律判失败，不得放宽存在性断言。
   - `approval_ref` 指向本 change 目录 `openspec/changes/catalog-metric-view-assets`。
-  - 范围：仅 `benchmarks` 字段且仅限本 change 目录内的题（与 ADR-009 决策 8、门禁草案 §3.8 一致）；`example_sql`、`trusted_assets`、`instructions`、`knowledge_store` 一律不在例外范围内，针对这些字段的删除被拒且没有例外路径。
+  - 范围：本 change 的例外范围仅 `benchmarks` 字段且仅限本 change 目录内的题（与 ADR-009 决策 8、门禁草案 §3.8 一致）；`example_sql`、`trusted_assets`、`joins`、`column_values`、`knowledge_store.sql_expressions` 一律不在例外范围内，针对这些字段的删除被拒且没有例外路径；`instructions` 与 `knowledge_store.synonyms` 的单条删除属门禁 (b) 类（owner 裁决的错误映射纠正：仅限单条删除，不得新增、不得改写，须引用 owner 裁决记录 + 双签 + `expires_at`），由承载该删除的 change 声明范围并登记，不在本 change 范围内。「仅限本 change 目录内的题」按本 change 的 `tasks.md` 点名的题理解，待安全与治理工程师确认。
   - 到期：`expires_at` 必填；`expires_when` 若用，只能取封闭谓词集（`path_exists` / `path_absent` / `gate_mode_equals` / `adr_exists` / `all_of` / `any_of`，深度 ≤ 2），且必须同时带 `expires_at` 上限，取先到者。
   - 双签：例外要通过门禁，引用目录内还需有机器可读的双签记录（产品负责人 + 数据架构师各一条，`conclusion = approved`，两个不同 `signer`）；PR 描述不算记录。
 - **O19 术语映射的裁决人**（已裁决）：产品负责人裁决术语，数据架构师确认口径归属；涉及业务口径语义（如两个指标名是否同一口径）由 owner 拍板；不同指标名默认不同口径，不做隐式等同。

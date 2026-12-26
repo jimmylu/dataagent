@@ -34,7 +34,7 @@
 - **THEN** 页面只显示平台侧记录；它与后端执行审计的关联方式待数据架构师裁决（开放问题 O9）
 
 ### Requirement: 目录读取可审计
-目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产、口径卡片）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。读取路径与页面行为的对应见 `data-catalog` 规格的「目录读取可审计」。
+目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。口径卡片不单列为读取路径：口径明细随答案生成时读取一次，打开卡片不产生单独事件（见 `genie-chat` 规格的「口径来源可见」）。读取路径与页面行为的对应见 `data-catalog` 规格的「目录读取可审计」。
 
 #### Scenario: 读取事件
 - **WHEN** 目录的任一读取路径被调用

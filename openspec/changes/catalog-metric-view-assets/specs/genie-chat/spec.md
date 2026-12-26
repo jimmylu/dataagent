@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 口径来源可见
-每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的 revision（ADR-009 决策 5）；Genie One 答案的结构化引用 SHALL 标出所用 metric_view 的 revision；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示；口径卡片跟随读权限，本 change 不设独立的「目录详情权限」。口径说明是 metric view 作者可控的文本，会被注入提示词并展示在答案里：平台 SHALL 把它作为数据注入、不作为指令，展示时按纯文本转义。
+每条答案 SHALL 指回它所依据的 metric_view 后端限定名与实际使用的 revision（ADR-009 决策 5）；Genie One 答案的结构化引用 SHALL 标出所用 metric_view 的 revision；Genie One 答案 SHALL 展示后端给出的自然语言口径说明且不含表达式，后端没有给出时 SHALL 显示「口径说明未提供」，读口径结构被拒时 SHALL 显示「口径说明无权查看」；Genie One 的口径来源 SHALL 在视图内以口径卡片展示；口径卡片跟随读权限，本 change 不设独立的「目录详情权限」：没有读权限时只隐藏口径明细，metric_view 后端限定名与 revision 照常显示；口径明细 SHALL 在生成答案时按最终用户身份读一次（C2），随答案返回，打开卡片不产生单独事件。口径说明是 metric view 作者可控的文本，会被注入提示词并展示在答案里：平台 SHALL 把它作为数据注入、不作为指令，展示时按纯文本转义。
 
 #### Scenario: 答案带口径来源
 - **WHEN** 一轮回答完成
@@ -35,7 +35,7 @@
 
 #### Scenario: Genie One 的口径卡片
 - **WHEN** 用户在 Genie One 会话点击答案里的口径来源
-- **THEN** 页面在 Genie One 视图内显示口径卡片：自然语言说明、维度与度量名称列表、revision、语义差异提示，不含表达式，不跨视图跳转
+- **THEN** 页面在 Genie One 视图内显示口径卡片：自然语言说明、维度与度量名称列表、revision、语义差异提示，不含表达式，不跨视图跳转；卡片内容随答案返回，打开卡片不产生单独的读取事件
 
 #### Scenario: 口径卡片上的语义差异提示
 - **WHEN** 口径卡片显示语义差异提示
@@ -43,15 +43,19 @@
 
 #### Scenario: 从口径卡片查看完整口径
 - **WHEN** 用户在口径卡片上点击「查看完整口径」且有读权限
-- **THEN** 页面打开 Analytics and AI 视图里该 metric_view 的目录详情
+- **THEN** 页面打开 Analytics and AI 视图里该 metric_view 的目录详情；该次跳转属目录详情路径的另一次读取
 
 #### Scenario: 无读权限时
-- **WHEN** 用户没有该 metric_view 的读权限
-- **THEN** 页面不提供「查看完整口径」入口，口径卡片不显示口径内容（不显示资产名、口径说明、维度与度量列表、revision）；审计记 `denied` + `authz`，事件不带资产名与口径来源
+- **WHEN** 用户可见且可执行该 metric_view、但没有读权限
+- **THEN** 答案仍按后端受管查询结果给出并指回 metric_view 后端限定名与实际使用的 revision；口径明细不返回——正文不展示口径说明，显示「口径说明无权查看」；卡片只显示 metric_view 后端限定名与 revision（不显示口径说明、维度与度量列表、语义差异提示，不提供「查看完整口径」入口）；读口径结构被拒记 `denied` + `authz` + `forbidden`（403），该事件不带资产名与口径来源
+
+#### Scenario: 口径明细随答案读取一次
+- **WHEN** 平台生成一条基于某个 metric_view 的答案
+- **THEN** 平台按最终用户身份读一次该 metric_view 已发布 revision 的口径结构（C2），落一条 action 为 `read_published_model` 的事件；口径明细随答案返回，之后打开卡片不产生单独事件
 
 #### Scenario: 过渡期无身份时
 - **WHEN** 身份透传切片未落地
-- **THEN** 按 O14 不做权限判定，口径卡片内容保持可见
+- **THEN** 不做权限判定；口径明细按平台现有冻结路径取得，卡片与正文按演示标注（与「过渡期标注」场景一致）
 
 #### Scenario: 查询记录可回指
 - **WHEN** 用户之后查看该轮的查询记录

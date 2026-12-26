@@ -160,10 +160,10 @@ metric_view 详情 SHALL 显示后端给出的血缘：上游来源表与下游�
 - **THEN** 检索结果不出现该资产，也不提示它存在
 
 ### Requirement: 目录读取可审计
-目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产、口径卡片）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。事件字段与记录的完整要求见 `governance` 规格的「目录读取可审计」。
+目录的各读取路径（列表、详情、版本、血缘、「被谁引用」、表资产）SHALL 落审计事件 `data.metadata.read`；读已发布 metric_view 口径结构与读指定 revision 的口径结构 SHALL 落 action `read_published_model`，按数据访问类处理（先落盘再返回，审计 sink 不可用时 fail-closed）；拒绝读取 SHALL 记 `denied` + `authz`；`denied` / `unauthenticated` 事件 SHALL 不带资产名与口径来源；审计导出 SHALL 落 `data.export`。事件字段与记录的完整要求见 `governance` 规格的「目录读取可审计」。
 
 #### Scenario: 读取落审计
-- **WHEN** 目录加载列表、详情、版本、血缘、「被谁引用」或用户打开口径卡片
+- **WHEN** 目录加载列表、详情、版本、血缘或「被谁引用」
 - **THEN** 该次读取落一条 `data.metadata.read` 审计事件
 
 #### Scenario: 读口径结构按数据访问类
