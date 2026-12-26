@@ -118,7 +118,7 @@
         "note": "只覆盖这一行删除；不并进 synonyms 那条例外，也不覆盖 instructions 的其它行。"
       },
       "removed_value_sha256": "4f3f5fbe43d7294c2f68779a435756922090ed9cca9dccb24e567284ec89ae78",
-      "removed_value_normalization": "与基线同一规范化（门禁草案 §3.2 / 第十四轮边界）：YAML 解析后取值 → 行尾统一为 \\n 再拆行 → 每行去首尾空白 → UTF-8 字节的 sha256；不做 Unicode 隐式规范化。",
+      "removed_value_normalization": "与基线同一规范化（门禁草案 §3.2 / 第十四轮边界 / 第十五轮边界 ⑥）：YAML 解析后取值 → 行尾统一为 \\n 再拆行 → 每行去首尾空白 → UTF-8 字节的 sha256；不做 Unicode 隐式规范化。**条目文本＝`instructions` 块内的原始行、保留 `- ` 前缀**（`instructions` 在 YAML 里是 `|` 块标量，解析后每行含 `- ` 前缀）——本条目的 `removed_value_sha256` 与 `sequence_sha256` 都按「含 `- ` 前缀、每行去首尾空白」计算；**门禁实现若按 YAML 列表解析（丢掉 `- ` 前缀）会得到另一套值并静默失配**：`removed_value_sha256` 变成 6e26c0608ae0bb9b9597d0a1d4d5a62c5218c0884375792087ae9957a6892295、`sequence_sha256` 基线变成 21fdf51735325f49524c2d58a24753b28001ed7ea20bfe3c679699c2771bf06e、删除后变成 7fa24629e32ed9b436ce39ba52442941ed3e33cda25c81dd68ad6cc3f7be07a3（与登记值不符，必须判失败）。首尾空白只允许 ASCII 空白；行内/行尾出现非 ASCII 空白或不可见字符按「修改」处理并要求人工确认，不得靠 strip 吸收。",
       "removed_value_ref": "原文不放在本文件（基线只存哈希），放 change 目录的 proposal：openspec/changes/remove-sales-instructions-jine-xiaoshoue/proposal.md 的「待删条目原文」一节；也可由 git show <baseline>:agents/sales/agent.yaml 还原。",
       "reason": "owner 裁决（Orca item 67，event e546）：「金额」不隐式等同「净销售额」，销售额＝毛销售额、与净销售额并存；Orca item 68（event e615）裁决毛销售额纳入后端 metric view、术语「销售额」映射到它。平台侧 instructions:27「金额一律指净销售额（amount - discount），不要用 amount 直接求和」是待修正的隐式等同。产品侧落地（item 68 event e642，非 owner 原话）：该行同样删除、不改成「金额一律指毛销售额」，术语映射归后端后平台 instructions 不再做术语映射。",
       "owner_decision_ref": "openspec/changes/remove-sales-instructions-jine-xiaoshoue/owner-decision.md",
