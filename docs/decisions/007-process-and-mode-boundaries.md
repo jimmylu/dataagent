@@ -32,7 +32,7 @@
   3. 授权复用既有定义许可位 `access.read`，不新增许可位；范围限定复用既有 publication + revision 判定，不新写范围逻辑。
   4. 读取成功须写审计事件，使用新增 action（不复用既有 `read`），`metric.events` 的 `action` 为自由文本，无需 DDL；action 名称与安全侧的审计词表对齐后定稿（当前建议值 `read_published_definition`）。
   5. 该路由不落入决策 1 的平台模式承载清单：口径是授权相关资产，读取必须经 catalog 的主体与许可位，不得由平台模式或 gateway 以服务身份代读。平台模式仍只承载非流式平台 API。
-  6. 响应形状的版本化方式：先按路径前缀 `/v1/` 承载，不引入版本 header；若跨层合同 v0.1 决定引入显式版本 header，本条跟着改。
+  6. 响应形状的版本化方式：先按 `/v1/` 路径前缀承载，不引入版本 header；跨层合同 v0.1 §4 定稿后本条同步改为采用显式版本 header（请求声明、响应回显；破坏性变更走新路径前缀；不做静默兼容）。
   7. 须新立后端 specs 切片并单独验收（`check_specs.py` 要求 `spec.md` / `plan.md` / `tasks.md` / `evidence.md` / `spec.toml` 与 H 编号一一对应）。
   8. 055 的「三不 + 一不加」：新端点不复用 `/v1/catalog/objects/{target}` 路径、不复用 per-object describe 许可位、不改 DESCRIBE 输出形状；且不要往 `metric.object_fields` 加表达式列（055 的 describe 读的就是它，加列会立刻泄露定义），表达式留在快照里由新端点现算。
 
