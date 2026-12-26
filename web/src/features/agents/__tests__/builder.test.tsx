@@ -21,6 +21,8 @@ const isPut = (path: string) => (request: RecordedRequest) =>
   request.method === 'PUT' && request.path === path;
 const isDelete = (path: string) => (request: RecordedRequest) =>
   request.method === 'DELETE' && request.path === path;
+const isSuccessfulPut = (path: string) => (request: RecordedRequest) =>
+  isPut(path)(request) && request.responseStatus === 200;
 
 /** 最近一次写草稿的请求体。 */
 function lastDraft(stub: { requests: RecordedRequest[] }): { definition: AgentDefinition } {
@@ -457,7 +459,9 @@ describe('Agent 构建器：保存前校验', () => {
     await waitFor(() => expect(screen.getByText('已保存')).toBeInTheDocument());
     expect(stub.requests.filter(isPut(DEFINITION_PATH)).at(-1)?.body).toEqual(SALES);
     expect(workspace.definitions[0]).toEqual(SALES);
-    expect(stub.count(isDelete(DRAFT_PATH))).toBe(1);
+    const successfulSaves = stub.count(isSuccessfulPut(DEFINITION_PATH));
+    expect(successfulSaves).toBe(1);
+    expect(stub.count(isDelete(DRAFT_PATH))).toBe(successfulSaves);
     expect(screen.queryByText('表不存在：sales.missing')).not.toBeInTheDocument();
   });
 
