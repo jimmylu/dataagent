@@ -26,6 +26,8 @@
 - B4 的期望值随运行日每天变化；B1、B4、B6 在数据过期后变空或 NULL。
 - 平台全仓 `as_of` 零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
 - 后端没有表达式级当前日期（`crates/` 内 `current_date` / `now()` 只命中计时用的 `Instant::now()`）。**as_of 必须由平台或合同侧传入，不指望后端计算。**
+- **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（分支 `jimmylu/fix-seed-anchor` 提交 `716656a`，PR #22）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:105-111` 的样例 `sample-recent-orders`（`WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`）自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败。本 ADR 不指定改法，只要求消除该组合。
+- **验收要求**：钉 `as_of` 的实现若只覆盖提示词与期望 SQL、不改写模型提交的 SQL，则漂移探针必须覆盖模型 SQL——否则模型仍按真实今天执行，「钉 as_of」只钉了一半。不在权限边界（SQL guard）内做日期改写：guard 承担表级重写与行数上限，是授权路径，语义改写混入后「谁改写了 SQL」不可审计。本 ADR 不指定实现方式。
 
 ### 3. 分环境钉 as_of
 
