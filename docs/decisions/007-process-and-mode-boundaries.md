@@ -79,11 +79,11 @@
 **口径权威来源与合并规则。**
 
 - **后端 metric view YAML 是口径的唯一权威**：维度、度量定义与来源（`source`、维度表达式、度量聚合、时间与过滤口径）以后端已发布模型为准。
-- 平台 knowledge store 只能补充**说明性上下文**，不得覆盖上述权威定义：
-  - `src/genie/agents/definition.py` 的 `KnowledgeStore`（`synonyms`、`joins`、`sql_expressions`、`column_values`）只提供术语同义词、关联提示、示例写法与取值提示；
-  - `src/genie/semantic/context.py` 的 `select_context` 只负责挑选与拼装说明性上下文，不改变语义。
-  - 与后端 YAML 冲突时一律以后端 YAML 为准；平台侧上下文不得改变生成 SQL 的语义，也不得成为维度、度量或来源的事实来源。
-- 冲突检测、提示方式与版本协商的具体裁定**另立 ADR**；本 ADR 只固定"后端 YAML 唯一权威、平台只补充说明性上下文"这一条。
+- 平台侧与口径相关的文本不得覆盖上述权威定义。涉及 `agents/*/agent.yaml` 的 `knowledge_store`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`。
+- 是否构成指标语义**按内容判定，不按字段名判定**。凡是决定「一个数字怎么算出来」的内容——度量、聚合、派生口径、时间口径、来源与过滤口径——都是指标语义，权威在后端已发布模型；其余（术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序）属说明性上下文。同一字段可以同时含两类内容（例：`knowledge_store.synonyms` 的「销售额: 净销售额，即 sales.orders.amount - sales.orders.discount」携带口径表达式，而纯术语项不携带）。
+- 冻结**按字段执行**，口径归属**按内容判定**。过渡期冻结（决策 4 过渡期条款 (a)）对 `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks` 按字段整体冻结为不新增、不修改，不等口径归属裁决；口径归属、冲突检测、提示方式、名称映射与版本协商由 ADR-009 裁定。
+- 冲突时一律以后端 YAML 为准；平台侧上下文不得改变生成 SQL 的语义，也不得成为维度、度量或来源的事实来源。`src/genie/semantic/context.py` 的 `select_context` 只负责挑选与拼装上下文，不改变语义；已确认的语义差异必须在产品里可见，不得静默降级（见 [docs/PROJECT.md](../PROJECT.md)）。
+- 冲突检测、提示方式、名称映射与版本协商的具体裁定见 ADR-009（口径冲突检测，数据架构师主笔）；本 ADR 只固定三条：后端 metric view YAML 是口径的唯一权威；平台侧不得覆盖；冻结按字段执行而口径归属按内容判定。
 
 ## 影响
 
@@ -114,3 +114,7 @@
 ## 会签
 
 本 ADR 已于 2026-12-26 由产品负责人与数据架构师会签通过，并随 PR #7 合入 `main`。
+
+## 修订记录
+
+- 2026-12-26 · 来源 ADR-009（口径冲突检测）· 会签人：数据架构师（拟稿）／产品负责人（会签待确认）· 修订决策 5「口径权威来源与合并规则」：删除把 `sql_expressions` 定性为示例写法的表述，改为按内容判定指标语义、冻结按字段执行、口径归属与冲突裁定指向 ADR-009。
