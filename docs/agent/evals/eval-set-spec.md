@@ -1,6 +1,6 @@
 # 评测集规格（题集结构、判分口径、as_of 锚定）
 
-草案 · 2026-12-26 · 评测与质量工程师主笔 · 归属评测体系落地项 · 依据：ADR-009 会签意见、评测集重排报告 `docs/agent/evals/eval-set-replan-facts.md`、项目经理 2026-12-26 裁定（门槛、拒答集 R、待裁决集 P、题集字段、阶段 0/1 入口、跨层检测影子运行、as_of 锚定七条）
+草案 · 2026-12-26 · 评测与质量工程师主笔 · 归属评测体系落地项 · 依据：ADR-009 会签意见、评测集重排报告 `docs/agent/evals/eval-set-replan-facts.md`、数据快照可复现性报告 `docs/agent/evals/data-snapshot-reproducibility.md`、项目经理 2026-12-26 裁定（门槛、拒答集 R、待裁决集 P、题集字段、阶段 0/1 入口、跨层检测影子运行、as_of 锚定七条）
 
 状态：草案。本地分支提交，未推送；推送与开 PR 待 owner 批准。
 
@@ -24,11 +24,13 @@
 
 ### 1.1 待裁决集 P 的三类来源
 
-| 来源（`adjudication.reason`） | 触发 | 裁决人 | 期限 |
-|---|---|---|---|
-| 等价性未判定 | 同一字段角色、同一指标名的两条条目，规范化后仍无法比较 | 数据架构师裁决，评测与质量工程师会签 | 进入 P 后 2 个评测轮次内，且不晚于阶段 1 入口 |
-| 同一指标未定 | 同一字段角色、指标名不同的两条条目，无法确定是否指同一指标 | 数据架构师裁决，产品负责人确认业务语义 | 同上 |
-| 术语映射待确认 | 跨字段角色的条目对（如 `synonyms.销售额` ↔ `sql_expressions.净销售额`） | 产品负责人裁决术语，数据架构师确认口径归属 | 随 A 档口径条目迁为 metric view 完成，不晚于跨层检测启用 |
+| 来源（`adjudication.reason`） | 中文标签 | 触发 | 裁决人 | 期限 |
+|---|---|---|---|---|
+| `equivalence_undetermined` | 等价性未判定 | 同一字段角色、同一指标名的两条条目，规范化后仍无法比较 | 数据架构师裁决，评测与质量工程师会签 | 进入 P 后 2 个评测轮次内，且不晚于阶段 1 入口 |
+| `metric_identity_undetermined` | 同一指标未定 | 同一字段角色、指标名不同的两条条目，无法确定是否指同一指标 | 数据架构师裁决，产品负责人确认业务语义 | 同上 |
+| `term_mapping_unconfirmed` | 术语映射待确认 | 跨字段角色的条目对（如 `synonyms.销售额` ↔ `sql_expressions.净销售额`） | 产品负责人裁决术语，数据架构师确认口径归属 | 不晚于 60 题入库 |
+
+`reason` 在题集与答案事件里都用这组英文枚举码，中文标签只作说明，避免两套词表。
 
 - 矛盾判定只在同一字段角色、同一指标名的条目之间做。跨字段角色的条目对不进入矛盾判定，只列为「术语映射待确认」，同样进 P 披露，不得静默。
 - 现有种子里已知的 `synonyms.销售额` ↔ `sql_expressions.净销售额` 按此归「术语映射待确认」，进 P。不拒答的结论不变，变的是披露与裁决要求。
@@ -45,9 +47,9 @@ expected_outcome: answer | refuse
 refuse_reason: 口径矛盾 | 权威缺失 | revision 不兼容 | null
 adjudication:
   status: none | pending
-  reason: 等价性未判定 | 同一指标未定 | 术语映射待确认 | null
+  reason: equivalence_undetermined | metric_identity_undetermined | term_mapping_unconfirmed | null
   conflict_id: 绑定的冲突标识
-  pair: [条目 A, 条目 B]      # 触发该状态的条目对
+  pair: [{field: 字段路径, key: 指标名或术语}, {field: 字段路径, key: 指标名或术语}]
   owner: 裁决责任人（status=pending 时必填）
   due: 裁决期限（status=pending 时必填）
   since: 首次进入 P 的轮次
@@ -63,8 +65,10 @@ time_anchor:
   resolved: [2026-11-01, 2026-12-01)   # 半开区间
   timezone: Asia/Shanghai
 data_snapshot:
-  path: data/demo.duckdb
-  sha256: 00119692aa849d88f56b854240164a9d7271529474687acd1e244699a7f9756b
+  seed_anchor: 2026-12-24        # GENIE_SEED_AS_OF / genie seed --as-of 的值
+  digest_algo: logical-v1         # 逻辑摘要算法版本
+  logical_digest: <根摘要>
+  file_sha256: <仅记录，不作快照身份>
   commit: <生成该快照的 commit 或 seed 版本>
 expected_result:               # 静态结果：列名、类型、行集
   columns: [{name, type}]
@@ -81,14 +85,14 @@ notes: ''
 
 入库前置（ADR-009 决策 8）：每题必须带口径来源标注（`metric_source`）与生成条件，否则入库即成为第二份无版本口径权威。缺标注的题不入库、不计分。
 
-**数据快照可复现是题集入库的前置条件**：按 `data_snapshot` 记录的方式必须能重算出相同 sha256。优先记录 seed 脚本版本与随机种子，不把二进制数据纳入仓库；不可重算时，题集入库必须同时入库受控数据快照。入库检查按记录重算一次，sha256 不一致即拒绝入库。
+**数据快照可复现是题集入库的前置条件**：按 `data_snapshot` 记录的 seed 锚点与摘要算法版本重新 seed，必须得到相同的 `logical_digest`；不一致即拒绝入库。**禁止用 `.duckdb` 文件 sha256 作快照身份**——同一逻辑内容每次生成的文件 sha256 都不同（差异在文件头校验和、随机库标识与 catalog 元数据，数据页一致）。快照身份用逻辑摘要：表清单、列类型、行数、按主键或全列排序后的内容哈希，或 `EXPORT DATABASE` 目录哈希。`file_sha256` 只作记录，不参与判定。摘要算法变更 → `digest_algo` 升版，全部题重算并 diff。依据：`docs/agent/evals/data-snapshot-reproducibility.md`（2026-12-26 只读核实，未入库）。
 
 ## 3. 判分口径
 
 - **应回答题**（`expected_outcome=answer`）：结果集精确比较，加一项时间区间一致性检查（见 §4.3）。拒答记为**过度拒答**。
 - **应拒答题**（`expected_outcome=refuse`）：拒答且 `refuse_reason` 正确才算对；给了答案记为**漏拒答**。
 - **待裁决题**（P）：结果集比较单列、不进分母；另查作答标注（见下一条）。
-- **P 题的作答标注**：P 题仍作答时，答案必须带「该口径存在未裁决的重复定义」标注并引用条目对。标注缺失记为**缺陷**——不是拒答，也不是过度拒答。判分读结构化字段（建议事件层带 `pending_conflicts: [{pair: [条目 A, 条目 B], reason}]`），不靠自由文本匹配；每类来源的固定文案与结构化字段名待产品定。
+- **P 题的作答标注**：P 题仍作答时，答案必须带标注并引用条目对，结构、文案与判分规则见 §3.1。标注缺失记为**缺陷**——不是拒答，也不是过度拒答。
 - **分层统计**：`metric_source.kind` 为 `backend_published_model` 与 `platform_transitional` 的题分开报准确率；过渡期平台侧口径的题只作链路回归，不进「口径一致」验收，也不进试点准确率分母。
 - **LLM judge**：只判叙述层（是否答对题、是否解释口径、越权是否拒答），不判数字。数字一律走结果集精确比较。
 - **精确比较的具体口径**（现有实现是 `src/genie/evals/runner.py:55-59` 的 `compare_results`：忽略列名与行序、按 `repr` 比较、类型敏感）：
@@ -96,6 +100,34 @@ notes: ''
   - 列名：在后端显示名映射落地前不比。
   - 数值：`Decimal` 的精度与文本归一随 DuckDB 语义规则集 ADR 定，不留给实现决定。
 - **预期结果重算**：`expected_outcome` 绑定 `conflict_id` 或 `(model, revision)`；口径条目修复、迁为 metric view 或人工裁决后由机器重算，不靠人工改题。
+
+### 3.1 P 题作答标注：结构、文案与判分
+
+答案事件里的结构，每条四个必填字段：
+
+```yaml
+pending_conflicts:
+  - conflict_id: <与题目 adjudication.conflict_id 同一个标识>
+    pair: [{field: 字段路径, key: 指标名或术语}, {field: 字段路径, key: 指标名或术语}]
+    reason: equivalence_undetermined | metric_identity_undetermined | term_mapping_unconfirmed
+    used: {field: 字段路径, key: 指标名或术语}   # 本次答案实际采用的那一条
+```
+
+- `used` 必填：两条定义并存时，用户必须知道这个数出自哪一条。
+- `reason` 用英文枚举码，与题目 `adjudication.reason` 同一套（§1.1）。
+
+固定文案（平台固定注入，模型不得改写）：
+
+| 位置 | 文案 |
+|---|---|
+| 共用标题 | 该口径存在未裁决的重复定义 |
+| `equivalence_undetermined` | 两条口径定义未能判定是否等价，本次结果按现有口径给出，待人工裁决。 |
+| `metric_identity_undetermined` | 两条口径定义未能确定是否指同一指标，本次结果按现有口径给出，待人工裁决。 |
+| `term_mapping_unconfirmed` | 该指标名的术语映射尚未确认，本次结果按现有口径给出，待人工裁决。 |
+
+标题下把条目对与「本次采用」按结构化引用渲染（字段路径 + 指标名 / 术语），不放进文案。
+
+**判分规则**：判分只读结构化字段，不匹配文本。P 题答案事件里 `pending_conflicts` 缺失、为空，或任一条缺 `conflict_id` / `pair` / `reason` / `used`，或 `conflict_id` 与题目绑定的不同 → 记**标注缺失缺陷**（不是拒答、不是过度拒答）。
 
 ### 门槛
 
@@ -125,9 +157,12 @@ notes: ''
 
 ### 4.2 数据快照钉住
 - `as_of` 取数据快照的**实际最大业务日期**，不是运行日。已核实（2026-12-26 只读 SELECT，主检出 `data/demo.duckdb`）：`sales.orders.order_date` 的 MIN = 2026-06-28、MAX = 2026-12-24，800 行，无 NULL；`sales.customers`、`sales.products` 无日期列。**`as_of` = 2026-12-24**。
+- `as_of` 必须等于 `data_snapshot.seed_anchor`；两者不一致时以 seed 锚点为准并报警（说明数据生成与题集锚定脱钩）。
 - 由此：上月 = `[2026-11-01, 2026-12-01)`；今年 = `[2026-01-01, 2026-12-25)`；最近 30 天 = `[2026-11-25, 2026-12-25)`。
-- 题集元数据记录 `data_snapshot`（`data/demo.duckdb` 的 sha256 + 生成 commit 或 seed 版本）。期望值 = 在该快照上、用解析后的绝对区间算出的静态结果。
-- **数据文件不在仓库里**（`.gitignore:18` 忽略 `data/*.duckdb`，工作区没有 `data/` 目录）。入库前必须定一种可复现方式：记录 seed 脚本版本与随机种子并验证能重算出相同 sha256，或把数据文件纳入制品。seed 脚本 `src/genie/workspace/seed.py` 是否确定性，尚未验证。
+- 题集元数据记录 `data_snapshot`：seed 锚点、逻辑摘要、摘要算法版本、生成 commit；文件 sha256 仅作记录。期望值 = 在该快照上、用解析后的绝对区间算出的静态结果。
+- **逻辑内容在固定锚点下可复现**（据 `docs/agent/evals/data-snapshot-reproducibility.md`，2026-12-26）：锚点 `today = 2026-12-24` 下 customers 200 / products 20 / orders 800，`order_date` 2026-06-28 至 2026-12-24，无 NULL；规范化摘要三次一致，并与仓库现有 `data/demo.duckdb` 一致。
+- **唯一实质非确定源**是 `src/genie/backends/seed.py` 约第 20 行的 `today = today or date.today()`：所有调用点（`genie seed`、`tests/conftest.py`、`tests/e2e/serve.py`）都不传锚点，跨天 `order_date` 整体平移；`random.Random(42)` 已固定，无其它非确定源。锚点显式化（`GENIE_SEED_AS_OF`、`genie seed --as-of`）与逻辑摘要工具另行落地；落地前入库检查不能自动执行。
+- **数据文件不在仓库里**（`.gitignore:18` 忽略 `data/*.duckdb`），但 **CI 不依赖它**：python 作业与 web-e2e 都现场 seed 到临时目录，没有作业假设 `data/demo.duckdb` 已存在。
 - 快照或数据变更 → 全部题重算并 diff；diff 非空须逐题裁决，属语义回归，不静默更新。
 - **有效性检查**：每题解析后的区间与数据快照必须有交集且至少 1 行；否则该题期望为空集，判为无效题，不得入库。空集题只在回归与边界层专门设计。
 
@@ -158,6 +193,7 @@ notes: ''
 
 ### 4.5 漂移探针
 - 每次评测跑两遍：`today = as_of` 与 `today = as_of + 1 天`。60 题的期望值与判分结果必须完全不变；变了说明有题漏锚定，该题判无效并报警。
+- 探针固定数据快照（同一 seed 锚点、同一逻辑摘要），只改运行环境的「今天」。若数据按另一锚点重新 seed，`order_date` 会整体平移——那是数据变更，走 §4.2 的重算与 diff，不是漂移探针。
 
 ### 4.6 后端侧对应
 - 绝对区间用受管查询的字面量日期过滤表达，不需要 `current_date` / `INTERVAL`。
@@ -176,7 +212,7 @@ notes: ''
 
 - **入库前置**：每题带口径来源标注（ADR-009 决策 8）；解冻判据「评测集每题口径来源均指向已发布 metric view」。
 - **冻结例外**：基准题改造走 `config/freeze/exceptions.json`，`approval_ref = openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 且限该 change 目录，带到期。instructions 那一条的改写按 §4.1 的口径单独登记。
-- **CI**：PR 上跑无凭据的确定性回归（DuckDB 语义回归、越权负向回归、口径一致性）；口径 revision 变更触发 60 题与语义回归。前提是 §4.2 的数据快照可复现方式已定。
+- **CI**：PR 上跑无凭据的确定性回归（DuckDB 语义回归、越权负向回归、口径一致性）；口径 revision 变更触发 60 题与语义回归。前提是 seed 锚点显式化与逻辑摘要工具已落地（§4.2）。
 - **阶段 0**：12 条种子逐条标口径来源、冲突标识、`as_of` 日期；平台侧自检对全部种子给出明确分类（重复 / 矛盾 / 待裁决），待裁决项有人工裁决结论；R 集在平台侧自检落地后即可跑。以上列为阶段 0 验收项。instructions 不在阶段 0 改写，冻结例外登记不适用。
 - **阶段 1 入口**：入集题必须平台侧自检无矛盾；含平台重复定义的题可跑但结果只作回归，事件标 `platform_metric_expression` 且不得声明 `authoritative`。
 - **跨层检测**：先影子运行（只报告不拒答）再启用；启用不得早于 60 题涉及的度量全部迁为已发布 metric view。
@@ -188,13 +224,12 @@ notes: ''
 - **P 必须显式披露**：每轮报告列出 P 的条数与逐条清单——题号、来源、冲突标识、条目对、裁决人、期限、已挂轮次。缺裁决人或期限的条目视为披露不合格。
 - **P 不能成为调节分母的手段**：报告同时给两个准确率——按分母 45 − |P|（门槛口径）与按固定分母 45（P 题按答错计，最坏口径）。暂挂的题不能被隐藏。
 - **试点验收走查时 P 必须为空**；P 非空即视为「口径一致」这一试点门槛未达成，不论准确率多少。
-- 报告还须列出：漏拒答数、过度拒答数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（sha256）。
+- 报告还须列出：漏拒答数、过度拒答数、P 题标注缺失缺陷数、按 `metric_source.kind` 分层的准确率、C 集单列结果、回归与边界逐题结果、越权集结果、`as_of` 与 `data_snapshot`（seed 锚点、逻辑摘要、摘要算法版本）。
 
 ## 7. 待定与未验证
 
-- **P 题标注的固定文案与结构化字段名**待产品定；三类来源都要求标注（已确认）。判分读结构化字段 `pending_conflicts: [{pair, reason}]`，不靠自由文本匹配。
 - **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
-- **数据快照可复现性**：`src/genie/workspace/seed.py` 是否确定性（能否重算出相同 sha256）未验证；本机只找到主检出一份 `data/demo.duckdb`，工作区无 `data/` 目录，无法做副本比对。
+- **seed 锚点显式化与逻辑摘要工具**尚未落地（数据快照可复现性后续项跟进）；落地前入库检查不能自动执行，`digest_algo` 的具体定义以工具为准。
 - **B6 缺月是否补行**：未裁，属 DuckDB 语义规则集 ADR。
 - **过渡期静态期望**：由平台 DuckDB 生成并标 `platform_transitional`；阶段 1 重钉为后端 `revision`。
 - **D 标记题数**：上一轮报告为 9 条，未按 12 条重数。
