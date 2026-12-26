@@ -1,0 +1,26 @@
+version: 0.2.0.dev0
+name: label_outside_field
+label: Orders
+display_name: Orders
+datasets:
+  - name: orders
+    source: sales.mart.orders
+    label: Orders
+    display_name: Orders
+    fields:
+      - name: order_amount
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: order_amount
+        datatype: Decimal
+        label: Amount
+        display_name: Amount
+metrics:
+  - name: total_revenue
+    label: Total
+    display_name: Total
+    expression:
+      dialects:
+        - dialect: ANSI_SQL
+          expression: SUM(orders.order_amount)

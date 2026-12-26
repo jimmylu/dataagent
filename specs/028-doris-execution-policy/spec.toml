@@ -1,0 +1,22 @@
+id = "028-doris-execution-policy"
+status = "implemented"
+
+[[acceptance]]
+id = "H2801"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "restricts_source_binding"
+
+[[acceptance]]
+id = "H2802"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "checks_plans_and_lineage"
+
+[[acceptance]]
+id = "H2803"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "checks_runtime_facts"
+
+[[acceptance]]
+id = "H2804"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "executes_bound_queries"

@@ -1,0 +1,57 @@
+id = "001-semantic-compile"
+status = "implemented"
+
+[[acceptance]]
+id = "H101"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "compiles_grouped_measure_and_executes_same_plan"
+
+[[acceptance]]
+id = "H102"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "global_grain_and_filters_preserve_semantics"
+
+[[acceptance]]
+id = "H103"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "multiple_dimensions_and_identifier_scopes"
+
+[[acceptance]]
+id = "H104"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "null_empty_distinct_and_overflow_contracts"
+
+[[acceptance]]
+id = "H105"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "rejects_hidden_fields_and_invalid_measure_shapes"
+
+[[acceptance]]
+id = "H106"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "distinguishes_parse_errors_from_unsupported_syntax"
+
+[[acceptance]]
+id = "H107"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "validates_all_definitions_and_types"
+
+[[acceptance]]
+id = "H108"
+test_file = "crates/metric-api/tests/compile.rs"
+test_name = "enforces_request_budgets"
+
+[[acceptance]]
+id = "H109"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_compile_contract"
+
+[[acceptance]]
+id = "H110"
+test_file = "crates/metric-api/tests/compile.rs"
+test_name = "grouping_ordering_and_compile_readiness_contract"
+
+[[acceptance]]
+id = "H111"
+test_file = "crates/metric-compiler/tests/semantic_compile.rs"
+test_name = "metric_view_yaml_and_catalog_contract"

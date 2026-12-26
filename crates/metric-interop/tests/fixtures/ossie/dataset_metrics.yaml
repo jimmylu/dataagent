@@ -1,0 +1,23 @@
+version: "0.2.0.dev0"
+name: order_metrics
+datasets:
+  - name: orders
+    source: sales.mart.orders
+    metrics:
+      - name: order_count
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: COUNT(*)
+    fields:
+      - name: order_amount
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: order_amount
+metrics:
+  - name: total_revenue
+    expression:
+      dialects:
+        - dialect: ANSI_SQL
+          expression: SUM(orders.order_amount)

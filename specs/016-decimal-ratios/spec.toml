@@ -1,0 +1,27 @@
+id = "016-decimal-ratios"
+status = "implemented"
+
+[[acceptance]]
+id = "H1601"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_ratios.rs"
+test_name = "decimal_ratios_at_query_grain"
+
+[[acceptance]]
+id = "H1602"
+test_file = "crates/metric-compiler/tests/sql_source/decimal_ratios.rs"
+test_name = "decimal_ratios_check_precision"
+
+[[acceptance]]
+id = "H1603"
+test_file = "crates/metric-compiler/tests/doris_sql_emitter.rs"
+test_name = "emits_decimal_ratios"
+
+[[acceptance]]
+id = "H1604"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H1605"
+test_file = "crates/metric-cli/tests/compile.rs"
+test_name = "api_and_cli_share_decimal_ratios"

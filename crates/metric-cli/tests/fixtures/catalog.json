@@ -1,0 +1,1 @@
+{"tables":[{"name":"sales","columns":[{"name":"amount","type":"int64","nullable":true}]}]}

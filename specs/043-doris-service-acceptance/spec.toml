@@ -1,0 +1,47 @@
+id = "043-doris-service-acceptance"
+status = "implemented"
+
+[[acceptance]]
+id = "H4301"
+test_file = "crates/metric-cli/tests/catalog.rs"
+test_name = "sigterm_drains_request"
+
+[[acceptance]]
+id = "H4302"
+test_file = "scripts/test_harness.py"
+test_name = "test_service_package"
+
+[[acceptance]]
+id = "H4303"
+test_file = "crates/metric-cli/tests/catalog/managed.rs"
+test_name = "managed_inventory"
+
+[[acceptance]]
+id = "H4304"
+test_file = "crates/metric-compiler/tests/doris_execution_parity.rs"
+test_name = "executes_doris_candidates"
+
+[[acceptance]]
+id = "H4305"
+test_file = "crates/metric-cli/tests/query/business.rs"
+test_name = "business_end_to_end"
+
+[[acceptance]]
+id = "H4306"
+test_file = "scripts/test_harness.py"
+test_name = "test_advisory_policy"
+
+[[acceptance]]
+id = "H4307"
+test_file = "scripts/test_harness.py"
+test_name = "test_systemd_drill"
+
+[[acceptance]]
+id = "H4308"
+test_file = "scripts/test_harness.py"
+test_name = "test_managed_load"
+
+[[acceptance]]
+id = "H4309"
+test_file = "scripts/systemd_drill.py"
+test_name = "restore_backup"

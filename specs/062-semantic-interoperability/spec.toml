@@ -1,0 +1,44 @@
+id = "062-semantic-interoperability"
+status = "implemented"
+
+[[acceptance]]
+id = "H6201"
+test_file = "crates/metric-interop/tests/differential.rs"
+test_name = "reference_differential"
+pending = false
+
+[[acceptance]]
+id = "H6202"
+test_file = "crates/metric-interop/tests/differential.rs"
+test_name = "assessment_matches_differential"
+pending = false
+
+[[acceptance]]
+id = "H6203"
+test_file = "crates/metric-interop/tests/samples.rs"
+test_name = "metric_view_samples"
+pending = false
+
+[[acceptance]]
+id = "H6204"
+test_file = "crates/metric-interop/tests/samples.rs"
+test_name = "ossie_samples"
+pending = false
+
+[[acceptance]]
+id = "H6205"
+test_file = "crates/metric-interop/tests/catalog.rs"
+test_name = "rule_catalog"
+pending = false
+
+[[acceptance]]
+id = "H6206"
+test_file = "crates/metric-api/tests/assess.rs"
+test_name = "assess_endpoint"
+pending = false
+
+[[acceptance]]
+id = "H6207"
+test_file = "crates/metric-cli/tests/assess.rs"
+test_name = "assess_command"
+pending = false

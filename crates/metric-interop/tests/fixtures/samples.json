@@ -1,0 +1,1604 @@
+{
+  "catalogs": {
+    "orders": {
+      "tables": [
+        {
+          "name": "main.shop.orders",
+          "columns": [
+            {
+              "name": "region",
+              "type": "utf8",
+              "nullable": true
+            },
+            {
+              "name": "qty",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "amount",
+              "type": "decimal(12,2)",
+              "nullable": true
+            },
+            {
+              "name": "price",
+              "type": "decimal(12,4)",
+              "nullable": true
+            },
+            {
+              "name": "day",
+              "type": "date",
+              "nullable": true
+            },
+            {
+              "name": "at",
+              "type": "timestamp",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "orders_wide": {
+      "tables": [
+        {
+          "name": "main.shop.orders",
+          "columns": [
+            {
+              "name": "region",
+              "type": "utf8",
+              "nullable": true
+            },
+            {
+              "name": "qty",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "amount",
+              "type": "decimal(36,2)",
+              "nullable": true
+            },
+            {
+              "name": "price",
+              "type": "decimal(12,4)",
+              "nullable": true
+            },
+            {
+              "name": "day",
+              "type": "date",
+              "nullable": true
+            },
+            {
+              "name": "at",
+              "type": "timestamp",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "orders_int": {
+      "tables": [
+        {
+          "name": "main.shop.orders",
+          "columns": [
+            {
+              "name": "region",
+              "type": "utf8",
+              "nullable": true
+            },
+            {
+              "name": "qty",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "amount",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "price",
+              "type": "decimal(12,4)",
+              "nullable": true
+            },
+            {
+              "name": "day",
+              "type": "date",
+              "nullable": true
+            },
+            {
+              "name": "at",
+              "type": "timestamp",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "other": {
+      "tables": [
+        {
+          "name": "main.shop.customers",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int64",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "candidate": {
+      "tables": [
+        {
+          "name": "candidate",
+          "columns": [
+            {
+              "name": "x",
+              "type": "int64",
+              "nullable": true
+            }
+          ]
+        },
+        {
+          "name": "main.shop.orders",
+          "columns": [
+            {
+              "name": "region",
+              "type": "utf8",
+              "nullable": true
+            },
+            {
+              "name": "qty",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "amount",
+              "type": "decimal(12,2)",
+              "nullable": true
+            },
+            {
+              "name": "price",
+              "type": "decimal(12,4)",
+              "nullable": true
+            },
+            {
+              "name": "day",
+              "type": "date",
+              "nullable": true
+            },
+            {
+              "name": "at",
+              "type": "timestamp",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "broken": {
+      "tables": [
+        {
+          "name": "main.shop.orders",
+          "columns": [
+            {
+              "name": "region",
+              "type": "float8",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    },
+    "sales": {
+      "tables": [
+        {
+          "name": "sales.mart.orders",
+          "columns": [
+            {
+              "name": "order_amount",
+              "type": "decimal(12,2)",
+              "nullable": true
+            },
+            {
+              "name": "order_id",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "customer_id",
+              "type": "int64",
+              "nullable": true
+            },
+            {
+              "name": "status",
+              "type": "utf8",
+              "nullable": true
+            },
+            {
+              "name": "order_ts",
+              "type": "timestamp",
+              "nullable": true
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "samples": [
+    {
+      "file": "unity/v11_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_joins.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "unity.joins",
+          "/joins"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_window.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "unity.window",
+          "/measures/0/window"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_parameters.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "unity.parameters",
+          "/parameters"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_materialization.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "unity.materialization",
+          "/materialization"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_metadata.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "metadata.dropped",
+          "/comment"
+        ],
+        [
+          "metadata.dropped",
+          "/dimensions/0/comment"
+        ],
+        [
+          "metadata.dropped",
+          "/dimensions/0/display_name"
+        ],
+        [
+          "metadata.dropped",
+          "/measures/0/format"
+        ],
+        [
+          "metadata.dropped",
+          "/measures/0/synonyms"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_fields.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "expression.unverified",
+          "/fields/0/expr"
+        ],
+        [
+          "local.validation",
+          "/fields/0/expr"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_fields_and_dimensions.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "structure.invalid",
+          "/fields"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_measure_reference.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v11_dimension_window.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unexecuted",
+          "/version"
+        ],
+        [
+          "structure.unknown_key",
+          "/dimensions/0/window"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/version_unknown.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "2.0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.version_unknown",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/version_missing.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": null,
+      "verdict": "rejected",
+      "findings": [
+        [
+          "structure.invalid",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_unknown_keys.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "structure.unknown_key",
+          "/comment"
+        ],
+        [
+          "structure.unknown_key",
+          "/joins"
+        ],
+        [
+          "structure.unknown_key",
+          "/dimensions/0/display_name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_missing_source.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "structure.invalid",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_shapes.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "structure.invalid",
+          "/filter"
+        ],
+        [
+          "structure.invalid",
+          "/dimensions"
+        ],
+        [
+          "structure.invalid",
+          "/measures/0"
+        ],
+        [
+          "structure.invalid",
+          "/measures/1"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_names.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "name.unsupported",
+          "/dimensions/0/name"
+        ],
+        [
+          "name.unsupported",
+          "/measures/0/name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_name.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "name.unsupported",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_parts.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "name.unsupported",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_query_alias.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "unity.source_query",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_query_grouped.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "unity.source_query",
+          "/source"
+        ],
+        [
+          "local.validation",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_filter_division.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "division.operator",
+          "/source"
+        ],
+        [
+          "local.validation",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_source_unparsed.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "expression.unparsed",
+          "/source"
+        ],
+        [
+          "local.validation",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_avg.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "equivalent",
+      "findings": [],
+      "draft": "unity/v01_avg.draft.yaml"
+    },
+    {
+      "file": "unity/v01_avg.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders_wide",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "aggregate.avg",
+          "/measures/0/expr"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_avg.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders_int",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "aggregate.avg",
+          "/measures/0/expr"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_avg.yaml",
+      "format": "unity_metric_view",
+      "catalog": null,
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "aggregate.avg",
+          "/measures/0/expr"
+        ],
+        [
+          "local.unvalidated",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_scale.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "decimal.scale",
+          "/measures/0/expr"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_scale.yaml",
+      "format": "unity_metric_view",
+      "catalog": null,
+      "version": "0.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "local.unvalidated",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "equivalent",
+      "findings": [],
+      "draft": "unity/v01_plain.draft.yaml"
+    },
+    {
+      "file": "unity/v01_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": "candidate",
+      "version": "0.1",
+      "verdict": "equivalent",
+      "findings": [],
+      "draft": "unity/v01_plain.draft.yaml"
+    },
+    {
+      "file": "unity/v01_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": null,
+      "version": "0.1",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "local.unvalidated",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": "other",
+      "version": "0.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "local.validation",
+          "/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "unity/v01_equivalent.yaml",
+      "format": "unity_metric_view",
+      "catalog": "orders",
+      "version": "0.1",
+      "verdict": "equivalent",
+      "findings": [],
+      "draft": "unity/v01_equivalent.draft.yaml"
+    },
+    {
+      "file": "unity/v01_plain.yaml",
+      "format": "unity_metric_view",
+      "catalog": "broken",
+      "error": [
+        "UNSUPPORTED_TYPE",
+        "catalog",
+        "/catalog/tables/0/columns/0/type"
+      ]
+    },
+    {
+      "file": "ossie/minimal.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/minimal.yaml",
+      "format": "ossie",
+      "catalog": "sales",
+      "version": "0.2.0.dev0",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/version_other.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.3.0.dev0",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.version",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/version_missing.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": null,
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.invalid",
+          "/version"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/unknown_root_key.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.unknown_key",
+          "/filters"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/dataset_metrics.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/metrics"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/semantic_model.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.1.1",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.version",
+          "/version"
+        ],
+        [
+          "structure.unknown_key",
+          "/semantic_model"
+        ],
+        [
+          "structure.invalid",
+          "/name"
+        ],
+        [
+          "structure.invalid",
+          "/datasets"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/source_two_part.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.source",
+          "/datasets/0/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/source_query.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.source",
+          "/datasets/0/source"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/dialect_only_snowflake.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.dialect_ignored",
+          "/metrics/0/expression/dialects/0"
+        ],
+        [
+          "ossie.dialect_missing",
+          "/metrics/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/unknown_field.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.unknown_field",
+          "/metrics/0/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.unknown_field",
+          "/metrics/1/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/computed_field.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "time.session_zone",
+          "/datasets/0/fields/1/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.computed_field",
+          "/metrics/0/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/datatype.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.datatype",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "structure.invalid",
+          "/metrics/0/datatype"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/duplicate_metric.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.invalid",
+          "/metrics/1/name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/name_mixed_case.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "name.unsupported",
+          "/metrics/0/name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/expression_garbage.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "expression.unparsed",
+          "/metrics/0/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/avg.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "aggregate.avg",
+          "/metrics/0/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/avg.yaml",
+      "format": "ossie",
+      "catalog": "sales",
+      "version": "0.2.0.dev0",
+      "verdict": "unverified",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/shapes.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/0"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/1/expression"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/2/expression/sql"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/2/expression/dialects/0"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/2/expression/dialects/2"
+        ],
+        [
+          "structure.invalid",
+          "/metrics"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/label_outside_field.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.unknown_key",
+          "/label"
+        ],
+        [
+          "structure.unknown_key",
+          "/display_name"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/label"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/display_name"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/fields/0/label"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/0/display_name"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "structure.unknown_key",
+          "/metrics/0/label"
+        ],
+        [
+          "structure.unknown_key",
+          "/metrics/0/display_name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/descriptive_in_expression.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/0/expression/description"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/0/expression/label"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/0/expression/dialects/0/ai_context"
+        ],
+        [
+          "structure.unknown_key",
+          "/datasets/0/fields/0/expression/dialects/0/display_name"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/descriptive_shapes.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.invalid",
+          "/description"
+        ],
+        [
+          "structure.invalid",
+          "/custom_extensions"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/ai_context"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/custom_extensions"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/0/label"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "ossie/null_keys.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "structure.unknown_key",
+          "/filters"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/primary_key"
+        ],
+        [
+          "structure.invalid",
+          "/datasets/0/fields/0/dimension"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "gravitino/order_metrics.ossie.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "metadata.dropped",
+          "/description"
+        ],
+        [
+          "metadata.dropped",
+          "/ai_context"
+        ],
+        [
+          "metadata.dropped",
+          "/custom_extensions"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/primary_key"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/fields/0/label"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/fields/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/1/dimension"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/1/datatype"
+        ],
+        [
+          "time.session_zone",
+          "/datasets/0/fields/1/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/2/datatype"
+        ],
+        [
+          "metadata.dropped",
+          "/metrics/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/1/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/2/datatype"
+        ],
+        [
+          "ossie.dialect_ignored",
+          "/metrics/2/expression/dialects/1"
+        ],
+        [
+          "division.operator",
+          "/metrics/3/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "gravitino/sales_model.ossie.yaml",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "metadata.dropped",
+          "/description"
+        ],
+        [
+          "metadata.dropped",
+          "/custom_extensions"
+        ],
+        [
+          "ossie.datasets",
+          "/datasets"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/primary_key"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/3/dimension"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/3/datatype"
+        ],
+        [
+          "time.session_zone",
+          "/datasets/0/fields/3/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/1/primary_key"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/1/unique_keys"
+        ],
+        [
+          "ossie.relationships",
+          "/relationships"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/0/datatype"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "gravitino/order_metrics.ossie.json",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "metadata.dropped",
+          "/description"
+        ],
+        [
+          "metadata.dropped",
+          "/ai_context"
+        ],
+        [
+          "metadata.dropped",
+          "/custom_extensions"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/primary_key"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/fields/0/label"
+        ],
+        [
+          "metadata.dropped",
+          "/datasets/0/fields/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/1/dimension"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/1/datatype"
+        ],
+        [
+          "time.session_zone",
+          "/datasets/0/fields/1/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/2/datatype"
+        ],
+        [
+          "metadata.dropped",
+          "/metrics/0/description"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/1/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/2/datatype"
+        ],
+        [
+          "ossie.dialect_ignored",
+          "/metrics/2/expression/dialects/1"
+        ],
+        [
+          "division.operator",
+          "/metrics/3/expression/dialects/0/expression"
+        ]
+      ],
+      "draft": null
+    },
+    {
+      "file": "gravitino/sales_model.ossie.json",
+      "format": "ossie",
+      "catalog": null,
+      "version": "0.2.0.dev0",
+      "verdict": "rejected",
+      "findings": [
+        [
+          "ossie.unexecuted",
+          ""
+        ],
+        [
+          "metadata.dropped",
+          "/description"
+        ],
+        [
+          "metadata.dropped",
+          "/custom_extensions"
+        ],
+        [
+          "ossie.datasets",
+          "/datasets"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/primary_key"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/0/datatype"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/3/dimension"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/0/fields/3/datatype"
+        ],
+        [
+          "time.session_zone",
+          "/datasets/0/fields/3/expression/dialects/0/expression"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/1/primary_key"
+        ],
+        [
+          "ossie.declaration",
+          "/datasets/1/unique_keys"
+        ],
+        [
+          "ossie.relationships",
+          "/relationships"
+        ],
+        [
+          "ossie.declaration",
+          "/metrics/0/datatype"
+        ]
+      ],
+      "draft": null
+    }
+  ]
+}

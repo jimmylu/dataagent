@@ -1,0 +1,81 @@
+{
+  "source": "docs/plans/2026-12-21-m10-bot-team-design.md 第 2.1 节",
+  "scale": {
+    "users": 2000,
+    "daily_active_users": 600,
+    "peak_sessions": 150,
+    "published_models": 300,
+    "registered_tables": 200,
+    "fact_tables": 20,
+    "rows_per_fact_table": 100000000
+  },
+  "local_scale": {
+    "ratio": 0.1,
+    "rows_per_fact_table": 10000000,
+    "daily_qps": 3,
+    "burst_qps": 9
+  },
+  "workload": {
+    "mix": {
+      "single_aggregate": 80,
+      "group_filter": 15,
+      "advanced": 5
+    },
+    "daily_peak": {
+      "qps": 10,
+      "seconds": 3600
+    },
+    "burst": {
+      "qps": 30,
+      "seconds": 300
+    },
+    "soak": {
+      "seconds": 86400,
+      "base_qps": 5,
+      "burst_qps": 30,
+      "burst_seconds": 60,
+      "burst_every_seconds": 3600
+    }
+  },
+  "performance": {
+    "plan_overhead_p95_ms": 100,
+    "end_to_end_p95_ms": 3000,
+    "end_to_end_p99_ms": 10000,
+    "daily_error_rate": 0.001,
+    "burst_error_rate": 0.005,
+    "soak_rss_growth": 0.1
+  },
+  "recovery": {
+    "whole_machine": {
+      "rto_seconds": 7200,
+      "rpo": {
+        "catalog_seconds": 900,
+        "detail_seconds": 86400
+      }
+    },
+    "pitr": {
+      "rto_seconds": 3600,
+      "rpo": {
+        "rpo_seconds": 900
+      }
+    },
+    "keys": {
+      "rto_seconds": 3600,
+      "rpo": {
+        "rpo_seconds": 0
+      }
+    },
+    "roles": {
+      "rto_seconds": 3600,
+      "rpo": {
+        "rpo_seconds": 900
+      }
+    },
+    "detail": {
+      "rto_seconds": 14400,
+      "rpo": {
+        "rpo_seconds": 86400
+      }
+    }
+  }
+}

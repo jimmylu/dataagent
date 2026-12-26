@@ -1,0 +1,42 @@
+id = "045-database-network"
+status = "implemented"
+
+[[acceptance]]
+id = "H4501"
+test_file = "crates/metric-db-host/src/lib.rs"
+test_name = "address_policy"
+
+[[acceptance]]
+id = "H4502"
+test_file = "crates/metric-catalog/src/tests.rs"
+test_name = "database_address"
+
+[[acceptance]]
+id = "H4503"
+test_file = "crates/metric-doris/src/tests.rs"
+test_name = "reader_address"
+
+[[acceptance]]
+id = "H4504"
+test_file = "crates/metric-server/src/binding.rs"
+test_name = "reader_identity"
+
+[[acceptance]]
+id = "H4505"
+test_file = "scripts/check_split.py"
+test_name = "test_database_configuration"
+
+[[acceptance]]
+id = "H4506"
+test_file = "crates/metric-cli/tests/catalog/managed.rs"
+test_name = "managed_inventory"
+
+[[acceptance]]
+id = "H4507"
+test_file = "scripts/check_database_network.py"
+test_name = "test_private_doris"
+
+[[acceptance]]
+id = "H4508"
+test_file = "scripts/check_database_network.py"
+test_name = "test_private_catalog"

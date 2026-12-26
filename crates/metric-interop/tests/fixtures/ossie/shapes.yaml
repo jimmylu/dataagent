@@ -1,0 +1,19 @@
+version: "0.2.0.dev0"
+name: order_metrics
+datasets:
+  - name: orders
+    source: sales.mart.orders
+    fields:
+      - order_amount
+      - name: order_amount
+        expression: order_amount
+      - name: status
+        expression:
+          sql: status
+          dialects:
+            - dialect: ANSI_SQL
+            - dialect: ANSI_SQL
+              expression: status
+            - dialect: ANSI_SQL
+              expression: status
+metrics: total_revenue

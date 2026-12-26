@@ -1,0 +1,69 @@
+# 当前产品边界
+
+更新于 2026-12-22。
+
+[001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
+
+[M6 完成后的仓库架构复盘](plans/2026-12-15-m6-architecture-review/README.md) 记录进入 M7 前的架构风险、验收缺口和建议改进顺序。
+
+[M9 统一元数据目录](plans/2026-12-16-m9-unified-catalog/README.md) 已实现 [052 目录领域模型](../specs/052-catalog-domain/spec.md)、[053 PostgreSQL 注册](../specs/053-catalog-registry/spec.md)、[054 Doris 元数据采集](../specs/054-doris-metadata-discovery/spec.md)、[055 统一发现](../specs/055-unified-discovery/spec.md) 和 [056 会话命名空间与限定名查询](../specs/056-catalog-name-resolution/spec.md)。受管库可[离线升级到格式 5](operations.md#可选升级到格式-5)，统一记录表和指标模型的身份、版本、字段及依赖。部署方[开启表注册](operations.md#可选开启-doris-表注册)后，维护者可通过 `metric catalog register` 采集清单中的表结构。[按对象授权](operations.md#配置统一目录发现)后使用 `SHOW OBJECTS` 和 `DESCRIBE` 查看元数据。[057 动态来源绑定](../specs/057-dynamic-source-binding/spec.md) 让已登记的表按[独立许可](operations.md#动态来源绑定057)参与受管执行。[058 表结构演化](../specs/058-schema-evolution/spec.md) 增加只读的 `metric catalog dependents`，对照两个表版本列出差异、固定旧版本的模型与发布及影响判定，规格中 E1—E6 已于 2026-12-22 按推荐批准。表变化后旧发布被拒绝，不会自动切换版本。[059 外部目录适配接口与同步引擎](../specs/059-catalog-provider/spec.md) 在目录层加入只读的 `CatalogProvider` 接口、同步引擎和[可选附加表](operations.md#可选安装外部目录同步表059)，用脚本化测试服务验证分页、部分失败、权限变化、断点恢复与原子切换；规格中 D1—D6 已于 2026-12-22 按推荐批准，E1—E24 已批准或代批。[060 Gravitino 只读接入](../specs/060-gravitino-integration/spec.md) 交付第一个真实适配器和入口：部署方[按配置登记 Gravitino 实例](operations.md#可选接入-gravitino060)后，操作者用 `metric catalog sync` 把 Metalake 中 `jdbc-doris` 目录的表描述只读同步到本地索引，有 `managed.external` 的身份用 `metric catalog external` [查看](integration.md#同步和查看外部目录)。已用 Gravitino 2.0.0 与 Doris 4.1.3 实测映射、授权变化与类型差异；外部描述不能被引用、发布或查询，规格中 G1—G11 已于 2026-12-22 按推荐批准。[061 Unity Catalog 只读接入](../specs/061-unity-catalog-integration/spec.md) 交付第二个适配器：[登记 Unity Catalog 实例](operations.md#可选接入-unity-catalog061)后，同样的入口可同步一个元存储中的表、视图与 Metric View 描述，按远端 `table_id` 识别对象。已用开源 Unity Catalog 0.8.0 实测表类型、分页、四类授权身份与删表重建；外部 Metric View 只保存定义原文，不进入本地模型，规格中 U1—U8 已于 2026-12-22 按推荐批准。[063 目录验收](../specs/063-catalog-acceptance/spec.md) 交付一套可重复运行的验收：服务包自带格式 5 升级工具并在备份副本上验证升级与恢复，1 万张表规模下的目录读取，外部目录中止、不可用与撤权，受管发布竞争、查询中撤销与旧绑定缺失，以及端到端正确性；实测记录见[证据](../specs/063-catalog-acceptance/evidence.md)，规格中 S1—S6 已于 2026-12-22 按推荐批准。
+
+新版 CLI 和 v2 SQL 接口支持按[会话命名空间](integration.md#切换目录和-schema)查询已发布模型，v1 保留短名合同。管理员可在 `local.default` 外配置业务别名。模型作者可按授权引用表 UUID 和固定版本。注册、发现和引用都不授予执行权。外部目录目前有 Gravitino 和 [Unity Catalog](../specs/061-unity-catalog-integration/spec.md)（开源 0.8.0）的只读浏览，外部 Metric View 只保存定义原文；外部对象的关联与导入留给后续切片。[互操作评估](semantic-interop.md)（[062](../specs/062-semantic-interoperability/spec.md)）可以判断一份 Unity Catalog Metric View 或 Ossie 定义能否等价地搬进本地模型：只有与 Apache Spark 4.3.0 差分执行一致的写法才判为等价并给出草稿，其余列出差异并拒绝；它不导入也不发布；规格中 S1—S8 已于 2026-12-22 按推荐批准。
+
+M4.5 Doris 端到端查询与 M6 高级分析指标已完成本机业务验收。[M7 指标资产管理与服务治理](plans/2026-12-15-m7-asset-governance-design/README.md) 的 038—042 已实施。[043 Doris 独立服务交付验收](../specs/043-doris-service-acceptance/evidence.md) 通过本机功能验证，尚未生产放行。[运维手册](operations.md) 和[开发集成手册](integration.md) 说明本机与受控网络的部署和接入边界。编译器保持零扫描。
+
+- [M8 容器化交付](plans/2026-12-13-semantic-compile-roadmap.md#m8-容器化交付)从 [044 进程拆分](../specs/044-server-client-split/spec.md) 开始。`metric-cli` 提供 `metric`，供人和 Agent 维护、发布、发现和消费语义模型。所有业务操作在进程内调用 `metric-client` Rust SDK，经回环 HTTP 或双向认证的 HTTPS 访问独立的 `metric-server`。服务端负责零扫描编译、配置、身份权限和执行。
+- [045 数据库网络连接](../specs/045-database-network/spec.md) 允许服务端显式启用隔离私网中的 PostgreSQL 和 Doris，密码可从挂载文件读取。数据库连接未加密。
+- [046 远程 API](../specs/046-remote-api-tls/spec.md) 允许显式启用双向 TLS 1.3，在受控网络分开部署客户端和服务端。所有远程路由要求客户端证书，查询和目录继续检查 Bearer 身份和业务权限。默认明文 HTTP 仅限回环。
+- [047 容器交付](../specs/047-oci-compose/spec.md) 提供 Linux amd64 非 root 受管服务镜像构建、单服务 Compose 和独立 CLI 包。外置数据库与密钥。本机隔离网络已验证[重建与运行时镜像回退](../specs/047-oci-compose/evidence.md)，多架构和生产规模验收仍在规划中。
+- [047a 交互式 SQL 控制台](plans/2026-12-16-cli-interaction.md) 支持终端直接输入受管语义 SQL、发现发布、运行登记查询和脚本读取 JSON。临时 SQL 默认关闭，需要 `managed.execute` 和 `managed.sql`，仍受现有 Doris 计划许可限制。见[单机试查](cli-deployment.md#84-查库存)。048—051 暂停。
+- [047b 动态执行许可](../specs/047b-dynamic-sql-policy/spec.md) 在受管临时 SQL 上增加可选的 `managed.dynamic_sql` 授权，允许在当前发布的单表模型中组合维度、度量、过滤、排序和行数限制。默认及登记查询仍使用固定计划。
+- Rust纯后端，只提供API与CLI；不建设Web前端。
+- [001首个语义编译切片](../specs/001-semantic-compile/spec.md)状态为`implemented`。H101—H111已通过[本地验收](../specs/001-semantic-compile/evidence.md)，含真实HTTP与CLI冒烟。[依赖审计](../specs/001-semantic-compile/dependencies.md)仍因3项传递依赖停维而未通过。
+- [002 SQL 来源](../specs/002-sql-source/spec.md) 状态为 `implemented`。H201—H210 已通过[本地验收](../specs/002-sql-source/evidence.md)，覆盖内存执行、生产零扫描和真实 HTTP 与 CLI 对照。
+- API 与 CLI 接收 Spark metric view 0.1 结构的 YAML 定义，物理表 schema 来自请求内 catalog。`source` 接受表名或受限 SELECT，支持显式列投影、别名、WHERE 和一次 INNER 或 LEFT 等值 JOIN。定义层只看来源输出列，消费查询只看公开维度和度量，仍不支持 JOIN。
+- [003 计算维度](../specs/003-computed-dimensions/spec.md) 状态为 `implemented`。H301—H308 已通过[本地验收](../specs/003-computed-dimensions/evidence.md)。两类来源的 `dimensions[].expr` 支持搜索式 CASE。消费查询可按公开维度过滤、分组和排序。
+- [004 标量函数维度](../specs/004-scalar-dimensions/spec.md) 状态为 `implemented`。H401—H407 已通过[本地验收](../specs/004-scalar-dimensions/evidence.md)。维度及 CASE 结果可组合 `UPPER`、`LOWER` 和 `COALESCE`。简单 CASE、嵌套 CASE 和其他标量函数延后。
+- [005 整数算术维度](../specs/005-arithmetic-dimensions/spec.md) 状态为 `implemented`。H501—H507 已通过[本地验收](../specs/005-arithmetic-dimensions/evidence.md)。维度、CASE 结果和 COALESCE 参数支持 int64 加减乘除、取余和正负号。除法向零截断，执行时检查溢出和除零。浮点运算延后。
+- [006 聚合参数表达式](../specs/006-measure-input-expressions/spec.md) 状态为 `implemented`。H601—H607 已通过[本地验收](../specs/006-measure-input-expressions/evidence.md)。SUM、COUNT 和精确 COUNT DISTINCT 可对行表达式聚合。
+- [007 类型化聚合](../specs/007-typed-aggregates/spec.md) 状态为 `implemented`。H701—H707 已通过[本地验收](../specs/007-typed-aggregates/evidence.md)。MIN 和 MAX 接受 int64 和 Decimal 行表达式，忽略 NULL，全 NULL 或全局空集时返回 NULL。字符串极值延后。
+- [008 纯维度查询](../specs/008-dimension-only-query/spec.md) 状态为 `implemented`。H801—H806 已通过[本地验收](../specs/008-dimension-only-query/evidence.md)。消费查询可显式按一个或多个公开维度分组并省略 MEASURE。定义仍须包含至少一个度量。明细查询、SELECT DISTINCT 和序号分组延后。
+- [009 固定精度 Decimal](../specs/009-decimal-semantics/spec.md) 状态为 `implemented`。H901—H907 已通过[本地验收](../specs/009-decimal-semantics/evidence.md)。两类来源支持最高 38 位的 `decimal(p,s)`，可精确过滤、分组、排序、求和、取极值和计数。`ROUND` 在中点向远离零的方向舍入。过滤值必须能精确表示。`SUM` 扩展精度，执行时检查最终范围。
+- [010 AVG 平均值](../specs/010-average-measures/spec.md) 状态为 `implemented`。H1001—H1007 已通过[本地验收](../specs/010-average-measures/evidence.md)。AVG 按非空行数求均值，合并分区后舍入。int64 返回 `decimal(23,4)`，Decimal 保留整数位并最多增加 4 位小数。全 NULL 或全局空集返回 NULL。
+- [011 多聚合组合度量](../specs/011-composite-measures/spec.md) 状态为 `implemented`。H1101—H1107 已通过[本地验收](../specs/011-composite-measures/evidence.md)。度量按查询粒度聚合后计算利润、价差和加权单价，相同聚合只计算一次。支持 int64 加减乘和相同小数位的 Decimal 加减。组合除法以 int64 为分母时沿用 AVG 的定点精度规则，分母为零时返回 NULL。
+- [012 后端能力判断](../specs/012-backend-capabilities/spec.md) 状态为 `implemented`。H1201—H1208 已通过[本地验收](../specs/012-backend-capabilities/evidence.md)。Rust 调用方可用 `CompiledQuery::assess_backend` 只读检查计划依赖、Doris 改写候选、证据缺口、策略限制和已知数据损失。历史探针只提供提示，实际执行须另经 028 许可。
+- [013 生成 Doris SQL](../specs/013-doris-sql-emitter/spec.md) 提供 `CompiledQuery::emit_doris`，返回参数化 SELECT、类型化参数、预期 schema 与未提升证据等级的报告。仅供差分验证，见[验收记录](../specs/013-doris-sql-emitter/evidence.md)。
+- [014 Doris 执行差分](../specs/014-doris-execution-parity/spec.md) 提供显式启用的本机单节点集成测试。[13 个用例](../specs/014-doris-execution-parity/evidence.md) 的适配后结果与错误均符合预期。Doris 协议缺少直接计数列非空标记，按绑定位置和实际值核验。保留 `Unverified`，未开放生产下推。
+- [015 Decimal 行级加减乘](../specs/015-decimal-arithmetic/spec.md) 已通过[本地与 Doris 差分验收](../specs/015-decimal-arithmetic/evidence.md)。维度及聚合参数支持金额乘数量、折扣及成本扣减。每步保留小数位并检查范围。Decimal 行级除法和取余仍拒绝。
+- [016 聚合后 Decimal 比例](../specs/016-decimal-ratios/spec.md) 支持毛利率等金额比例。Decimal 分母的商固定为可空 `decimal(38,6)`，中点远离零，分母为零返回 NULL，溢出报错。见[本地与 Doris 差分验收](../specs/016-decimal-ratios/evidence.md)。
+- [017 聚合后常量与标量表达式](../specs/017-aggregate-scalar-expressions/spec.md) 支持单位换算、百分比、外层 ROUND、COALESCE 和搜索式 CASE。每个度量展开后至少包含一次聚合。见[本地与 Doris 差分验收](../specs/017-aggregate-scalar-expressions/evidence.md)。
+- [018 同模型派生度量](../specs/018-derived-measures/spec.md) 支持聚合外 `MEASURE(name)` 和前向引用。收入、成本、利润与毛利率按查询粒度计算，共享相同聚合。编译器拒绝环和超预算展开。见[本地与 Doris 差分验收](../specs/018-derived-measures/evidence.md)。
+- [019 HAVING 度量过滤](../specs/019-measure-filtering/spec.md) 支持消费查询在分组或全局聚合后按基础及派生度量过滤。可只输出维度，筛选度量无需出现在结果中。见[本地与 Doris 差分验收](../specs/019-measure-filtering/evidence.md)。
+- [020 业务模型综合验收](../specs/020-business-metric-parity/spec.md) 用订单和广告的 17 个指标验证全局、单维、双维、空集和溢出。固定数据在 DataFusion 和 Doris 上通过[适配后对照](../specs/020-business-metric-parity/evidence.md)。生产编译仍只生成计划，后端结论保持 `Unverified`。
+- [021 来源子查询](../specs/021-sql-source-derived-tables/spec.md) 允许 `FROM` 和 `JOIN` 引用带别名的 SELECT。各层只暴露投影列，最多嵌套 8 层，整条来源仍限一次 JOIN。见[本地与 Doris 差分验收](../specs/021-sql-source-derived-tables/evidence.md)。
+- [022 来源 CTE](../specs/022-sql-source-cte/spec.md) 允许顶层非递归 `WITH` 按声明顺序引用和复用明细。最多 8 个定义，引用和子查询合计最多 8 层，展开后仍限一次 JOIN。见[本地与 Doris 差分验收](../specs/022-sql-source-cte/evidence.md)。
+- [023 来源 UNION](../specs/023-sql-source-union/spec.md) 允许顶层合并两个 SELECT，每个分支展开后各限一次 JOIN。按位置对齐同类型列，ALL 保留重复行，UNION 和 UNION DISTINCT 按整行去重。见[本地与 Doris 差分验收](../specs/023-sql-source-union/evidence.md)。
+- [024 时间类型与时区](../specs/024-temporal-types/spec.md) 支持 `date` 日历日期和 `timestamp` UTC 微秒时间点，可在维度及聚合参数中按 UTC 或指定地区取日期。见[跨日和夏令时差分验收](../specs/024-temporal-types/evidence.md)。
+- [025 时间分桶](../specs/025-time-grain/spec.md) 允许 `DATE_TRUNC` 按日、周、月、自然季度和年取起点。每周从周一开始，保留日期或时间点类型。见[跨年、闰日和业务时区差分验收](../specs/025-time-grain/evidence.md)。
+- [026 时间过滤](../specs/026-temporal-filter/spec.md) 支持日期、UTC 微秒与带偏移时间点的同类型比较。定义 filter 与行级 CASE 条件可按业务日期或日历分桶筛选，消费查询只用公开维度。见[区间端点与夏令时差分验收](../specs/026-temporal-filter/evidence.md)。
+- [027 Doris 只读执行](../specs/027-doris-readonly-execution/spec.md) 已在本机独立测试库用只读身份完成整数与 Decimal 查询，覆盖参数绑定、完整结果校验、错误、超时与预算。见[执行证据](../specs/027-doris-readonly-execution/evidence.md)。生产判断仍为 `Unverified`。
+- [028 Doris 数据源绑定与执行许可](../specs/028-doris-execution-policy/spec.md) 只在 `BoundReader` 开放本机 `items` 的三个已验证计划。执行前检查部署侧保真依据、单节点构建、会话、表模型及实际列合同。通用后端评估保持 `Unverified`，详见[验证记录](../specs/028-doris-execution-policy/evidence.md)。
+- [029 Doris 查询 CLI](../specs/029-doris-query-cli/spec.md) 提供 `metric query --source local`，复用编译输入和 028 许可。返回查询标识、有序 schema、数字字符串和 JSON null。见[本机验收](../specs/029-doris-query-cli/evidence.md)。时间值只验证传输编码。
+- [030 Doris 查询 API](../specs/030-doris-query-api/spec.md) 通过 `metric-server --enable-query` 显式启用独立查询。单一 Bearer 身份可提交和取消 `local` 查询，工作并发上限为二。CLI 与 HTTP 均拒绝可能截断结果的会话。见[执行控制验证](../specs/030-doris-query-api/evidence.md)。
+- [031 Doris 业务验收](../specs/031-doris-business-e2e/spec.md) 通过部署配置 `model` 选择单表，默认沿用 `items`。另验证订单、广告及两张时间表的 23 个固定计划，覆盖 17 个指标、日期与 UTC 微秒参数、会话复用和故障恢复。见[双入口实测](../specs/031-doris-business-e2e/evidence.md)。
+- [032 同比与环比](../specs/032-period-comparison/spec.md) 支持单表 Decimal SUM 按日或月查询上期值、去年同期值及增长率。`period_sales` 四个固定计划通过[本机 Doris 与双入口验收](../specs/032-period-comparison/evidence.md)。
+- [033 月初至今与年初至今](../specs/033-period-to-date/spec.md) 支持单表按业务日累计 SUM 及重算派生比例，读取历史后只展示指定区间。`activity_events` 四个固定计划通过[本机 Doris 与双入口验收](../specs/033-period-to-date/evidence.md)。
+- [034 滚动窗口](../specs/034-rolling-window/spec.md) 支持近 7 和 30 个业务日的销售额与精确去重人数。`rolling_events` 四个固定计划通过[本机 Doris 与双入口验收](../specs/034-rolling-window/evidence.md)。
+- [035 排名与 Top N](../specs/035-ranking-top-n/spec.md) 支持按度量分区或全局排名，保留并列名次。`store_sales` 五个固定计划通过[本机 Doris 与双入口验收](../specs/035-ranking-top-n/evidence.md)。
+- [035a 架构重构](../specs/035a-architecture-refactor/plan.md) 将查询模式绑定与逻辑规划分离，统一业务日范围和滚动偏移，按窗口位置校验排名列。见[回归记录](../specs/035a-architecture-refactor/evidence.md)。
+- [036 固定粒度与占比](../specs/036-fixed-grain-share/spec.md) 从同一批过滤后的明细重算区域总额、加权单价和去重买家数。`store_lines` 四个固定计划通过[本机 Doris 与双入口验收](../specs/036-fixed-grain-share/evidence.md)。
+- [037 半可加指标与重聚合](../specs/037-semi-additive/spec.md) 按实体取过滤范围内的最后快照日，再汇总当天库存与余额。`inventory_snapshots` 五个固定计划通过[本机 Doris 与双入口验收](../specs/037-semi-additive/evidence.md)。
+- 037a—037f 对应 [M6 架构复盘](plans/2026-12-15-m6-architecture-review/README.md)。[分析回归](../specs/037a-analysis-regression/evidence.md) 覆盖日截断、跨区快照和固定粒度溢出。[独立模型校验](../specs/037b-model-validation/evidence.md) 可复用绑定结果。[执行许可](../specs/037c-explicit-permits/evidence.md) 保留 11 个模型、52 个计划。[规划与血缘](../specs/037d-planner-lineage/evidence.md)、[查询生命周期](../specs/037e-query-lifecycle/evidence.md) 和[编译基线](../specs/037f-compile-baseline/evidence.md) 支持后续回归验证。
+- `metric-server --enable-catalog` 和 `metric model` 可创建、追加、列出与读取版本。[039 血缘与变更检查](../specs/039-lineage-check/spec.md) 支持查询直接依赖、声明固定上游合同和基于最新保存版本的只读检查。目录写入只离线编译，逻辑来源及表结构由部署侧配置。
+- [040 受管模式](../specs/040-managed-publications/spec.md) 另加 `--enable-managed`，在单工作区、单逻辑来源上发布、回滚并按固定发布执行已获 Doris 许可的登记查询。[041 服务治理](../specs/041-service-governance/spec.md) 提供模型授权、配额、状态、取消、撤销、脱敏审计和人工核查。[042 生命周期](../specs/042-asset-lifecycle/spec.md) 将受管库升级到格式 4，支持受限目录 DDL、依赖保护与退役留档。外部数据目录同步、其他集合操作和更多 JOIN 形式延后。
+- 查询及表达式采用PG风格；001已引入固定版本DataFusion/Arrow验证计算基座，不把parser覆盖等同PG语义一致。
+- 当前执行引擎仅限 Doris。M5 搁置，Druid、PrestoDB、跨引擎差分与本地补偿均无排期。待实际用户提出具体需求再评估。
+- Spark metric_view是能力参照，迁移不要求Spark原SQL逐字兼容；最终能力下限仍需对照证明。
+- 两类来源均输出类型化逻辑计划的调试文本和稳定的结果 schema。表名来源的 `capability_set` 为 `semantic_compile_v1`，SQL 来源为 `semantic_compile_sql_source_v1`。编译路径不扫描数据。
+
+旧设计中的DDL/UI优先级和Presto即刻验证要求以本页为准。[验证报告](plans/2026-12-11-semantic-layer-validation.md)保存历史结果。

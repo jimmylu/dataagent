@@ -1,0 +1,68 @@
+version: "0.2.0.dev0"
+name: "sales_model"
+description: "Governed sales definitions"
+datasets:
+- name: "orders"
+  source: "sales.mart.orders"
+  primary_key:
+  - "order_id"
+  fields:
+  - name: "order_amount"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "order_amount"
+    datatype: "Decimal"
+  - name: "order_id"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "order_id"
+  - name: "customer_id"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "customer_id"
+  - name: "order_day"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "CAST(order_ts AS DATE)"
+    dimension:
+      is_time: true
+    datatype: "Date"
+- name: "customers"
+  source: "sales.mart.customers"
+  primary_key:
+  - "customer_id"
+  unique_keys:
+  - - "customer_code"
+  fields:
+  - name: "customer_id"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "customer_id"
+  - name: "customer_code"
+    expression:
+      dialects:
+      - dialect: "ANSI_SQL"
+        expression: "customer_code"
+relationships:
+- name: "orders_to_customers"
+  from: "orders"
+  to: "customers"
+  from_columns:
+  - "customer_id"
+  to_columns:
+  - "customer_id"
+metrics:
+- name: "total_revenue"
+  expression:
+    dialects:
+    - dialect: "ANSI_SQL"
+      expression: "SUM(orders.order_amount)"
+  datatype: "Decimal"
+custom_extensions:
+- vendor_name: "GRAVITINO_PROPERTIES"
+  data: "{\"domain\":\"sales\"}"

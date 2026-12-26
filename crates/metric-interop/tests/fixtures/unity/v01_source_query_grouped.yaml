@@ -1,0 +1,8 @@
+version: 0.1
+source: SELECT region, qty FROM main.shop.orders GROUP BY region, qty
+dimensions:
+  - name: region
+    expr: region
+measures:
+  - name: units
+    expr: SUM(qty)

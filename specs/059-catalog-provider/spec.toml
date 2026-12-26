@@ -1,0 +1,38 @@
+id = "059-catalog-provider"
+status = "implemented"
+
+[[acceptance]]
+id = "H5901"
+test_file = "crates/metric-catalog/src/tests/provider.rs"
+test_name = "provider_contract"
+pending = false
+
+[[acceptance]]
+id = "H5902"
+test_file = "crates/metric-catalog/tests/provider_sync.rs"
+test_name = "sync_paging"
+pending = false
+
+[[acceptance]]
+id = "H5903"
+test_file = "crates/metric-catalog/tests/provider_sync.rs"
+test_name = "sync_partial_failure"
+pending = false
+
+[[acceptance]]
+id = "H5904"
+test_file = "crates/metric-catalog/tests/provider_sync.rs"
+test_name = "sync_permission_change"
+pending = false
+
+[[acceptance]]
+id = "H5905"
+test_file = "crates/metric-catalog/tests/provider_sync.rs"
+test_name = "sync_resume"
+pending = false
+
+[[acceptance]]
+id = "H5906"
+test_file = "crates/metric-catalog/tests/provider_sync.rs"
+test_name = "sync_commit"
+pending = false

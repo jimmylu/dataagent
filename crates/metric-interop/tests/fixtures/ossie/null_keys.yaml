@@ -1,0 +1,21 @@
+version: 0.2.0.dev0
+name: null_keys
+filters: ~
+datasets:
+  - name: orders
+    source: sales.mart.orders
+    primary_key: ~
+    fields:
+      - name: order_amount
+        expression:
+          dialects:
+            - dialect: ANSI_SQL
+              expression: order_amount
+        datatype: Decimal
+        dimension: ~
+metrics:
+  - name: total_revenue
+    expression:
+      dialects:
+        - dialect: ANSI_SQL
+          expression: SUM(orders.order_amount)

@@ -1,0 +1,16 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: SELECT amount AS net FROM payments\ndimensions:\n  - name: cents\n    expr: ROUND(net, 2)\nmeasures:\n  - name: total\n    expr: SUM(net)\n  - name: lowest\n    expr: MIN(net)\n  - name: highest\n    expr: MAX(net)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "payments", "columns": [
+        {"name": "amount", "type": "decimal(22,3)", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT cents, MEASURE(total) AS total, MEASURE(lowest) AS low, MEASURE(highest) AS high FROM sales_metrics GROUP BY cents ORDER BY cents"
+}

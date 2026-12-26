@@ -1,0 +1,18 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: period_sales\nfilter: paid = 1\ndimensions:\n  - name: business_day\n    expr: CAST(ordered_at AT TIME ZONE 'America/New_York' AS DATE)\n  - name: business_month\n    expr: DATE_TRUNC('month', CAST(ordered_at AT TIME ZONE 'America/New_York' AS DATE))\nmeasures:\n  - name: gmv\n    expr: SUM(amount)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "period_sales", "columns": [
+        {"name": "ordered_at", "type": "timestamp", "nullable": true},
+        {"name": "paid", "type": "int64", "nullable": false},
+        {"name": "amount", "type": "decimal(12,2)", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT business_day, MEASURE(gmv) AS gmv, PREVIOUS_PERIOD(gmv) AS prior, YEAR_AGO(gmv) AS last_year, POP_GROWTH(gmv) AS pop, YOY_GROWTH(gmv) AS yoy FROM sales_metrics WHERE business_day >= DATE '2024-02-28' AND business_day < DATE '2024-03-05' GROUP BY business_day ORDER BY business_day"
+}

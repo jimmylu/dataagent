@@ -1,0 +1,18 @@
+{
+  "input_dialect": "postgresql",
+  "semantic_profile": "metric_pg@1",
+  "metric_view": {
+    "name": "sales_metrics",
+    "definition": "version: 0.1\nsource: SELECT bucket, amount, cost FROM sales\ndimensions:\n  - name: category\n    expr: bucket\n  - name: price\n    expr: amount\nmeasures:\n  - name: revenue\n    expr: SUM(amount)\n  - name: margin\n    expr: ROUND((MEASURE(revenue) - SUM(cost)) / MEASURE(revenue) * 100, 2)\n  - name: orders\n    expr: COUNT(*)\n"
+  },
+  "catalog": {
+    "tables": [
+      {"name": "sales", "columns": [
+        {"name": "bucket", "type": "int64", "nullable": false},
+        {"name": "amount", "type": "decimal(12,3)", "nullable": true},
+        {"name": "cost", "type": "decimal(12,3)", "nullable": true}
+      ]}
+    ]
+  },
+  "query": "SELECT m.category, MEASURE(m.revenue) AS total FROM sales_metrics AS m WHERE m.category >= 1 GROUP BY m.category HAVING MEASURE(m.margin) >= 50.00 ORDER BY total DESC LIMIT 1"
+}
