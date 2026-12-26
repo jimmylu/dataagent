@@ -24,7 +24,7 @@
 
 - 依据：4 条相对时间条目——example_sql#1 `agents/sales/agent.yaml:33-40`、B1 `agents/sales/agent.yaml:70-77`、B4 `agents/sales/agent.yaml:92-98`、B6 `agents/sales/agent.yaml:104-110`。
 - B4 的期望值随运行日每天变化；B1、B4、B6 在数据过期后变空或 NULL。
-- 平台全仓 `as_of` 零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
+- 除 seed 锚点（`src/genie/backends/seed.py`、`src/genie/cli.py`、`src/genie/backends/digest.py`）外 `as_of` 零命中，评测侧 `src/genie/evals/` 仍零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
 - 后端没有表达式级当前日期（`crates/` 内 `current_date` / `now()` 只命中计时用的 `Instant::now()`）。**as_of 必须由平台或合同侧传入，不指望后端计算。**
 - **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（PR #22，合并提交 `dcda29e`）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:104-112` 的样例 `sample-recent-orders` 在 PR #22 合入前为 `WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`，自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败；PR #22 合入时已改为相对数据末端 `(SELECT MAX(order_date) FROM sales.orders) - INTERVAL 30 DAY`。本 ADR 不指定改法，只要求消除该组合。
 - **验收要求**：钉 `as_of` 的实现若只覆盖提示词与期望 SQL、不改写模型提交的 SQL，则必须能**检出模型提交 SQL 中的当前日期函数**——静态检测（用 sqlglot 解析执行前最后一版 SQL，即 guard 重写之后、交给 backend 的那一版；覆盖 `CURRENT_DATE`、`now()`、`today()`、`CURRENT_TIMESTAMP` 及与相对区间组合的写法；命中即标记并单列，该题本轮视为未钉住；解析失败按未钉住处理并单列，不静默通过；期望 SQL 同样扫描）或等效手段，不改写 SQL、不改判分。依据：漂移探针两遍在同一运行日执行时，引擎侧当前日期两遍相同，探针比不出模型 SQL 里的当前日期函数——它只覆盖注入的「今天」这条路径。不在权限边界（SQL guard）内做日期改写：guard 承担表级重写与行数上限，是授权路径，语义改写混入后「谁改写了 SQL」不可审计。执行级的证明（探针专用的第二条执行路径）属可选后续，不作为本 ADR 的验收要求。本 ADR 不指定实现方式。
@@ -35,7 +35,7 @@
 
 已落地部分（item 64，已合入 `origin/main`，PR #22，合并提交 `dcda29e`）：
 
-- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:42` 读取，`:45-48` 解析与非法值拒绝；只在 `resolve_as_of`（`:33-48`）内读取，无其他读取点。
+- 环境变量 `GENIE_SEED_AS_OF`：`src/genie/backends/seed.py:14` 定义，`:42` 读取，`:45-48` 解析与非法值拒绝；只在 `resolve_as_of`（`:33-48`）内读取，无其他读取点。解析统一走 `parse_as_of`（`src/genie/backends/seed.py:20`，用 `strptime` 严格解析 `YYYY-MM-DD`，因为 `date.fromisoformat` 在 Python 3.11+ 接受 `20261224`、`2026-W52-4` 这类写法，与错误消息矛盾），调用点为 `src/genie/backends/seed.py:46`（环境变量路径）与 `src/genie/cli.py:198`（`--as-of` 路径）。
 - `genie seed --as-of`：`src/genie/cli.py:189-193` 定义参数，`:198` 消费，`:202-203` 落库并回显锚点。
 - 测试与 e2e 钉 `2026-12-24`：常量 `DEMO_AS_OF`（`src/genie/backends/seed.py:17`）钉住该日期，钉点为 `tests/conftest.py:20`、`tests/e2e/serve.py:51`、`tests/test_backend.py:11`、`tests/test_semantic.py:14`、`tests/test_session_startup.py:34` 与 `tests/test_snapshot_digest.py`；字面量 `2026-12-24` 出现在 `tests/test_cli.py:54,56`，`:61` 为 `date(2026, 12, 24)` 构造。
 - CLI 不传时回退今天：`src/genie/backends/seed.py:40-44`（优先级为显式参数 > 环境变量 > `date.today()`），`seed_demo_db` 在 `:58` 统一走该解析。
