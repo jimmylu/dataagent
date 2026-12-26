@@ -10,7 +10,7 @@
 | Genie One | 统一入口，把问题路由到合适的 Genie Agent | 薄层：路由 + 委派 |
 | Genie Code | 页面级助手：从任意页面打开，调用与界面相同的动作生成或修改页面内容 | 做实：页面上下文、动作转工具、步骤可见、撤销、删除需确认、审计 |
 
-数据授权今天是独立的确定性层：模型只能通过三个 SQL 工具访问数据，每个查询在执行前都会经过 SQL guard（只读校验、表白名单、按用户注入行过滤与列掩码、行数上限），再交给只读连接。**这是过渡期冻结路径，不是目标态**：目标态下身份、授权、数据访问与后端侧审计都归 Rust 后端，平台只转发、不做权限判定（见 [ADR-007](../decisions/007-process-and-mode-boundaries.md) 决策 3、决策 4）；在身份透传与 `metric-duckdb` 两个切片落地前，平台侧 SQL guard 与平台侧 DuckDB 冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」，问数结果只作演示。
+数据授权今天是独立的确定性层：模型只能通过三个 SQL 工具访问数据，每个查询在执行前都会经过 SQL guard（只读校验、表白名单、按用户注入行过滤与列掩码、行数上限），再交给只读连接；此外还有两条不经 `sql_tools` 但同样过 guard 的入口：`src/genie/api/queries.py`（SQL 工作区、仪表盘、目录样本）与 `src/genie/evals/runner.py`（评测）。**这是过渡期冻结路径，不是目标态**：目标态下身份、授权、数据访问与后端侧审计都归 Rust 后端，平台只转发、不做数据权限判定（见 [ADR-007](../decisions/007-process-and-mode-boundaries.md) 决策 3、决策 4）。在身份透传与 `metric-duckdb` 两个切片落地前，平台侧 DuckDB 冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」；平台侧数据授权（`src/genie/policy/sql_guard.py`）在过渡期仍是唯一执行点，冻结为「只修 bug、不新增语义、不得放宽现有限制」，不降级为演示，其退役条件由安全与治理工程师另定；问数结果只作演示。
 
 ## 快速开始
 
@@ -221,10 +221,10 @@ docs/agent/research/        框架与产品调研报告
 - **旧的对话接口只存在进程内存里**：`/api/v1/agents/{id}/conversations` 与 `/api/v1/one/ask` 的消息状态和对话记忆用内存存储，重启即丢。问数页使用的 `/api/v1/chat` 会话保存在工作区里，不受此限制。
 - **CLI 会话不落盘**：对话历史只在当前进程里，退出即丢；没有命令历史与自动补全；长会话的上下文不断增长，需要用 `/clear` 手动清除。
 - **模型回答按纯文本输出**：回答里的 Markdown（标题、表格、代码块）不会渲染，原样逐字显示。
-- **身份与授权是演示级的**：真实部署需要换成平台身份（SSO）和数据平台自己的授权体系；guard 之外的授权（如 `describe_table` 的元数据可见性）没有做。治理页的策略编辑同样如此：任何用户都可以编辑策略。
+- **身份与授权是演示级的**：真实部署需要换成平台身份（SSO）和数据平台自己的授权体系（目标态由后端按最终用户做行级过滤、列掩码与审计，见 [ADR-007](../decisions/007-process-and-mode-boundaries.md) 决策 3）；guard 之外的授权（如 `describe_table` 的元数据可见性）没有做。治理页的策略编辑同样如此：任何用户都可以编辑策略。
 - **Genie Code 只能通过动作操作页面**：它修改的是页面资源，不能操作纯界面状态（例如展开某个面板、滚动到某处），也不能做没有登记为动作的事。
 - **部分产品写操作绕过动作注册表**：SQL 草稿（`PUT /api/v1/queries/draft`）、Agent 草稿（`PUT`/`DELETE /api/v1/agent-definitions/{id}/draft`）与仪表盘撤销（`POST /api/v1/dashboards/{id}/undo`）今天直接写工作区存储，不经注册表，因此没有注册表提供的失败回滚与撤销语义，Genie Code 也不能操作它们；按 [ADR-008](../decisions/008-action-ownership-and-registry.md) 决策 2，这三条必须纳入注册表，纳入前不排期。会话与回合运行状态、评测运行状态、种子数据属合理例外，不算动作。
-- **平台侧授权与平台侧 DuckDB 是过渡期冻结路径**，不是目标态；`api/` 与 `actions/` 之间存在循环依赖，拆解原则与触发条件见 [ADR-008](../decisions/008-action-ownership-and-registry.md) 决策 4。
+- **平台侧授权与平台侧 DuckDB 是过渡期冻结路径**，不是目标态；`api/` 与 `actions/` 之间存在包级双向依赖（动作层反向依赖 api 传输层），拆解原则与触发条件见 [ADR-008](../decisions/008-action-ownership-and-registry.md) 决策 4。
 - **前端只适配桌面宽度**：移动端适配不在本轮范围内。
 - `genie seed` 也要求 `.env` 里已填 API Key。
 
@@ -232,3 +232,4 @@ docs/agent/research/        框架与产品调研报告
 
 - 设计：[`plans/2026-12-24-genie-deepagents-design.md`](plans/2026-12-24-genie-deepagents-design.md)
 - 实现计划：[`plans/2026-12-24-genie-deepagents-implementation.md`](plans/2026-12-24-genie-deepagents-implementation.md)
+- 架构现状调研（只读产物）：[`architecture/architecture-draft.md`](architecture/architecture-draft.md)

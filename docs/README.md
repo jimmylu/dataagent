@@ -21,6 +21,7 @@
 | [agent/plans/](agent/plans/) | Genie 设计与实现计划 |
 | [agent/research/](agent/research/) | 选型与调研记录（Databricks Genie、Deep Agents、Embabel 等） |
 | [agent/migration/](agent/migration/) | metric_view 并入 data_agent 的迁移记录与提交映射表 |
+| [agent/architecture/architecture-draft.md](agent/architecture/architecture-draft.md) | 应用与代码架构现状调研草案（基线 `origin/jimmylu/repo-merge-p2` @ `a81280f`，已随 PR #7 合入；只读调研产物） |
 | [../openspec/specs/](../openspec/specs/) | 平台与智能体层的能力规格（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session） |
 | [../web/README.md](../web/README.md) | Web 前端：环境、命令、开发代理与构建产物 |
 
@@ -44,7 +45,7 @@
 | 文档 | 内容 |
 |---|---|
 | [operations.md](operations.md) | 部署边界、数据库准备、配置、容器与 systemd、监控、备份、升级与恢复 |
-| [integration.md](integration.md) | HTTP、CLI 与 Rust SDK 的接入合同 |
+| [integration.md](integration.md) | 后端自身的 HTTP、CLI 与 Rust SDK 接入合同（不是平台与后端之间的跨层合同；跨层合同尚未存在） |
 | [semantic-interop.md](semantic-interop.md) | 外部语义定义的互操作支持矩阵 |
 
 `operations.md` 和 `integration.md` 随服务包和客户端包交付，改动会进入交付物。
