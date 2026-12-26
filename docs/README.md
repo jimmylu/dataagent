@@ -6,7 +6,7 @@
 
 | 文档 | 读者 | 内容 |
 |---|---|---|
-| [README](../README.md) | 所有人 | 简介、特性、快速开始、构建与测试、配置 |
+| [backend/README.md](backend/README.md) | 所有人 | 后端简介、特性、快速开始、构建与测试、配置 |
 | [PROJECT.md](PROJECT.md) | 所有人 | 当前产品边界、各切片状态与已知限制 |
 | [cli-deployment.md](cli-deployment.md) | 首次部署 | 单机教程：编译、打包、建库、发布并查一次库存 |
 

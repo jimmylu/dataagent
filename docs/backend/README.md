@@ -1,10 +1,12 @@
 # Metric View
 
+> 本文件原为 metric_view 仓库根 README，合并进 data_agent 后移到这里。文中的命令与路径仍在**仓库根目录**执行。平台总览见 [根 README](../../README.md)。
+
 Metric View 是一个 Rust 实现的语义层后端。它接收 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构（catalog）和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划，并通过 HTTP API 和命令行客户端 `metric` 提供服务。
 
 编译路径不扫描数据，也不持久化模型。模型目录、发布和只读执行是可按需启用的受管能力：目录用 PostgreSQL 保存不可变版本、发布记录和审计，查询在部署方核验过的 Doris 明细表上按固定许可计划执行。唯一执行引擎是 Doris。
 
-**当前状态。** 内部版本 `v0.2.0` 已于 2026-12-22 发布（[GitHub Release](https://github.com/jimmylu/metric_view/releases/tag/v0.2.0)，含 Linux amd64 服务包、两个客户端包、镜像归档与 `compose.yaml`），仅供内部使用。交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](specs/043-doris-service-acceptance/evidence.md)与[v0.2.0 发布说明](docs/plans/2026-12-22-release-readiness/release-notes.md)。产品边界见 [docs/PROJECT.md](docs/PROJECT.md)。
+**当前状态。** 内部版本 `v0.2.0` 已于 2026-12-22 发布（[GitHub Release](https://github.com/jimmylu/metric_view/releases/tag/v0.2.0)，含 Linux amd64 服务包、两个客户端包、镜像归档与 `compose.yaml`），仅供内部使用。交付范围是可信本机或受控网络中的独立后端服务。生产验收仍有阻塞：目标主机、业务峰值、跨日长稳和生产规模恢复尚待验证；严格依赖审查仍有 3 项传递依赖停维，发布前由 owner 批准的书面风险例外放行（[ADR-006](../decisions/006-unmaintained-dependency-exception.md)）。上线前先读 [043 验收结论和限制](../../specs/043-doris-service-acceptance/evidence.md)与[v0.2.0 发布说明](../plans/2026-12-22-release-readiness/release-notes.md)。产品边界见 [docs/PROJECT.md](../PROJECT.md)。
 
 ## 特性
 
@@ -40,7 +42,7 @@ cargo run --locked -p metric-cli -- compile --name sales_metrics \
 
 `--request -` 和 `--query -` 从 stdin 读取。`GET /healthz` 报告进程存活；`GET /readyz` 在所有模式下只声明 `compile` 能力。
 
-受管模式（目录、发布、SQL 控制台）需要 PostgreSQL 和 Doris，从[单机操作手册](docs/cli-deployment.md)开始。模型定义与查询写法见[定义模型与查询语义](docs/guides/modeling.md)。
+受管模式（目录、发布、SQL 控制台）需要 PostgreSQL 和 Doris，从[单机操作手册](../cli-deployment.md)开始。模型定义与查询写法见[定义模型与查询语义](../guides/modeling.md)。
 
 ## 构建与测试
 
@@ -61,7 +63,7 @@ cargo run --locked -p metric-cli -- compile --name sales_metrics \
 
 本地门禁通过不等于远端 CI 已通过：合并前要核实远端 CI 对应具体 SHA。
 
-CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入口就是 `python3 scripts/check.py`。`dependency-security` 每周一和手动触发，运行 `cargo audit --file Cargo.lock --deny unsound`：停维、提示和撤回警告逐条打印但不导致失败，不健全（unsound）警告仍导致失败，见 [ADR-006](docs/decisions/006-unmaintained-dependency-exception.md)。需要 Docker、PostgreSQL、Doris 或容器的集成专项见[贡献指南](CONTRIBUTING.md#运行验证)。
+CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入口就是 `python3 scripts/check.py`。`dependency-security` 每周一和手动触发，运行 `cargo audit --file Cargo.lock --deny unsound`：停维、提示和撤回警告逐条打印但不导致失败，不健全（unsound）警告仍导致失败，见 [ADR-006](../decisions/006-unmaintained-dependency-exception.md)。需要 Docker、PostgreSQL、Doris 或容器的集成专项见[贡献指南](../../CONTRIBUTING.md#运行验证)。
 
 ## 配置
 
@@ -94,28 +96,28 @@ CI 在 push 和 PR 上运行 `quality`（ubuntu-24.04，20 分钟超时），入
 | `METRIC_PROVIDERS_CONFIG` | 服务端 | 外部目录实例 |
 | `METRIC_SERVER_CERT_FILE`、`METRIC_SERVER_KEY_FILE`、`METRIC_CLIENT_CA_FILE` | 服务端 | 双向 TLS 的服务端证书、私钥和客户端 CA |
 
-`METRIC_CATALOG_CONFIG`、`METRIC_MANAGED_CONFIG`、`METRIC_PROVIDERS_CONFIG` 和两个密码变量另有对应的 `_FILE` 变量，用于从只读挂载的文件读取；同一项的直接变量与 `_FILE` 变量互斥。控制台和 `-c`、`-f` 还支持 `~/.config/metric/client.json`。密码文件格式、私网数据库、外部目录凭据和轮换步骤见[运维手册](docs/operations.md)。
+`METRIC_CATALOG_CONFIG`、`METRIC_MANAGED_CONFIG`、`METRIC_PROVIDERS_CONFIG` 和两个密码变量另有对应的 `_FILE` 变量，用于从只读挂载的文件读取；同一项的直接变量与 `_FILE` 变量互斥。控制台和 `-c`、`-f` 还支持 `~/.config/metric/client.json`。密码文件格式、私网数据库、外部目录凭据和轮换步骤见[运维手册](../operations.md)。
 
 ## 文档索引
 
 | 文档 | 内容 |
 |---|---|
-| [docs/README.md](docs/README.md) | 文档导航 |
-| [docs/PROJECT.md](docs/PROJECT.md) | 当前产品边界、切片状态与已知限制 |
-| [docs/cli-deployment.md](docs/cli-deployment.md) | 单机部署教程：编译、打包、建库、发布并查一次库存 |
-| [docs/guides/console.md](docs/guides/console.md) | SQL 控制台与临时查询 |
-| [docs/guides/catalog.md](docs/guides/catalog.md) | 模型目录与受管发布 |
-| [docs/guides/modeling.md](docs/guides/modeling.md) | 定义模型与查询语义 |
-| [docs/guides/doris.md](docs/guides/doris.md) | Doris 执行、许可与本机验证 |
-| [docs/integration.md](docs/integration.md) | HTTP、CLI 与 Rust SDK 接入 |
-| [docs/operations.md](docs/operations.md) | 部署、配置、备份、升级与故障恢复 |
-| [docs/semantic-interop.md](docs/semantic-interop.md) | 外部语义定义的互操作支持矩阵 |
-| [docs/engineering/](docs/engineering/) | SDD 流程、Rust 约束、语义测试、工程验证 |
-| [docs/decisions/](docs/decisions/) | 架构决策记录 |
-| [docs/plans/](docs/plans/) · [specs/](specs/) · [validation/](validation/) | 历史计划、切片规格与验收证据、验证探针 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献流程、代码边界与验证命令 |
-| [CHANGELOG.md](CHANGELOG.md) | 变更记录 |
+| [docs/README.md](../README.md) | 文档导航 |
+| [docs/PROJECT.md](../PROJECT.md) | 当前产品边界、切片状态与已知限制 |
+| [docs/cli-deployment.md](../cli-deployment.md) | 单机部署教程：编译、打包、建库、发布并查一次库存 |
+| [docs/guides/console.md](../guides/console.md) | SQL 控制台与临时查询 |
+| [docs/guides/catalog.md](../guides/catalog.md) | 模型目录与受管发布 |
+| [docs/guides/modeling.md](../guides/modeling.md) | 定义模型与查询语义 |
+| [docs/guides/doris.md](../guides/doris.md) | Doris 执行、许可与本机验证 |
+| [docs/integration.md](../integration.md) | HTTP、CLI 与 Rust SDK 接入 |
+| [docs/operations.md](../operations.md) | 部署、配置、备份、升级与故障恢复 |
+| [docs/semantic-interop.md](../semantic-interop.md) | 外部语义定义的互操作支持矩阵 |
+| [docs/engineering/](../engineering/) | SDD 流程、Rust 约束、语义测试、工程验证 |
+| [docs/decisions/](../decisions/) | 架构决策记录 |
+| [docs/plans/](../plans/) · [specs/](../../specs/) · [validation/](../../validation/) | 历史计划、切片规格与验收证据、验证探针 |
+| [CONTRIBUTING.md](../../CONTRIBUTING.md) | 贡献流程、代码边界与验证命令 |
+| [CHANGELOG.md](../../CHANGELOG.md) | 变更记录 |
 
 ## 许可证
 
-本项目采用 [Apache License 2.0](LICENSE)，版权人 jimmylu。`Cargo.toml` 声明 `license = "Apache-2.0"` 与 `publish = false`。第三方许可清单见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，随服务包、客户端包和镜像分发。
+本项目采用 [Apache License 2.0](../../LICENSE)，版权人 jimmylu。`Cargo.toml` 声明 `license = "Apache-2.0"` 与 `publish = false`。第三方许可清单见 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)，随服务包、客户端包和镜像分发。
