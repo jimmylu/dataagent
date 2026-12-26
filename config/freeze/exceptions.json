@@ -1,0 +1,51 @@
+{
+  "schema": "freeze-exceptions/draft",
+  "status": "registered-not-enforced",
+  "note": "这是登记，不是门禁已生效：冻结门禁、基线 config/freeze/metric-definitions.json 与 config/freeze/gates.json 在仓库里都还不存在，本文件目前没有任何机器门禁读取或校验。",
+  "exceptions": [
+    {
+      "id": "freeze-exception-2026-12-26-sales-synonyms-xiaoshoue",
+      "created": "2026-12-26",
+      "field_tier": "A",
+      "action": "delete",
+      "scope": {
+        "path": "agents/sales/agent.yaml",
+        "field": "knowledge_store.synonyms.销售额",
+        "removed_value": "净销售额，即 sales.orders.amount - sales.orders.discount"
+      },
+      "reason": "owner 裁决：销售额＝毛销售额，与净销售额并存；synonyms 处于过渡期冻结，平台不得自建口径定义，口径归后端语义层。只删不改写：不改成「毛销售额，即 amount」，那同样是把口径定义写进平台。",
+      "approval_ref": "openspec/changes/remove-sales-synonym-mapping",
+      "approvals": [
+        {
+          "role": "产品负责人",
+          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/product-owner.yaml"
+        },
+        {
+          "role": "数据架构师",
+          "ref": "openspec/changes/remove-sales-synonym-mapping/approvals/data-architect.yaml"
+        }
+      ],
+      "approval_gate": {
+        "rule": "只有 conclusion = approved 通过；pending、rejected、缺字段、未知取值、signer 为空、两位会签人同一 signer 一律判失败。",
+        "note": "本条目当前两条会签记录均为 conclusion = pending（未代签），因此按此规则本条目尚未通过会签。门禁若只校验「两条会签记录文件存在」，会把 pending 误判为已会签。"
+      },
+      "expires_at": "2027-01-25",
+      "expires_basis": "项目经理裁决（2026-12-26）：30 天行政期限。",
+      "expiry_rule": "到期前必须清理本例外条目或重新双签；删除动作本身已在本次提交完成。",
+      "audit": {
+        "mode": "repository_change",
+        "change_ref": null,
+        "change_ref_note": "执行删除的提交哈希由紧随其后的提交回填（提交无法自引用自身哈希）；合入后补 PR 号。",
+        "pr_ref": null,
+        "note": "本次是仓库内容变更（git 提交），不经过 ActionRegistry，运行时动作路径不适用；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为本次的审计留痕。",
+        "runtime_write_paths": "不变的是：运行时写路径（agent.set_knowledge、agent.update_definition、agent.save、草稿路由、add_*/remove_* 等）若再写 synonyms.销售额，冻结检查必须拒绝并写审计事件，那类必须进事件层。"
+      },
+      "does_not_cover": [
+        "冻结期不得新增含 A 档字段的 agent",
+        "agents/sales/agent.yaml 的 instructions（等 owner 对「毛销售额是否纳入后端 metric view」的裁决，产品负责人已挂 item 68）",
+        "agents/sales/agent.yaml 的其他字段，以及其他任何 agent.yaml"
+      ],
+      "baseline": "fb243e9b3e7c567e84a94be3148c892fcae6dbd6"
+    }
+  ]
+}

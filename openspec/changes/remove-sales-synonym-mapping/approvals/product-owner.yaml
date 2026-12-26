@@ -1,0 +1,7 @@
+# 会签记录：产品负责人。本文件由执行方创建为待签状态，未代签。
+exception_id: freeze-exception-2026-12-26-sales-synonyms-xiaoshoue
+scope: agents/sales/agent.yaml 的 knowledge_store.synonyms.销售额（删除）
+role: 产品负责人
+signer: ""
+date: ""
+conclusion: pending
