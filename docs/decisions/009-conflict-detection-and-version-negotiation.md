@@ -4,11 +4,11 @@
 
 ## 背景
 
-1. **平台侧存在第二套口径表达。** `agents/sales/agent.yaml` 的 `knowledge_store.sql_expressions`（`:17-20`，三条聚合/派生口径）、`instructions`（`:26`，时间口径）、`synonyms`（`:13`，与 `:18` 重复定义同一指标）、`example_sql`、`benchmarks[].expected_sql`、`trusted_assets`。这些文本直接进提示词（`src/genie/semantic/context.py:65-68`）或被评测执行（`src/genie/evals/runner.py:74,91`）；`sql_expressions` 从不被解析或校验（`src/genie/agents/definition.py:106-131` 只校验 `example_sql`、`benchmarks[].expected_sql`、`trusted_assets[].sql`）。
+1. **平台侧存在第二套口径表达。** `agents/sales/agent.yaml` 的 `knowledge_store.sql_expressions`（`:18`—`:20`，三条聚合/派生口径）、`instructions`（金额口径在 `:27`，时间口径在 `:28`）、`synonyms`（`:13`，与 `:18` 重复定义同一指标）、`example_sql`、`benchmarks[].expected_sql`、`trusted_assets`。这些文本直接进提示词（`src/genie/semantic/context.py:65-68`）或被评测执行（`src/genie/evals/runner.py:74,91`）；`sql_expressions` 从不被解析或校验（`src/genie/agents/definition.py:106-131` 只校验 `example_sql`、`benchmarks[].expected_sql`、`trusted_assets[].sql`）。
 2. **两侧生命周期不同。** 后端口径有不可变 revision、publication 与撤销/回滚（038/040/041）；平台侧无版本，随 agent 草稿保存（`src/genie/agents/store.py:96-104`）。
 3. **命名空间不兼容。** 后端视图、表、列、维度、度量名必须是小写 ASCII 标识符、1—63 字节（`crates/metric-compiler/src/definition.rs:63-68`）；平台用中文名（`净销售额`、`订单数`、`客单价`）。后端 metric view YAML 顶层只有 `version`、`source`、`filter`、`dimensions`、`measures`（`crates/metric-compiler/src/metric_view.rs:209-233`），没有显示名字段。
-4. **跨层今天没有可比对的对象。** 平台对后端零 HTTP 调用；后端没有「读已发布模型口径结构」的只读端点，只有 `POST /v1/compile` 与定义校验。
-5. **口径可解释性三件套已在事件 schema 草案中定义**（`metric_source` + `asset`（含版本）+ `sql_ref`）：口径解释只认 `metric_source=backend_published_model` 且 `asset.version` 齐备。
+4. **跨层今天没有可比对的对象。** 后端已有已发布模型的列举、版本、发布与血缘端点（038 的 `GET /v1/assets/models/{name}/revisions/{revision}`、`GET /v1/assets/models?after={name}`；040 的 `GET /v1/assets/models/{name}/publications`），但跨层合同需要的「读已发布模型口径结构（维度、度量、时间口径、过滤口径）」是否可由这些端点满足，尚未核实；本 ADR 不假定其存在。平台对后端零 HTTP 调用（`src/genie` 下无 `METRIC_`、`metric-server` 引用）。
+5. **口径可解释性三件套（`metric_source` + `asset`（含版本）+ `sql_ref`）由事件 schema 草案定义**（平台工程 draft PR #14，未合入 main，仓库内零命中）；本 ADR 引用其判据：口径解释只认 `metric_source=backend_published_model` 且 `asset.version` 齐备。
 
 ## 决策
 
@@ -22,8 +22,8 @@
 ### 2. 权威与冲突检测的对象
 
 - **唯一权威**：后端已发布 metric view（`revision` + `publication`）。平台侧任何条目与它冲突时一律以后端为准。
-- **检测对象**（平台侧条目 × 后端模型）：`knowledge_store.sql_expressions`；`knowledge_store.synonyms` 中携带口径表达式的条目；`instructions` 中的口径规则；`trusted_assets` 中含度量、聚合、派生口径或时间口径的部分；`example_sql`；`benchmarks[].expected_sql`。
-- **检测输入**：读 git 内 `agents/*/agent.yaml` 的明文；冻结基线（`config/freeze/metric-definitions.json`）只用于冻结判定，不作为检测输入（安全侧要求基线只存哈希）。
+- **检测对象**（平台侧条目 × 后端模型）：`knowledge_store.sql_expressions`；`knowledge_store.synonyms` 中携带口径表达式的条目；`knowledge_store.joins`（来源与连接口径）；`knowledge_store.column_values`（取值与过滤口径）；`instructions` 中的口径规则；`trusted_assets` 中含度量、聚合、派生口径或时间口径的部分；`example_sql`；`benchmarks[].expected_sql`。
+- **检测输入**：读 git 内 `agents/*/agent.yaml` 的明文；冻结门禁草案拟定的基线路径 `config/freeze/metric-definitions.json`（尚未实现，仓库内不存在）只用于冻结判定，不作为检测输入（安全侧要求基线只存哈希）。
 - **两级检测**：
   - **L1 平台侧自检**（今天即可做，不依赖后端）：同一 agent 内部条目之间的重复与矛盾。已存在的第一类冲突：`synonyms.销售额`（`agents/sales/agent.yaml:13`）与 `sql_expressions.净销售额`（`:18`）定义同一指标。
   - **L2 跨层检测**（前置见决策 7）：平台条目与后端已发布模型的度量、维度、时间口径比对。
@@ -49,7 +49,7 @@
 
 ### 6. 明确不做
 
-- 不代替冻结门禁：冻结按字段执行，本 ADR 只裁口径归属与冲突处理。
+- 不代替冻结门禁（草案，尚未实现）：冻结按字段执行，本 ADR 只裁口径归属与冲突处理。
 - 不代替授权：行级过滤与列掩码在逻辑计划层注入，归身份透传切片。
 - 不做跨层 SQL 执行，也不判断两条 SQL 是否等价；等价性判断需要编译或执行，后端定义层已有保存时的全量编译校验可复用（038）。
 - 不对 `instructions` 的自由文本做语义推断，只做条目级定位。
@@ -58,7 +58,15 @@
 
 - **L2 跨层检测的前置**：跨层合同 v0.1 定稿（含口径只读端点）+ metric_view 作为一类资产进目录。在此之前只做 L1 平台侧自检。
 - 本 ADR 为草案；会签前不作为实现或排期依据。
-- 与冻结门禁的接口：冻结门禁不触碰语义判断；本 ADR 不改冻结范围与强度。
+- 与冻结门禁（草案，尚未实现）的接口：冻结门禁不触碰语义判断；本 ADR 不改冻结范围与强度。
+
+### 8. 冻结例外与解冻顺序
+
+- **不整体解冻 B 档。** P0 草案的基准题改造走例外登记，不走解冻：冻结门禁草案拟定的 `config/freeze/exceptions.json`（尚未实现），`approval_ref` 用 P0 草案的 change 目录 `openspec/changes/catalog-metric-view-assets`（尚未创建；例外登记生效前该目录必须先创建，否则门禁「引用必须可解析」的断言会失败），范围限定为 `benchmarks` 字段且仅限该 change 目录内的题，带到期时间。例外不得覆盖「冻结期不得新增含 A 档字段的 agent」。
+- **顺序**（任一步未完成不得进入下一步）：1) metric_view 作为一类资产进目录；2) A 档口径条目逐条迁为 metric view；3) 基准题 `expected_sql` 改为引用 metric view（`revision` + `publication`）；4) A/B 档整体解冻（退役判据）。
+- **过渡期约束**：改造后的基准题必须标注「期望口径来源：平台侧（过渡期）」；评测不得以平台侧 `sql_expressions` 作为口径依据。
+- **仓库外的评测集**：冻结门禁只覆盖仓库内 `agents/*/agent.yaml`。60 题评测集当前不在仓库内，既不受门禁约束也不受基线保护；入库时每题必须带口径来源标注（metric view 名 + `revision`，或「过渡期平台侧口径」），否则入库即成为第二份无版本口径权威。
+- **解冻判据补一条**：不得早于「评测集每题口径来源均指向已发布 metric view」。
 
 ## 影响
 
@@ -68,7 +76,7 @@
 
 ## 范围声明
 
-本 ADR 不含：冻结范围与强度（口径冻结门禁）、行列级授权与注入点（身份透传切片）、DuckDB 语义规则集（另立 ADR，数据架构师主笔）、跨层 HTTP 合同细节（数据架构师，合同 v0.1）。
+本 ADR 不含：冻结范围与强度（口径冻结门禁，草案，尚未实现）、行列级授权与注入点（身份透传切片）、DuckDB 语义规则集（另立 ADR，数据架构师主笔）、跨层 HTTP 合同细节（数据架构师，合同 v0.1）。
 
 ## 会签
 
