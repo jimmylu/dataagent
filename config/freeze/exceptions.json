@@ -71,8 +71,8 @@
         "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef",
         "baseline_note": "baseline 是本分支与 origin/main 的 merge-base（当前 merge-base(HEAD, origin/main) = 77a755a036cc9c73f4856a40e819f0d7160a93ef），不是 main 最新提交——main 若继续前进，baseline 不随之改变。再 rebase 必须同步回填 baseline 与 change_ref（本轮之后不再 rebase）。",
         "gate_verification": "门禁必须核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一条删除，不得跳过；change_ref 缺失或为 null 即判失败（实测：只删 agents/sales/agent.yaml:13 的 synonyms.销售额 一行，无其它差异）。",
-        "pr_ref": null,
-        "pr_ref_note": "未开 PR（本地提交、未推送）；开 PR 后回填 PR 号（数据架构师确认这不阻塞签署）。",
+        "pr_ref": 36,
+        "pr_ref_note": "PR #36（https://github.com/jimmylu/dataagent/pull/36）；签署时为 null，开 PR 后回填（数据架构师确认这不阻塞签署）。",
         "note": "本次是仓库内容变更（git 提交），不经过 ActionRegistry，运行时动作路径不适用；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为本次的审计留痕。",
         "runtime_write_paths": "运行时写路径（agent.set_knowledge、agent.update_definition、agent.save、草稿路由、add_*/remove_* 等）若再写 synonyms.销售额，冻结检查必须拒绝并写审计事件：按 INV-15 记 outcome = rejected + error_class = state + error_code = invalid_state（冻结闸门是状态闸门，不是主体授权判定，不得记 denied + authz；主体无写权限才是 denied + authz）。"
       },
@@ -160,8 +160,8 @@
         "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef",
         "baseline_note": "baseline 是本分支与 origin/main 的 merge-base（当前 merge-base(HEAD, origin/main) = 77a755a036cc9c73f4856a40e819f0d7160a93ef），不是 main 最新提交——main 若继续前进，baseline 不随之改变。再 rebase 必须同步回填 baseline 与 change_ref（本轮之后不再 rebase）。",
         "gate_verification": "门禁必须核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一行删除，不得跳过；change_ref 缺失或为 null 即判失败——本条在执行删除并回填 change_ref 之前按缺失即失败判定，不得当作有效例外。",
-        "pr_ref": null,
-        "pr_ref_note": "未开 PR（本地提交、未推送）；开 PR 后回填 PR 号（数据架构师确认这不阻塞签署）。",
+        "pr_ref": 36,
+        "pr_ref_note": "PR #36（https://github.com/jimmylu/dataagent/pull/36）；本条目删除未执行，随本 PR 一并登记。",
         "note": "删除动作是仓库内容变更（git 提交），不经过 ActionRegistry；以「例外登记 + approval_ref 指向的 change 目录 + 提交/PR 留痕」作为审计留痕。",
         "runtime_write_paths": "运行时写路径若再写回 instructions 的这一行，冻结检查必须拒绝并写审计事件：按 INV-15 记 outcome = rejected + error_class = state + error_code = invalid_state（状态闸门，不是主体授权判定，不得记 denied + authz）。"
       },
