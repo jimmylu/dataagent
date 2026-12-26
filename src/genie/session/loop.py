@@ -117,7 +117,7 @@ def run_turn(session: Session, text: str, renderer: Renderer) -> None:
     except KeyboardInterrupt:
         renderer.cancelled()
         return
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - 一轮失败不能终止交互会话
         renderer.error(f"本轮执行失败：{exc}")
         return
     finally:

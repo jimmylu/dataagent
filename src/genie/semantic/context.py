@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import re
 
 from genie.agents.definition import AgentDefinition
@@ -13,7 +14,7 @@ def _tokens(text: str) -> set[str]:
     """Latin words plus Chinese characters and character bigrams."""
     words = set(re.findall(r"[a-z0-9_]+", text.lower()))
     cjk = re.findall(r"[一-鿿]", text)
-    return words | set(cjk) | {a + b for a, b in zip(cjk, cjk[1:])}
+    return words | set(cjk) | {a + b for a, b in itertools.pairwise(cjk)}
 
 
 def _table_text(name: str, meta: TableMeta, agent: AgentDefinition) -> str:

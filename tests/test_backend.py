@@ -1,3 +1,4 @@
+import duckdb
 import pytest
 
 from genie.backends.duckdb_backend import DuckDbBackend
@@ -34,7 +35,7 @@ def test_execute_returns_rows(backend):
 
 
 def test_read_only_connection_blocks_writes(backend):
-    with pytest.raises(Exception):
+    with pytest.raises(duckdb.Error):
         backend.execute("DELETE FROM sales.orders")
 
 

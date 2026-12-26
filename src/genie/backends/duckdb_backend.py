@@ -41,7 +41,7 @@ class DuckDbBackend:
                 rows = cursor.fetchall()
                 columns = [d[0] for d in cursor.description]
                 result.append(ResultSet(columns=columns, rows=rows))
-            except BaseException as exc:  # re-raised on the calling thread
+            except BaseException as exc:  # noqa: BLE001 - 捕获后在调用线程重新抛出，包括中断
                 error.append(exc)
 
         worker = threading.Thread(target=run, daemon=True)
