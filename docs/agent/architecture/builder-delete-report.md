@@ -249,4 +249,10 @@ at Object.deleteDraft (src/lib/api/index.ts:349:59)
 at Object.mutationFn (src/features/agents/use-agent-editor.ts:274:35)
 ```
 
-该栈来自「放弃草稿」路径的 `deleteDraft`（`use-agent-editor.ts:274`）；报告 §1 引用的保存路径在 `use-agent-editor.ts:218`。两者调用同一个 `deleteDraft`，本附录只作栈形态佐证，不改变报告结论。
+代码块是摘录，不是逐字栈：已去掉绝对路径前缀（`/Users/jimmylu/orca/workspaces/data_agent/goldeye/`）与 vitest / query 内部帧（`probeLog`、`api-stub.ts:142`、`Mock`、`Object.fn`）。
+
+该栈来自「放弃草稿」路径的 `deleteDraft`；报告 §1 引用的保存路径在 `use-agent-editor.ts:218`（未插桩的 main 上逐行核过）。两者调用同一个 `deleteDraft`，本附录只作栈形态佐证，不改变报告结论。
+
+**行号映射**：栈里的 `use-agent-editor.ts:274:35` 是**探针插桩后**的行号，对应未插桩 main 上的 `use-agent-editor.ts:267`（`discard.mutationFn`）。未插桩时 `:274` 是空行，读者去 main 上按 `:274` 核对会落空——报告正文第 143 行对保存路径做了同样的映射（「探针行号对应原始第 218 行」），本附录对放弃草稿路径补上这一句。
+
+**来源用例**：该栈出自另一个用例「Agent 构建器：定义草稿 > 放弃草稿：确认后表单恢复为已保存的定义，取消则保持不变」（`probe_run1.log` 中 `editor.discard() CALLED` 与 `discard.mutationFn ENTER` 两条 PROBE 行），**不是**被解释的那条多余 DELETE 所在的用例（「表不存在：保存被拒绝…」）。
