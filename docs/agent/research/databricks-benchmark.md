@@ -182,7 +182,90 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 3. Metric view
 
-（未巡检：两轮巡检均未看到 Catalog 侧的 metric view 详情页，原因见第 13 节：19:56 起 Chrome 窗口在另一个 Space，页面导航后不渲染。Genie 侧的单资产配置见 1.2。）
+> 本轮（2026-12-27 00:56 起）窗口 147 已可读，巡检路径：侧栏 Catalog → `/explore/data` → Suggested 里的 metric view，详情 URL `/explore/data/<catalog>/<schema>/<metric_view>?o=<workspaceId>`（页签用 `&activeTab=overview|details|permissions|lineage|insights`）。以下为 **Catalog 侧** metric view 详情页；Genie 侧单资产配置见 1.2。
+
+### 3.1 页面骨架（事实）
+
+- 面包屑：`Catalog Explorer > <catalog> > <schema>`；标题行：`Metric view <name>` + 复制全名按钮 + `Favorite` 星标。
+- 顶部动作（从左到右）：`Actions`（⋮ 菜单）、`Use with BI tools`（下拉）、`Edit`、`Share`（下拉）、`Create`（下拉）。
+- 页签（5 个）：**Overview / Details / Permissions / Lineage / Insights**。
+- 左侧是 Catalog 树：`Tables (1)` 分组下有 `Metric view` 图标的条目，同 schema 下还有 `Skills (1)` 分组；可见 metric view 在 Catalog 里归在 `Tables` 分组、类型标签是 `Metric view`。
+
+### 3.2 Overview 页签（事实）
+
+自上而下：
+
+1. **Wiki 推广横幅**：`New` + `Create rich documentation for your team and agents with our new wiki authoring experience. Learn more` + `Create wiki` + 关闭。
+   - 事实：Databricks 在资产详情页推「wiki 文档」作为给团队与 agent 用的富文档入口。
+2. **Description**：`Add description`（空态；资产级描述与 Genie 侧共用同一个字段位）。
+3. **Measures (N)**：标题带 `Filter` 搜索框与 **`AI generate`** 按钮（带 sparkle 图标）；表格列 **`Name` / `Comment` / `Tags` / `Row details`（ⓘ）**。
+   - 每行可 `Add comment on <name> column`（已有注释时显示 `Update comment on <name> column`）、`Add tags on <name> column`、点 ⓘ 打开 **Row details** 弹层。
+   - 表格有独立内滚动（可见约 3 行，需在表内滚动才能看到全部）。
+   - 事实：平台给 `count` 度量自动生成了 Comment（与 Genie 侧看到的自动描述一致）；`distinct_customers` 有手写 comment；其余度量为空。
+   - 事实：**`AI generate` 是度量/字段级注释的 AI 生成入口**（未点，避免改数据）。
+4. **Fields (N)**：与 Measures 同构（`Filter` + `AI generate`；列 `Name` / `Comment` / `Tags` / `Row details`），带分页（5 条/页，owner 这个 view 15 个字段共 3 页）。
+   - 字段含维度字段与 `expr: source.*` 透传出来的原始列（如主键、时间、枚举、数值列）。
+5. **About this metric view**（右栏）：`Owner` + `Edit owner`、`Popularity`（小柱图）、`Source`（基表链接 + `(+ 1 join)` 链接）、`Filter`（`None`）、`Relationships`（`No relationships`）、`Tags` + `Add tags`、`Insights`（`Top users`、`No tables joined in past 30 days`、`Related assets` 里列出引用它的 `Genie Agent`）+ `Insights` 按钮。
+   - 事实：metric view 的「来源」既有基表也有 join；`Filter` / `Relationships` 是独立的结构位（owner 这个 view 都为空）。
+
+### 3.3 Row details 弹层（事实）
+
+点 Measures / Fields 行的 ⓘ 打开弹层 `Row details`：
+
+- 标题 = 字段/度量名 + `Copy <catalog>.<schema>.<view>.\`<name>\``（复制全限定名）。
+- `Definition` 小节，逐行：
+  - `Type`（如 `bigint`）
+  - `Format`（如 `Currency ⸱ USD ⸱ $1,234.56`，或 `none`）
+  - `Synonyms`（有同义词时才出现，逗号分隔；度量上可见，普通字段未配置时不出现）
+  - `Expression`（如 `SUM(source.totalPrice)`、`SUM(source.totalPrice) / COUNT(*)`、`source.customerID`）
+  - `Show full details` 按钮（点击后弹层收起，展开内容未读到，未验证）。
+
+**与 Genie 侧字段级标签的对照（事实）**
+
+- Catalog 侧字段/度量的元数据位是：**Comment（=description）、Tags、Synonyms、Format（结构化：类型 + 币种 + 缩写 + 小数位）、Expression、Type**。
+- **没有**看到 Genie 侧那两个标签名 **`Format assistance`** 与 **`Entity matching`**；它们是 Genie 知识配置层（Resources → Configure）的概念，不是 Catalog 资产元数据。Catalog 的 `Format` 是 metric view YAML 里定义的展示格式，与 `Format assistance` 不是同一个东西（推断：Genie 的 Format assistance 是在消费端对日期/数值格式的提示，Catalog 的 Format 是定义侧的 format 声明）。
+- `Synonyms` 在 Catalog 侧出现在 **Row details 弹层**与 **YAML 的 `synonyms:` 键**里，不在 Overview 表格的列上（Overview 表格只有 Comment / Tags 两列可编辑）。Tags 是独立的治理标签（`Tags` 列 + 右栏 `Tags` + `Add tags`）。
+
+### 3.4 Details 页签（事实：版本与定义）
+
+- 内容只有 `Definition` + `YAML` 切换 + `Copy code to clipboard`。
+- YAML 以行号展示，默认折叠（`... N more lines` 可展开）；owner 这个 view 是 58 行。
+- YAML 顶层键（结构事实，不抄 owner 的具体取值）：`version`（值 `1.1`）、`source`、`joins`（每项 `name` / `source` / `"on"`）、`dimensions`（`expr: source.*` 透传 + `name`/`expr` 派生项）、`measures`（`name` / `expr` / `comment` / `display_name` / `format`{`type`、`currency_code`、`abbreviation`、`decimal_places`} / `synonyms`）。
+- **版本/历史**：只看到 YAML 里的 `version: 1.1` 字段；**没有**版本号列表、历史版本、变更记录或「History」页签（Actions 菜单里也没有）。**未验证**：Edit 编辑器里是否有版本/校验/历史。
+- 事实：metric view 定义是**声明式 YAML**（version / source / joins / dimensions / measures），Comment、Format、Synonyms、Display name 都写在定义里，因此 Catalog Overview 里的注释/标签/格式与 YAML 同源（推断）。
+
+### 3.5 Permissions 页签（事实：权限与治理名称）
+
+- 动作：`Grant`、`Revoke`（disabled）。
+- 筛选：`Privileges`（多选）、`Inherited`（多选）、`Filter by principal or object`（多选）。
+- 表格列：`Principal` / `Privilege` / `Object`；行首复选框在继承行上是 disabled。
+- owner 这个 view 只显示从 catalog 继承下来的权限行（`All account users` 对 catalog 的 `MANAGE` / `MODIFY` / `READ METADATA` / `SELECT`），没有看到 metric view 自身的直接授权行。
+- 顶部 `Share` 下拉：`Within my org` → `Manage permissions`；`To external orgs` → `Share via OpenSharing`、`Publish to Marketplace`（disabled）、`View all shares`。
+- `Actions`（⋮）菜单项：`Rename`、`Manage access request destinations`、`Create wiki`、`Delete`、`Assign certification`。
+  - 事实：治理相关动作名是 **`Assign certification`（认证标记）**、`Manage access request destinations`（访问申请去向）、`Create wiki`（文档）；权限粒度是 Unity Catalog 的 privilege 模型（MANAGE / MODIFY / READ METADATA / SELECT 等），对象级（catalog/schema/table/view），未见列级/行级权限入口。
+- `Use with BI tools` 右侧下拉只有 `Publish to Power BI`。
+
+### 3.6 Lineage 页签（事实）
+
+- 筛选：`Filter lineage by text`、`Filter by lineage asset type`（`All assets`）、`Filter by lineage direction`（`Up and Downstream`）、`Filter by lineage retention period`（`Last year`）；`Refresh lineage data`；开关 `Conduct impact analysis`；按钮 `See lineage graph`。
+- 表格列：`Name` / `Direction` / `Type` / `Last activity` / `Actions`。
+- owner 这个 view 的行：2 张 `Upstream` `Table`（`samples.bakehouse.*`）+ 1 个 `Downstream` `Genie Agent`（引用它的 agent）。
+- 事实：**Catalog 的 Lineage 把下游 `Genie Agent` 作为正式的下游资产类型列出**（与 3.2 右栏 `Related assets` 呼应）。
+
+### 3.7 Insights 页签（事实）
+
+- 标题 `Table usage in the last 30 days` + 信息图标 + 时间序列图。
+- 五个卡片：`Frequent users`、`Frequent dashboards`、`Frequent notebooks`、`Frequent joined tables`、`Frequent queries`；无数据时给空态文案（如 `No dashboards used this table in the last 30 days`、`No tables were joined to this one in the last 90 days`）。
+- 事实：metric view 被当作「表」做使用分析（标题就叫 Table usage / Frequent tables）。
+
+### 3.8 未验证 / 未做
+
+- `Edit` 进入的编辑器界面（YAML 编辑、校验、保存流程）未打开（避免误改）。
+- `AI generate` 的生成流程与是否写回 Comment 未点。
+- `Create wiki` 的编辑器未打开；`Assign certification` 的认证表单未打开。
+- `Show full details` 展开后的内容未读到（点击后弹层关闭，可能因元素索引漂移点到了页签）。
+- `Tags` 标签的取值体系/是否与 Genie 的 Entity matching 同源未验证。
+- 打开 Catalog 详情页时右上出现 `Serverless Starter Warehouse has started.` 通知（页面行为，非主动运行查询或点启动，见 14）。
 
 ## 4. Genie Code
 
