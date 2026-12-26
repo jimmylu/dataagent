@@ -18,7 +18,7 @@
 2. **后端三套错误体、无版本 header**：编译 `{"error":{code,stage,path,message}}`；查询 `{"query_id","error":{code,stage}}`；目录 `{"error":{code}}`。版本靠路径前缀（`/v1`、`/v2`）与库内 `metric.format`，另有 `semantic_profile` / `capability_set`。
 3. **鉴权不对等**：查询路由用单一共享 Bearer（`crates/metric-api/src/query.rs:20-27,83-93`）；catalog 模式有 per-actor `Identity{workspace, actor, token, write, access, managed, sources}`（`crates/metric-catalog/src/lib.rs:108-182`）；`Grants` 有 14 个布尔授权字段，其中含 `dynamic_sql`（定义在 `crates/metric-catalog/src/lib.rs:173`，在 `crates/metric-catalog/src/store/managed/query.rs:287` 生效）；`Session::capabilities()`（`crates/metric-catalog/src/store/managed/discovery.rs:26-40`）只回显 workspace/discover/read/execute/sql，**不暴露 `dynamic_sql`**；受管面需 `--enable-catalog --enable-managed`。
 4. **超限语义两套**：受管路径 413 `RESOURCE_LIMIT`（H4004，`crates/metric-api/src/catalog/managed.rs:157`、`catalog.rs:110`）；独立查询路径 502 `ROW_LIMIT`/`BYTE_LIMIT`。平台侧相反：SQL 上限 100 000 字符、1000 行/10s，并「多取一行判断截断」（`src/genie/actions/sql.py:104-105`）；后端 16 KiB SQL、256 KiB 响应、10s 整请求。
-5. **执行面限制**：catalog 恰好一张表（`crates/metric-doris/src/policy.rs:299-312`）、动态许可要求 `scans == 1`（`policy.rs:24-59`）、消费查询拒 JOIN（`crates/metric-compiler/src/query.rs:273-278`）、多源绑定 vs 单源发射（`crates/metric-compiler/src/backend/emitter.rs:102-109`）。`UNSUPPORTED_SYNTAX` 在 `policy.rs` 约 313 被折叠成 `INVALID_REQUEST`；「多表 catalog」与「策略读阻断」在约 304-309 都映射为 `READ_BLOCKED`。`UNSUPPORTED_SYNTAX` 定义于 `crates/metric-compiler/src/lib.rs:70`、`READ_BLOCKED` 于 `crates/metric-doris/src/text.rs:23`；`policy.rs` 约 312-313 把编译错误折叠为 `INVALID_REQUEST`、约 305/309 返回 `DENIED`。
+5. **执行面限制**：catalog 恰好一张表（`crates/metric-doris/src/policy.rs:299-312`）、动态许可要求 `scans == 1`（`policy.rs:24-59`）、消费查询拒 JOIN（`crates/metric-compiler/src/query.rs:273-278`）、多源绑定 vs 单源发射（`crates/metric-compiler/src/backend/emitter.rs:102-109`）。`UNSUPPORTED_SYNTAX` 在 `policy.rs` 约 313 被折叠成 `INVALID_REQUEST`；「多表 catalog」与「策略读阻断」在约 304-309 都映射为 `READ_BLOCKED`。`UNSUPPORTED_SYNTAX` 定义于 `crates/metric-compiler/src/lib.rs:70`、`READ_BLOCKED` 于 `crates/metric-doris/src/text.rs:23`；`policy.rs` 约 312-313 把编译错误折叠为 `INVALID_REQUEST`、约 305 与 308 返回 `DENIED`。
 6. **口径输入今天不可得**：`GET /v1/assets/published/{name}` 只返回名称数组；`revisions/{revision}` 含原始 YAML 但不是发布范围、需 `definition` 授权、消费方要自己解析；lineage 的 `expressions` 是 `#[serde(skip)]`；`models?after=` 只排除退役模型、不按已发布过滤（`head_revision` 可能从未发布），**不得作为「已发布模型列举」的证据**；055 硬合同写明 describe 仅含公开字段元数据。
 7. **平台侧授权为过渡期冻结路径**（ADR-007 决策 4）：`src/genie/policy/sql_guard.py:106-110` 在 `depth >= 2` 时静默不施加行过滤；`config/users.yaml:18` 的行过滤谓词本身含子查询；平台审计不记录查询（`src/genie/api/queries.py:34-44`、`src/genie/tools/sql_tools.py:40-57` 均无 `audit.record`），两套审计无关联字段。
 8. **命名空间不兼容**：后端名称限小写 ASCII、1—63 字节（`crates/metric-compiler/src/definition.rs:63-68`）；平台用中文名。后端 metric view YAML 顶层只有 `version`/`source`/`filter`/`dimensions`/`measures`（`crates/metric-compiler/src/metric_view.rs:209-233`），无显示名字段；未知键直接报错（`metric_view.rs:147-149`）。
@@ -37,7 +37,7 @@
 
 ### 2.2 目录组
 
-- 后端已有 `/v1/catalog/{catalogs,schemas,objects,objects/{target},objects/{target}/dependents}`、`/v1/assets/published[/{name}]`、`/v1/assets/session`；`/v1/assets/session` 的能力位响应只含 `workspace`/`discover`/`read`/`execute`/`sql`（`sql` = `execute && sql`），**不暴露 `dynamic_sql`**（`crates/metric-catalog/src/store/managed/discovery.rs:26-40`）；`dynamic_sql` 作为 per-actor 授权位存在于 `Grants`（`crates/metric-catalog/src/lib.rs:173`），在受管查询票据上生效（`crates/metric-catalog/src/store/managed/query.rs:287`），受管路由整体需 metric-server 以 `--enable-catalog --enable-managed` 启动（`crates/metric-server/src/main.rs:29-34,50`）。
+- 后端已有 `/v1/catalog/{catalogs,schemas,objects,objects/{target},objects/{target}/dependents}`、`/v1/assets/published[/{name}]`、`/v1/assets/session`；能力位响应不暴露 `dynamic_sql`，事实见 §1.3。
 - 缺口：平台要的是**物理表目录**，后端以「已发布模型 + 登记对象」为中心。需要一层「后端目录 → 平台目录」映射与缓存合同（缓存失效条件随 `revision`/`publication` 变化）。
 - **metric_view 必须是一等目录资产**，不是查询参数；Genie One「零 SQL 问数」的前提。后端侧「metric_view 作为一类资产进目录」大体已满足（055 已实现，`GET /v1/catalog/objects?kind=METRIC_VIEW` 存在），缺的是平台侧目录产品面。
 
@@ -59,7 +59,7 @@
 ## 3. 身份：`end_user` 与 `actor` 分离
 
 - **`actor`**：目录 actor / 服务身份，决定「能不能调、能调哪些模型」。后端已有 `Identity` 与能力位（§1.3）。
-- **`end_user`**：最终用户身份，决定「看到哪些行哪些列」与审计归属。平台在入口处从会话取得（现状 `X-User-Id`，`src/genie/api/common.py:148-157`），**平台不得代为降级为服务账号**。SSO 前为 header-demo，事件必须标 `end_user_source`。
+- **`end_user`**：最终用户身份，决定「看到哪些行哪些列」与审计归属。平台在入口处从会话取得（现状 `X-User-Id`，`src/genie/api/common.py:148-157`），**平台不得代为降级为服务账号**。
 - `end_user` 的载体由身份切片定（SSO 前为 header-demo，事件必须标 `end_user_source`）；平台签名声明 + 后端校验的具体方案待身份切片确认；后端按 `end_user` 在逻辑计划层注入行列级授权。
 - **现状查询路由的单一共享 Bearer 是身份透传切片要拆的第一件事**。
 - **硬约束**：Rust 侧行级过滤与列掩码今天零实现零规格，所以身份透传切片**不能只传字段，必须同时交付策略模型**——只传字段会得到「有身份、无授权」的假合规。
