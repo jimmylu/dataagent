@@ -209,6 +209,8 @@
 
 **分类冲突的处理（裁决 1）**：**冻结按字段**（可机器判定，见冻结门禁草案 §1.2），**口径归属按内容**（由口径冲突检测 **ADR-009** 裁决）。反例：`synonyms.销售额` 与 `sql_expressions.净销售额` **重复定义同一指标**——按字段冻结两者都在 A 档，但「谁才是口径」由 ADR-009 判。
 
+**与冻结门禁的字段冻结不冲突（项目经理第三轮裁决，2026-12-26）**：冻结门禁把 `knowledge_store.joins` 与 `knowledge_store.column_values` 纳入**按字段整体冻结**（不新增、不修改），**不改变**本节的 `metric_source` 分类——**字段冻结按字段、口径归属按内容**：`joins` / `column_values` 的纯关联与纯取值字典仍记 `platform_context_only`，其中**含来源口径或过滤口径**的条目记 `platform_metric_expression`。门禁不问内容，事件层不问字段；`platform_context_only` 的枚举与定义**不因门禁变化而改动**（本轮无字段或枚举变更，`schema_version` 不变、无迁移记录）。
+
 **`asset.version` 规则（裁决 2）**
 
 - 产生方是**后端权威**；平台恒填 `version_source: missing`，**不得自造版本**。
