@@ -4,7 +4,7 @@
 
 ## 产品边界（草案）
 
-> 本节为**草案，待产品负责人与数据架构师会签**；下方切片状态与验证记录是历史事实，不受本节影响。
+> 本节为**草案，待产品负责人与数据架构师会签**；本节只写**目标态**。合并前的**现状**记录在下方「切片状态与验证记录」小节，不受本节影响。
 
 仓库现在包含两层，各自独立构建、独立部署，通过 HTTP 合同接入：
 
@@ -13,12 +13,42 @@
 | 语义层后端（Metric View） | `crates/`、`specs/`、`scripts/`、`validation/`、`deploy/` | 只提供 HTTP API（`metric-server`）、命令行客户端 `metric` 与 Rust SDK | `specs/` 切片 |
 | 平台与智能体层（Genie） | `src/genie/`、`tests/`、`agents/`、`config/`、`web/` | 平台服务 `genie serve`（FastAPI）与 Web 前端（`web/`，由 `genie serve` 托管） | `openspec/` |
 
+### 目标边界
+
 - **Rust 后端只提供 API 与 CLI。** 后端不建设 Web 前端，也不提供页面级交互；它的交互面就是 HTTP API、`metric` 命令和 Rust SDK。
-- **Web 前端属于 data_agent 产品层。** `web/` 的六个产品面（问数、SQL 工作区、仪表盘、数据目录、Agent 构建器、治理）与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
-- 两层之间只通过 HTTP 合同接入，不互相链接代码。平台层当前的数据后端是 DuckDB 只读实现，尚未调用后端 API；后端层的执行引擎仍是 Doris。
+- **Web 前端属于 data_agent 产品层。** `web/` 的产品面与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
+- **数据访问只在 Rust 侧收口；平台层不持有数据后端。** 只读执行面归后端：DuckDB 以内嵌、单进程、只读连接的方式运行在后端（新增 `metric-duckdb`，与 `metric-doris` 同构）。平台侧 `src/genie/backends/duckdb_backend.py` 降级为本地演示数据（`data/*.duckdb`），不承载产品查询路径，并按 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 4 的退役条件删除。过渡期 SQL 语义口径唯一归属后端 emitter，平台侧不自行实现指标语义；口径权威来源与合并规则见 ADR-007 决策 5。
+- **最终用户身份透传到后端。** 平台不得持有查询共享令牌，不做权限判定；行级过滤、列掩码与审计都在后端按用户执行。详见 ADR-007 决策 3。
+- 两层之间只通过 HTTP 合同接入，不互相链接代码。
 - `specs/` 的切片编号只属于后端，`openspec/changes/` 只属于平台层，两者互不复用；跨两层的改动在两边各留记录并互相引用。
 
+### 产品布局（草案）：两个视图
+
+owner 已定的产品布局是**两个视图**：**Genie One 视图**（面向普通用户）与 **Analytics and AI 视图**。现有六个产品面映射到两个视图的草案如下：
+
+| 视图 | 面向 | 产品面（现状路径） |
+|---|---|---|
+| Genie One 视图 | 普通用户 | 问数（`/chat`） |
+| Analytics and AI 视图 | 分析与治理用户 | SQL 工作区（`/sql`）、仪表盘（`/dashboards`）、数据目录（`/catalog`）、Agent 构建器（`/agents`）、治理（`/governance`） |
+
+> **双视图尚未落地**：现状是六个平铺页面（`web/src/app/routes.ts` 的 `productSurfaces`），`src/genie/one` 目前是路由智能体（`build_router`）而非视图；**最终映射待产品负责人确认**。
+
+### 产品约束（草案）
+
+- **数据目录只保留两类资产**：`tables` 与 `metric_view`。其他类型的资产不进数据目录。
+- **已确认的语义差异必须在产品里可见**：DuckDB 与 Spark/Doris 的已确认语义差异必须以口径说明的形式在产品里可见，**不得静默降级**。
+
 ## 切片状态与验证记录
+
+> 本节记录的是**合并前的事实**，不随本次改写；上方“产品边界（草案）”写的是目标态。
+
+### 合并现状（历史事实）
+
+- 平台层当前的数据后端是 DuckDB 只读实现（`src/genie/backends/duckdb_backend.py`，配置路径 `data/demo.duckdb`），**尚未调用后端 API**；后端层的执行引擎仍是 Doris。
+- 平台层当前在 Python 进程内自行生成并执行 SQL；后端 `metric-duckdb` 尚不存在。
+- 后端查询路由当前只认单一共享 Bearer（`METRIC_QUERY_TOKEN`），目录路由持 PostgreSQL 凭据；尚不支持最终用户身份透传。
+- 前端当前是六个平铺页面（`web/src/app/routes.ts`），`src/genie/one` 是路由智能体而非视图。
+- 两层之间只通过 HTTP 合同接入，不互相链接代码。
 
 [001—005 复盘与后续迭代计划](plans/2026-12-13-semantic-compile-roadmap.md) 记录能力缺口、切片顺序和里程碑。
 
