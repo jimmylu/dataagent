@@ -2,6 +2,8 @@ name: quality
 on:
   push:
   pull_request:
+  # 手动触发：没有可比基线，`changes` 会让全部门禁运行（见 changes 作业的“无基线”分支）。
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -14,7 +16,8 @@ concurrency:
 #   rust-gate：crates/**、specs/**、scripts/**、validation/**、deploy/**、Cargo.toml、Cargo.lock、rust-toolchain.toml、about.toml
 #   python   ：src/**、tests/**、agents/**、config/**、pyproject.toml、uv.lock、.python-version
 #   web      ：web/**
-#   semantic ：docs/**、openspec/**、specs/**（独立维度，只跑仓库里已经存在的确定性检查，不拖全量 Rust 门禁）
+#   semantic ：docs/**、openspec/**、specs/**（独立维度，只跑仓库里已经存在的确定性检查，不拖全量 Rust 门禁；
+#              specs/** 命中时额外跑 scripts/check_ignored_tests.py 的 #[ignore] 登记清单校验）
 # 语义维度能执行哪些现成检查由 `changes` 一并算出（`semantic_checks`）；一个都没有时
 # `semantic` 作业直接跳过并在 `changes` 日志写明原因，不用空作业制造全绿。
 jobs:
@@ -55,7 +58,7 @@ jobs:
               echo "web=true"
               echo "semantic=true"
               # 无基线时无法按路径收敛，语义维度跑全部现成检查。
-              echo "semantic_checks=check_specs doc_packaging"
+              echo "semantic_checks=check_specs check_ignored_tests doc_packaging"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -70,11 +73,12 @@ jobs:
           semantic=$(match '^(docs|openspec|specs)/')
           # 语义维度只接仓库里已经存在的确定性检查，按改动路径算出可执行清单：
           #   specs/**    → scripts/check_specs.py（规格结构、验收 ID 与测试映射）
+          #                 + scripts/check_ignored_tests.py（#[ignore] 登记清单与源码一一对应，纯标准库、秒级）
           #   docs/**     → scripts/test_harness.py 里覆盖 docs/operations.md 与 docs/integration.md 打包契约的两项；
           #                 只跑这两项，不需要 Rust 工具链，也不触发编译（其余 16 项由 rust-gate 第一阶段覆盖）
           #   openspec/** → 本仓库没有 openspec 校验脚本，不产生可执行检查
           checks=""
-          if grep -Eq '^specs/' changed.txt; then checks="$checks check_specs"; fi
+          if grep -Eq '^specs/' changed.txt; then checks="$checks check_specs check_ignored_tests"; fi
           if grep -Eq '^docs/' changed.txt; then checks="$checks doc_packaging"; fi
           checks="${checks# }"
           {
@@ -223,6 +227,9 @@ jobs:
       - name: 规格结构与验收映射（scripts/check_specs.py，覆盖 specs/）
         if: contains(needs.changes.outputs.semantic_checks, 'check_specs')
         run: python3 scripts/check_specs.py
+      - name: "#[ignore] 登记清单与源码一致性（scripts/check_ignored_tests.py，覆盖 specs/）"
+        if: contains(needs.changes.outputs.semantic_checks, 'check_ignored_tests')
+        run: python3 scripts/check_ignored_tests.py
       # 只跑覆盖 docs/operations.md 与 docs/integration.md 打包契约的两项：它们只用标准库，
       # 不需要 rustc（`test_build_info_lists_only_present_programs` 才需要），因此本作业不安装
       # Rust 工具链、不触发任何编译，保持"快作业"的性质。
@@ -236,7 +243,7 @@ jobs:
           {
             echo "## semantic 作业覆盖范围"
             echo
-            echo "- 已执行的现成检查：${{ needs.changes.outputs.semantic_checks }}（\`doc_packaging\` 只跑 \`scripts/test_harness.py\` 的 \`test_service_package\` 与 \`test_client_package\`，覆盖 docs/operations.md 与 docs/integration.md 的打包契约；不安装 Rust 工具链、不触发编译，\`test_harness.py\` 其余 16 项由 rust-gate 第一阶段覆盖）。"
+            echo "- 已执行的现成检查：${{ needs.changes.outputs.semantic_checks }}（\`check_specs\` 校验 specs/ 的规格结构与验收映射；\`check_ignored_tests\` 校验 \`specs/ignored-tests.toml\` 的 #[ignore] 登记清单与源码标注一一对应；\`doc_packaging\` 只跑 \`scripts/test_harness.py\` 的 \`test_service_package\` 与 \`test_client_package\`，覆盖 docs/operations.md 与 docs/integration.md 的打包契约；不安装 Rust 工具链、不触发编译，\`test_harness.py\` 其余 16 项由 rust-gate 第一阶段覆盖）。"
             echo "- 未覆盖：\`openspec/\`（本仓库没有 openspec 校验脚本）；\`docs/\` 中除 operations.md 与 integration.md 之外的文档（没有现成的确定性检查，例如相对链接检查）。"
             echo "- 本作业通过只代表上面已执行的检查通过，不代表未覆盖维度已校验。"
           } >> "$GITHUB_STEP_SUMMARY"
