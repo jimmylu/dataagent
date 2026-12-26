@@ -182,35 +182,52 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 3. Metric view
 
-（未巡检：调研期间 Mac 屏幕锁定，`orca computer` 返回 `screen_locked`，见第 13 节。）
+（未巡检：两轮巡检均未看到 Catalog 侧的 metric view 详情页，原因见第 13 节：19:56 起 Chrome 窗口在另一个 Space，页面导航后不渲染。Genie 侧的单资产配置见 1.2。）
 
 ## 4. Genie Code
 
-（未巡检：同第 3 节。）
+- 事实（入口）：顶栏右侧有 `Genie Code` 按钮（pop up button，未展开）；侧栏没有 Genie Code 项。
+- 未巡检：界面结构与能做什么（见第 13 节）。
 
 ## 5. Catalog
 
-（未巡检：同第 3 节。）
+- 事实（入口）：侧栏 `Catalog` → URL `/explore/data?o=<workspaceId>`，页面标题 `Catalog Explorer`。
+- 未巡检：目录浏览器结构、搜索与筛选、资产详情页页签、权限/治理入口名称（本次点进该页后页面未渲染，见第 13 节）。
 
 ## 6. SQL Editor / Queries / Query History
 
-（未巡检：同第 3 节。）
+- 事实（入口）：侧栏 Lakehouse 分组下有 `SQL Editor`、`Queries`、`Query History`、`SQL Warehouses`。
+- 未巡检：界面结构与动作名称（见第 13 节）。
 
 ## 7. Dashboards
 
-（未巡检：同第 3 节。）
+- 事实（入口）：侧栏 Analytics 分组下有 `Dashboards`。
+- 未巡检：列表与详情结构（见第 13 节）。
 
 ## 8. AI/ML
 
-（未巡检：同第 3 节。）
+- 事实（入口）：侧栏 `AI/ML` 分组下有 `Playground`、`Agents`、`AI Gateway`、`Experiments`、`Features`、`Models`、`Serving`。
+- 未巡检：各入口页面结构（见第 13 节）。
 
 ## 9. 其余入口
 
-（未巡检：同第 3 节。）
+**事实（侧栏与顶栏结构，2026-12-26 19:56 读取）**
+
+- 顶栏（从左到右）：`Toggle navigation`、`Databricks Free Edition`（链接）、`Search`（combo box，占位文案 `Search data, notebooks, recents, and more...`，快捷键提示 `⌘ + P`）、`Verify identity`（按钮，按规则不点）、`workspace`（pop up button）、`Genie Code`（pop up button）、`Switch apps`（pop up button）、用户菜单（pop up button，标签是 owner 的邮箱，不抄）。
+- 侧栏顶部：`New`（pop up button，未展开）。
+- 侧栏主项：`Home`、`Learn`、`Workspace`、`Recents`、`Catalog`、`Jobs & Pipelines`、`Compute`、`Discover`、`Marketplace`。
+- 侧栏分组 `Analytics`：`Dashboards`、`Genie Agents`、`Alerts`、`Visual Data Prep`。
+- 侧栏分组 `Lakehouse`：`SQL Editor`、`Queries`、`Query History`、`SQL Warehouses`。
+- 侧栏分组 `Data Engineering`：`Runs`、`Data Ingestion`。
+- 侧栏分组 `AI/ML`：`Playground`、`Agents`、`AI Gateway`、`Experiments`、`Features`、`Models`、`Serving`。
+- 侧栏没有独立的「Genie」「Genie One」「Genie Code」「Governance / 治理」项（Genie Code 在顶栏）。
+
+**未验证**：各入口页面结构；`New` 菜单项；`Switch apps` 与 `workspace` 菜单内容。
 
 ## 10. 权限与身份
 
-（未巡检：同第 3 节。按硬规则不进入 Verify identity、账户设置、计费、身份相关入口。）
+- 事实（入口名称）：顶栏有 `Verify identity` 按钮、`workspace` pop up button、用户菜单 pop up button；Genie agent 详情页有 `Share`（见 1.5）。
+- 按硬规则不进入 Verify identity、账户设置、计费、身份相关页面，因此角色/权限入口的页面内容未巡检（见第 13 节）。
 
 ## 11. 对标建议（P0 / P1 / P2）
 
@@ -267,15 +284,15 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 12. 看不到的清单
 
-**因屏幕锁定未能巡检（不是权限不足）**
-- Catalog 里 metric view 详情页：页签（Overview / Definition / Lineage 等）、维度与度量的展示方式、权限与治理信息名称、版本或历史信息。
+**因 GUI 不可读未能巡检（不是权限不足；原因见第 13 节 A）**
+- Catalog 里 metric view 详情页：页签（Overview / Definition / Lineage 等）、是否也按 Measures / Fields 分组、字段级是否有 description / Synonyms / Format assistance / Entity matching 四类标签、权限与治理信息名称、版本或历史信息。
 - Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
 - Catalog 目录浏览器结构（层级、对象类型页签、资产详情页的页签与动作名称）、搜索与筛选、权限/治理入口名称。
-- Genie Code 的入口与界面结构。
-- SQL Editor / Queries / Query History 的界面结构与动作名称。
-- Dashboards 列表与详情结构。
-- AI/ML 与其余侧栏入口。
-- 权限与身份：角色/权限入口名称（只看到 Genie agent 详情页的 `Share`）。
+- Genie Code 的界面结构（只看到顶栏入口按钮）。
+- SQL Editor / Queries / Query History 的界面结构与动作名称（只看到侧栏入口名）。
+- Dashboards 列表与详情结构（只看到侧栏入口名）。
+- AI/ML 各入口页面结构（只看到侧栏入口名）。
+- 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
 
 **按硬规则主动不看**
 - Verify identity、账户设置、计费、身份相关页面。
@@ -293,8 +310,11 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 
 ## 13. 未验证清单
 
-**A. 因屏幕锁定未能巡检**
-- 第 3—10 节全部内容。2026-12-26 巡检到第 2 节后，Mac 屏幕锁定或休眠，`orca computer get-app-state` 对 Chrome 窗口 147 连续返回 `screen_locked`；协调者复核同样无法读取，owner 尚未解锁。解锁后按 Metric view → Catalog → Genie Code → SQL Editor → Dashboards → 权限 的顺序继续。
+**A. 因 GUI 不可读未能巡检（两轮）**
+- 第一轮（约 19:34—19:45）：Mac 屏幕锁定或休眠，`orca computer get-app-state` 对 Chrome 窗口 147 连续返回 `screen_locked`。
+- 第二轮（19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`list-windows` 显示 `isOffscreen: true`，同应用的另一个窗口同样 offscreen）。页面导航（点侧栏 Catalog、返回、重新加载）后文档不渲染，窗口是白屏、无 accessibility 内容；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝（会占用前台，硬规则禁止 `--restore-window`）。19:56 读到的只有导航完成前的旧页面，顶栏与侧栏结构据此写入第 9 节。
+- 受影响：第 3—10 节的页面内容全部未巡检；只补到入口名称与 URL。
+- 继续条件：owner 把 Chrome 窗口 147 切到当前 Space（或把当前 Space 切到该窗口所在 Space），页面能正常渲染后，按 Metric view → Catalog → Genie Code → SQL Editor → Dashboards → 权限 的顺序继续。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
