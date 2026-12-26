@@ -24,7 +24,7 @@ owner 裁决：「销售额」＝毛销售额，与「净销售额」并存。`a
 
 ## 被删条目原文（`removed_value` 原文放本文件，不放 `exceptions.json`）
 
-- 删除前（基线 `dcda29e6c871bc8e862e8e60d95fe72269f8b61d`，`agents/sales/agent.yaml:13`）：
+- 删除前（基线 `77a755a036cc9c73f4856a40e819f0d7160a93ef`，`agents/sales/agent.yaml:13`）：
 
   ```yaml
       销售额: 净销售额，即 sales.orders.amount - sales.orders.discount
@@ -33,8 +33,8 @@ owner 裁决：「销售额」＝毛销售额，与「净销售额」并存。`a
 - 规范化取值（与基线同一规范化：YAML 解析后取值 → 去首尾空白 → 换行统一 `\n`）：
   `净销售额，即 sales.orders.amount - sales.orders.discount`
 - `removed_value_sha256`（UTF-8）：`83e2cd5055a5b01aa79cded5fcb907e0a3ffc8c01062288da8ffa6815c3dcddd`
-- 执行删除的提交（`audit.change_ref`）：`e7cc1d30bc23ced3a270b95ebb4b3b0e17c4d3ed`
-- 原文可由 `git show dcda29e6c871bc8e862e8e60d95fe72269f8b61d:agents/sales/agent.yaml` 还原。
+- 执行删除的提交（`audit.change_ref`）：`588dc7eef514a7cf102b17b0941a377052e3a000`
+- 原文可由 `git show 77a755a036cc9c73f4856a40e819f0d7160a93ef:agents/sales/agent.yaml` 还原。
 
 ## 会签 signer 标识约定
 

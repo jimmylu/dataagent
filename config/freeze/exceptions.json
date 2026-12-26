@@ -60,9 +60,9 @@
       "expiry_rule": "expires_when 与 expires_at 取先到者；门禁每次检查都求值，谓词未知 / 字段缺失 / 类型不符 / 求值出错一律判失败（例外视为已到期）。口径门禁切到 retired 那一刻本条例外即过期，按「过期即失败」判失败并要求先清理条目——不得在 retired 模式下静默忽略例外。续期只能新登记一条带新 approval_ref 与新双签的例外，不得原地改到期。到期前必须清理本条目或重新双签。",
       "audit": {
         "mode": "repository_change",
-        "change_ref": "e7cc1d30bc23ced3a270b95ebb4b3b0e17c4d3ed",
+        "change_ref": "588dc7eef514a7cf102b17b0941a377052e3a000",
         "change_ref_note": "执行删除的提交哈希（rebase 到 origin/main 之后的哈希）。",
-        "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d",
+        "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef",
         "gate_verification": "门禁核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一条删除（实测：只删 agents/sales/agent.yaml:13 的 synonyms.销售额 一行，无其它差异）。",
         "pr_ref": null,
         "pr_ref_note": "未开 PR（本地提交、未推送）；合入 main 前必须回填 PR 号。",
@@ -86,7 +86,7 @@
         "agents/sales/agent.yaml 的其他字段（sql_expressions / joins / column_values / example_sql / benchmarks / trusted_assets / tables / name / description），以及其它任何 agent.yaml",
         "新增条目或改写条目（本条只覆盖单条删除）"
       ],
-      "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d"
+      "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef"
     },
     {
       "id": "freeze-exception-2026-12-27-sales-instructions-jine-xiaoshoue",
@@ -144,7 +144,7 @@
         "mode": "repository_change",
         "change_ref": null,
         "change_ref_note": "删除尚未执行，故无执行删除的提交哈希；放行并执行删除后由该提交回填。",
-        "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d",
+        "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef",
         "gate_verification": "执行删除后，门禁核对 git diff <baseline>..<change_ref> -- agents/sales/agent.yaml 只含声明的那一行删除（当前未执行，本条待回填后生效）。",
         "pr_ref": null,
         "pr_ref_note": "未开 PR（本地提交、未推送）；合入 main 前必须回填 PR 号。",
@@ -169,7 +169,7 @@
         "agents/sales/agent.yaml 的其他字段，以及其它任何 agent.yaml",
         "新增行或改写行（本条只覆盖单行删除）"
       ],
-      "baseline": "dcda29e6c871bc8e862e8e60d95fe72269f8b61d"
+      "baseline": "77a755a036cc9c73f4856a40e819f0d7160a93ef"
     }
   ]
 }

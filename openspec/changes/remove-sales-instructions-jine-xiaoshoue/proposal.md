@@ -24,7 +24,7 @@ owner 裁决（Orca item 67，event e546）：「销售额」＝毛销售额，�
 
 ## 待删条目原文（`removed_value` 原文放本文件，不放 `exceptions.json`）
 
-- 基线 `dcda29e6c871bc8e862e8e60d95fe72269f8b61d` 的 `agents/sales/agent.yaml:27`：
+- 基线 `77a755a036cc9c73f4856a40e819f0d7160a93ef` 的 `agents/sales/agent.yaml:27`：
 
   ```yaml
     - 金额一律指净销售额（amount - discount），不要用 amount 直接求和。

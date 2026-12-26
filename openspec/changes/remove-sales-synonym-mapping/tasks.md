@@ -32,7 +32,7 @@
 
 - [x] 6.1 `owner-decision.md` 追加「登记方补录」一节（item 67 / item 68 逐字引用 + 事件编号 + 记录时间、ADR-009 决策 1 逐字、门禁 key 名待对齐），不覆盖产品负责人写的三节。
 - [x] 6.2 `config/freeze/exceptions.json` 定稿：声明 `(path, field, entry)` 三元组；`removed_value` 改为 `removed_value_sha256`（原文放本目录 `proposal.md`）；`audit.mode = repository_change` + `change_ref`；`pr_ref` 留空并注明未开 PR；补 `gate` 字段；会签状态与实际一致；`does_not_cover` 与 scope 对齐（只覆盖 synonyms 单条）。
-- [x] 6.3 基线 rebase 到 `origin/main`（`dcda29e6c871bc8e862e8e60d95fe72269f8b61d`），`change_ref` 回填为 rebase 后的删除提交 `e7cc1d30bc23ced3a270b95ebb4b3b0e17c4d3ed`。
+- [x] 6.3 基线 rebase 到 `origin/main`（`77a755a036cc9c73f4856a40e819f0d7160a93ef`），`change_ref` 回填为 rebase 后的删除提交 `588dc7eef514a7cf102b17b0941a377052e3a000`。
 - [x] 6.4 instructions:27 另立 (b) 类例外 `openspec/changes/remove-sales-instructions-jine-xiaoshoue/`（独立 exception_id、独立 change 目录、自己的 `approvals/` 两条待签记录），并在 `exceptions.json` 登记第二条；**本次不删除第 27 行**。
 - [ ] 6.5 instructions:27 的删除：等双签齐备后由项目经理 / owner 放行，再执行删除并回填该条的 `change_ref`。
 
