@@ -88,6 +88,74 @@ jobs:
           # 读取 specs/ignored-tests.toml 需要 tomllib。
           python-version: '3.12'
 
+      - name: 释放采集作业不需要的 runner 空间
+        id: disk_cleanup
+        # 清理是尽力而为，真正的判定在后面的磁盘预检：本步骤失败若直接中断，
+        # 清单校验与自测步骤会被跳过，归类会把环境问题误记成「清单校验失败」。
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p "results/$GROUP"
+          : > "results/$GROUP/disk-preflight.txt"
+          free_bytes() {
+            df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }'
+          }
+          before=$(free_bytes || true)
+          echo "disk_free_bytes_before_cleanup=${before:-未取得}" | tee -a "results/$GROUP/disk-preflight.txt"
+
+          cleanup_path() {
+            local path="$1"
+            local reason="$2"
+            if [ ! -e "$path" ]; then
+              echo "跳过 ${path}：runner 镜像中不存在"
+              return
+            fi
+            echo "清理 ${path}：${reason}"
+            if ! sudo rm -rf -- "$path"; then
+              echo "::warning title=环境清理未完成::无法删除 ${path}；磁盘预检仍会执行"
+            fi
+          }
+
+          # 路径按 actions/runner-images 的 ubuntu24 安装脚本核对（镜像 20261129.29.1）：
+          #   /usr/share/dotnet            install-dotnetcore-sdk.sh（11 个 SDK）
+          #   /usr/local/.ghcup            install-haskell.sh（GHCUP_INSTALL_BASE_PREFIX=/usr/local）
+          #   /opt/hostedtoolcache/CodeQL  install-codeql-bundle.sh（$AGENT_TOOLSDIRECTORY/CodeQL）
+          #   /usr/local/lib/android       install-android-sdk.sh（SDK 与 3 个 NDK）
+          #   /usr/share/swift             install-swift.sh
+          # 安全依据：本作业只跑 actions/checkout、actions/setup-python、scripts/check_ignored_tests.py、
+          # scripts/test_check_ignored_tests.py、rustup/cargo（cargo test --workspace --all-features）、
+          # docker（Doris 镜像与 external-images 组拉取的镜像）以及 apt 装的 PostgreSQL 工具；
+          # 采集命令与预检都不调用 .NET、Haskell、CodeQL、Android 或 Swift，仓库里也没有对应构建目标。
+          # 保留 /opt/hostedtoolcache/Python（setup-python 使用）、~/.rustup、~/.cargo、/var/lib/docker
+          # 与 /usr/lib/postgresql（预检按 APT_PIN 安装并调用）。
+          cleanup_path /usr/share/dotnet '.NET SDK，采集作业不使用 .NET'
+          cleanup_path /usr/local/.ghcup 'GHCup（GHC/Cabal/Stack），采集作业不使用 Haskell'
+          cleanup_path /opt/hostedtoolcache/CodeQL 'CodeQL 分析包，本 workflow 不执行 CodeQL'
+          cleanup_path /usr/local/lib/android 'Android SDK 与 NDK，采集作业不构建 Android'
+          cleanup_path /usr/share/swift 'Swift 工具链，采集作业不构建 Swift'
+
+          # apt 的已下载包与索引只是安装缓存：/var/cache/apt/archives 里的 .deb 安装后不再需要；
+          # /var/lib/apt/lists 被清空后，环境预检在需要 PostgreSQL 工具时会先跑 sudo apt-get update
+          # 重建索引再按 APT_PIN 安装，只是多一次索引下载，不影响固定版本安装。
+          if ! sudo apt-get clean; then
+            echo "::warning title=环境清理未完成::apt-get clean 失败；磁盘预检仍会执行"
+          fi
+          if [ -d /var/lib/apt/lists ]; then
+            if ! sudo find /var/lib/apt/lists -mindepth 1 -delete; then
+              echo "::warning title=环境清理未完成::无法清空 /var/lib/apt/lists；磁盘预检仍会执行"
+            fi
+          fi
+
+          after=$(free_bytes || true)
+          {
+            echo "disk_free_bytes_after_cleanup=${after:-未取得}"
+            if [ -n "${before:-}" ] && [ -n "${after:-}" ]; then
+              echo "disk_reclaimed_bytes=$((after - before))"
+            else
+              echo "disk_reclaimed_bytes=未取得"
+            fi
+          } | tee -a "results/$GROUP/disk-preflight.txt"
+
       - name: 清单校验（scripts/check_ignored_tests.py）
         id: registry
         continue-on-error: true
@@ -258,11 +326,64 @@ jobs:
           echo "ok=$([ "$status" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           exit "$status"
 
+      - name: 磁盘预检（环境阻塞，不判代码）
+        id: disk
+        if: >-
+          steps.registry.outcome == 'success' && steps.selftest.outcome == 'success' &&
+          steps.filters.outcome == 'success' && steps.preflight.outputs.ok == 'true'
+        env:
+          # 阈值依据（与 rust-gate 磁盘治理补丁 jimmylu/rust-gate-disk 的 8 GiB 不一致，原因如下）：
+          #   下限 8 GiB 来自 rust-gate 实测（ubuntu-24.04，镜像 20261129.29.1）：
+          #     无缓存冷跑起始 12.41 GB → clippy 后 11.58 GB → cargo test 后 3.51 GB，
+          #     即整轮工作区测试构建峰值约 8.9 GB（8.29 GiB）；恢复 target/ 与 cargo 源缓存后
+          #     起始只剩 3.73 GB，磁盘跌到 4 MB–217 MB 后 rustc/ld 报 No space left on device。
+          #   本作业跑同一条 `cargo test --workspace --all-features --locked --lib --tests`，
+          #   构建峰值与 rust-gate 同一量级，因此 8 GiB 是不可再降的下限。
+          #   增量 4 GiB：本作业比 rust-gate 多出 Doris 镜像（docker pull/save 的 tar 与解包后的层
+          #   同时在盘上）、external-images 组在测试内拉取的镜像、PostgreSQL 临时集群数据目录，
+          #   以及 apt 按 APT_PIN 安装的 postgresql 包。这 4 GiB 是工程余量，**没有实测数据**，
+          #   首次重跑后应按 disk-preflight.txt 记录的 disk_free_bytes 与实际峰值复核。
+          #   本步骤排在缓存恢复与环境预检（含镜像拉取）之后，量到的是真正开始构建前的可用空间。
+          MIN_DISK_FREE_BYTES: '12884901888'
+        run: |
+          set -euo pipefail
+          mkdir -p "results/$GROUP"
+          # df 失败也不能让步骤在写 ok=false 之前退出，否则归类只会看到「磁盘预检没有执行」。
+          free_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }' || true)
+          {
+            echo "disk_free_bytes=${free_bytes}"
+            echo "min_disk_free_bytes=${MIN_DISK_FREE_BYTES}"
+          } | tee -a "results/$GROUP/disk-preflight.txt"
+          if [ -z "$free_bytes" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            message="采集作业构建前取不到可用磁盘空间（df 无输出），按环境阻塞处理：采集未执行，本次不是代码结论，既不能当作通过，也不能当作失败。请在磁盘更充足的 runner 上重跑。"
+            echo "::error title=环境阻塞（非门禁判定）::${message}" >&2
+            {
+              echo "## ignored-tests / $GROUP 环境阻塞（非门禁判定）"
+              echo ""
+              echo "${message}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if (( free_bytes < MIN_DISK_FREE_BYTES )); then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            message="采集作业构建前可用磁盘 ${free_bytes} bytes，低于最低阈值 ${MIN_DISK_FREE_BYTES} bytes（12 GiB）。采集未执行，本次作业失败属于环境阻塞，不是代码结论：既不能当作通过，也不能当作失败。请在磁盘更充足的 runner 上重跑，并先看本作业日志里清理步骤记录的 disk_reclaimed_bytes。"
+            echo "::error title=环境阻塞（非门禁判定）::${message}" >&2
+            {
+              echo "## ignored-tests / $GROUP 环境阻塞（非门禁判定）"
+              echo ""
+              echo "${message}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
       - name: 采集（只记录，不判定）
         id: run
         if: >-
           steps.registry.outcome == 'success' && steps.selftest.outcome == 'success' &&
           steps.preflight.outputs.ok == 'true' &&
+          steps.disk.outputs.ok == 'true' &&
           steps.filters.outputs.count != '' && steps.filters.outputs.count != '0'
         continue-on-error: true
         run: |
@@ -300,6 +421,7 @@ jobs:
           SELFTEST="${{ steps.selftest.outcome }}" \
           FILTERS="${{ steps.filters.outcome }}" \
           PREFLIGHT_OK="${{ steps.preflight.outputs.ok }}" \
+          DISK_OK="${{ steps.disk.outputs.ok }}" \
           RAN="${{ steps.run.outcome }}" \
           EXIT_CODE="${{ steps.run.outputs.exit_code }}" \
           DURATION="${{ steps.run.outputs.duration }}" \
@@ -314,7 +436,14 @@ jobs:
           group = os.environ['GROUP']
           expected = int(os.environ.get('EXPECTED') or 0)
           base = Path('results') / group
-          log = (base / 'cargo-test.log').read_text(encoding='utf-8', errors='replace') if (base / 'cargo-test.log').is_file() else ''
+
+          def read_text(name):
+              path = base / name
+              return path.read_text(encoding='utf-8', errors='replace') if path.is_file() else ''
+
+          log = read_text('cargo-test.log')
+          preflight_log = read_text('preflight.log')
+          disk_log = read_text('disk-preflight.txt')
           results = re.findall(r'test result: \w+\. (\d+) passed; (\d+) failed;', log)
           passed = sum(int(item[0]) for item in results)
           failed = sum(int(item[1]) for item in results)
@@ -322,9 +451,36 @@ jobs:
           exit_code = os.environ.get('EXIT_CODE') or ''
           registry_ok = os.environ.get('REGISTRY') == 'success'
           selftest_ok = os.environ.get('SELFTEST') == 'success'
+
+          # 空间类信号必须在判「失败」之前识别：磁盘耗尽是环境故障，
+          # 记成可回填的代码失败会把环境问题伪装成代码结论。
+          space_patterns = (
+              'no space left on device',
+              'zstd: error 70',
+              'collect2: ld terminated with signal 7',
+              'rustc-llvm error: io failure on output stream',
+          )
+
+          def find_space_pattern(text):
+              lowered = text.lower()
+              for pattern in space_patterns:
+                  if pattern in lowered:
+                      return pattern
+              return ''
+
+          space_signal = find_space_pattern(log) or find_space_pattern(preflight_log)
+          disk_free_values = [int(item) for item in re.findall(r'^disk_free_bytes=(\d+)$', disk_log, re.MULTILINE)]
+          min_disk_values = [int(item) for item in re.findall(r'^min_disk_free_bytes=(\d+)$', disk_log, re.MULTILINE)]
+          disk_free_bytes = disk_free_values[-1] if disk_free_values else None
+          min_disk_free_bytes = min_disk_values[-1] if min_disk_values else None
+          if not space_signal and disk_free_bytes is not None and min_disk_free_bytes is not None \
+                  and disk_free_bytes < min_disk_free_bytes:
+              space_signal = f'disk_free_bytes={disk_free_bytes} 低于阈值 {min_disk_free_bytes}'
+
           blocked = ''
           incomplete = ''
           failure = ''
+          disk_blocked = False
           if not registry_ok or not selftest_ok:
               status = '清单校验失败'
               incomplete = ('scripts/check_ignored_tests.py 或反向场景自测未通过，见 registry-check.log 与 selftest.log；'
@@ -334,13 +490,32 @@ jobs:
               incomplete = '派生过滤器失败（清单或过滤器不匹配，不是环境问题；需人工核对 filters 步骤日志）'
           elif os.environ.get('PREFLIGHT_OK') != 'true':
               status = '环境阻塞'
-              blocked = '环境预检未通过，见 preflight.log'
+              if space_signal:
+                  disk_blocked = True
+                  blocked = (f'环境预检未通过，且命中磁盘/空间耗尽信号（{space_signal}）；'
+                             '这是环境阻塞，不是代码失败，见 preflight.log 与 disk-preflight.txt')
+              else:
+                  blocked = '环境预检未通过，见 preflight.log'
+          elif os.environ.get('DISK_OK') != 'true':
+              status = '环境阻塞'
+              disk_blocked = True
+              if os.environ.get('DISK_OK') == 'false':
+                  blocked = ('构建前磁盘预检未通过（可用空间低于阈值），采集未执行；'
+                             '这是环境阻塞，不是代码失败，见 disk-preflight.txt')
+              else:
+                  blocked = ('构建前磁盘预检没有执行，按环境阻塞处理，采集未执行；'
+                             '这是环境阻塞，不是代码失败，见 disk-preflight.txt')
           elif expected == 0:
               status = '采集不完整'
               incomplete = '清单里没有该分组的测试（过滤器或清单不匹配，不是环境问题）'
           elif os.environ.get('RAN') != 'success' and not exit_code:
               status = '采集不完整'
               incomplete = '采集步骤没有启动（过滤器或清单不匹配，不是环境问题；需人工核对各步骤日志）'
+          elif space_signal:
+              status = '环境阻塞'
+              disk_blocked = True
+              blocked = (f'磁盘/空间耗尽（命中信号：{space_signal}），不是代码失败；'
+                         '见 cargo-test.log 与 disk-preflight.txt')
           elif 'error: could not compile' in log or 'error[E' in log:
               status = '失败'
               failure = '编译失败，无法采集'
@@ -368,12 +543,29 @@ jobs:
           elif status == '失败':
               backfill_allowed, backfill_result = True, '失败'
               backfill_note = '可回填一行结论：日期 + 命令 + 结果（result=失败），不贴整份日志。'
+          elif status == '环境阻塞' and disk_blocked:
+              backfill_allowed, backfill_result = False, ''
+              if space_signal:
+                  backfill_note = ('磁盘/空间耗尽导致的环境阻塞，禁止回填、禁止填 last_verified；'
+                                   '这不是代码失败结论，请在磁盘更充足的 runner 上重跑。')
+              else:
+                  backfill_note = ('构建前磁盘预检未通过或未执行，采集未执行，禁止回填、禁止填 last_verified；'
+                                   '这不是代码失败结论，请在磁盘更充足的 runner 上重跑。')
           elif status == '环境阻塞':
               backfill_allowed, backfill_result = True, '环境阻塞'
               backfill_note = '只能写 result=环境阻塞 且禁止填 last_verified；环境阻塞既不算通过也不算失败。'
           else:
               backfill_allowed, backfill_result = False, ''
               backfill_note = '该状态不得用于回填。'
+
+          note = '只采集结果，不设阈值；环境阻塞不能计为兼容通过；采集不完整与清单校验失败不得用于回填。'
+          if disk_blocked:
+              if space_signal:
+                  note += ('本次是磁盘/空间耗尽导致的环境阻塞，不是代码失败结论；'
+                           '禁止回填、禁止填 last_verified。')
+              else:
+                  note += ('本次构建前磁盘预检未通过或未执行，采集未执行，不是代码失败结论；'
+                           '禁止回填、禁止填 last_verified。')
 
           payload = {
               'group': group,
@@ -386,6 +578,11 @@ jobs:
               'blocked_reason': blocked,
               'incomplete_reason': incomplete,
               'failure_reason': failure,
+              'space_exhausted': bool(space_signal),
+              'disk_gate_blocked': disk_blocked,
+              'space_signal': space_signal,
+              'disk_free_bytes': disk_free_bytes if disk_free_bytes is not None else '',
+              'min_disk_free_bytes': min_disk_free_bytes if min_disk_free_bytes is not None else '',
               'reasons': [line.split('\t')[0] for line in (base / 'reasons.txt').read_text(encoding='utf-8').splitlines() if line] if (base / 'reasons.txt').is_file() else [],
               'expected_tests': expected,
               'executed_tests': ran,
@@ -403,7 +600,7 @@ jobs:
               'backfill_allowed': backfill_allowed,
               'backfill_result': backfill_result,
               'backfill_note': backfill_note,
-              'note': '只采集结果，不设阈值；环境阻塞不能计为兼容通过；采集不完整与清单校验失败不得用于回填。',
+              'note': note,
           }
           (base / 'status.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
           summary = Path(os.environ['GITHUB_STEP_SUMMARY'])
@@ -416,6 +613,11 @@ jobs:
                   handle.write(f"- 不完整原因：{incomplete}\n")
               if failure:
                   handle.write(f"- 失败原因：{failure}\n")
+              if disk_blocked:
+                  if space_signal:
+                      handle.write(f"- 空间信号：{space_signal}（磁盘/空间耗尽，不是代码失败）\n")
+                  else:
+                      handle.write("- 磁盘预检：未通过或未执行（环境阻塞，不是代码失败）\n")
               handle.write(f"- 执行 {ran}/{expected} 项，通过 {passed}，失败 {failed}，退出码 {exit_code or '—'}\n")
               handle.write(f"- 耗时 {payload['duration_seconds']} 秒\n")
               handle.write(f"- 镜像：{payload['image'] or '未使用'}（digest：{payload['image_digest'] or '未固定 digest'}）\n")
