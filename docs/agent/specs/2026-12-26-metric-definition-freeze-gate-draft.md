@@ -6,6 +6,7 @@
 > 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007 决策 4 过渡期条款 (a)、决策 5）、`docs/agent/security/authz-freeze-retire-draft.md`（授权冻结门禁 §5.5、退役判据 C0—C7）、`/tmp/platform-metricview-gate-report.md` 第 8 节第 5 项。
 > 修订记录：2026-12-26 按**项目经理裁决**修订（裁决 7—10 与两条补充落到 §1.2、§1.4、§3.3、§3.4、§5、§8.1）。裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。**仍待安全与治理工程师、数据架构师会签的项保留为待会签，见 §8.2、§8.3。**
 > 修订记录（第二轮）：2026-12-26 吸收**安全与治理工程师对本文的要求**（门禁 mode 两条规则、不重复实现 SqlGuard 断言、基线只存哈希/只读/不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、`config/freeze/exceptions.json` 与四类不允许例外、运行时 422 进审计），落到 §3.1、§3.2、§3.3、§3.5、§3.6、新增 §3.8、§6、§8.2。**仍待会签项见 §8.3。** 安全侧后续独立交付 `config/audit/event-vocabulary.json` 与 `config/freeze/authz-surface.json`，本文只引用、不代写内容。
+> 修订记录（第三轮）：2026-12-26 按**项目经理第二轮 tier 裁决**修订（A + B 全部阻断、字段级默认 + `trusted_assets` 逐条判定、混合条目整条记 A + `semantic_parts`、tier 变更视为基线变更需双签），落到 §1.1、§1.2、新增 §1.5、§3.2、§3.3、§3.4、§3.6、§3.7、§3.8、新增 §8.4。**未改 `docs/PROJECT.md`**（该文件由项目经理派 worker 处理）。与安全侧一致处保持不变：`config/freeze/` 共用目录、基线只存哈希、`approval_ref` 必须可解析、`exceptions.json` 四类不允许例外、门禁 mode 两条规则。
 
 ---
 
@@ -22,6 +23,7 @@
 | 7 | 明确不做：不解析自然语言口径与 SQL 是否一致（属 ADR-007 决策 5 的冲突检测 ADR，归数据架构师） | 边界 |
 | 8 | 已按项目经理 2026-12-26 裁决修订：C 档不阻断、P1 观察期判据、基线更新双签与 `approval_ref` 形式、A 档新增 agent 的阻断与例外、评测与冻结的关系；已裁决项见 §8.1 | 已裁决 |
 | 9 | 已吸收安全与治理工程师 2026-12-26 对本文的要求：门禁 mode 改为两条规则、不重复实现 SqlGuard 断言（引用授权门禁 12 处白名单）、基线只存哈希且只读且不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、例外登记 `config/freeze/exceptions.json`（带到期，四类不允许例外）、运行时 422 进审计；已定项见 §8.2 | 已定（安全侧） |
+| 10 | 已按项目经理第二轮 tier 裁决修订：tier 只决定迁移义务与审批路径、**A + B 全部阻断**；字段级默认（A/B）与 `trusted_assets` 逐条判定（默认 B、含度量/聚合/派生口径/时间口径升 A）；混合条目整条记 A + `semantic_parts` 声明、门禁不解析 SQL 不自动拆、人工拆由数据架构师负责并双签；tier 变更视为基线变更需双签且在基线 diff 可见；已裁决项见 §8.4 | 已裁决 |
 
 ---
 
@@ -35,13 +37,21 @@
 2. **只修 bug、不新增语义**：允许修复明显缺陷（错别字、失效引用、YAML 格式），不允许借修复之名新增或改写口径。
 3. **不得放宽现有限制**：不放宽 `validate_agent` 的 SqlGuard 覆盖、不放宽只读校验、不放大 `max_rows`、不放宽策略与序列化约束。
 
-### 1.2 冻结范围（建议分两档）
+**已裁决（项目经理，2026-12-26，第二轮 tier 裁决）**：**A + B 全部阻断**（新增=失败、修改=失败、删除=允许）；**tier 只决定迁移义务与审批路径，不决定门禁是否阻断**，冻结范围不因 tier 变化而放宽（tier 定义见 §1.2、§1.5）。
 
-| 档 | 字段 | 理由 | 冻结强度 |
+### 1.2 冻结范围与 tier（判据：是否决定数字怎么算）
+
+**已裁决（项目经理，2026-12-26，第二轮 tier 裁决）**：tier 术语**以本草案为准**——**A 档＝指标语义**、**B 档＝示例与评测资产**、**C 档＝只记录**；判据是「**是否决定数字怎么算**」。
+
+**tier 只决定迁移义务与审批路径，不决定门禁是否阻断**：**A + B 全部阻断**（新增=失败、修改=失败、删除=允许），**冻结范围不因 tier 变化而放宽**；C 档只记录。
+
+| tier | 判据 | 字段级默认 | 阻断 |
 |---|---|---|---|
-| A（必冻） | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` | 任务指定；这三类当前**无任何语义校验**（`KnowledgeStore` 只是 `dict[str, str]` / `str`，`src/genie/agents/definition.py:23-28,57-66`），且直接进提示词 | 新增=失败、修改=失败、删除=允许 |
-| B（是否同批冻由数据架构师定） | `example_sql`、`trusted_assets`、`benchmarks` | 新增一条示例/可信资产/基准题就是新增一份口径表达；`trusted_assets` 更是可执行路径（`run_trusted_asset`）。这三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径 | **已裁决（裁决 10）**：是否与 A 档同批冻结由数据架构师定（见 §8.3）；未定前按「仅记录」运行 |
-| C（不阻断） | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 属说明性上下文与范围声明；ADR-007 决策 5 允许平台补充说明性上下文 | **已裁决（裁决 7）**：不阻断，只记录 |
+| A（指标语义） | 条目**决定数字怎么算**：度量、聚合、派生口径、时间口径 | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` **默认 A** | 阻断 |
+| B（示例与评测资产） | 条目是示例或评测资产，本身不定义口径，但仍是口径表达 | `example_sql`、`benchmarks` **默认 B**；`trusted_assets` **逐条判定、默认 B**，**含度量/聚合/派生口径/时间口径的条目升 A** | 阻断 |
+| C（只记录） | 说明性上下文与范围声明，不决定数字怎么算 | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 不阻断、只记录（裁决 7） |
+
+【事实】A 档三类字段当前**无任何语义校验**（`KnowledgeStore` 只是 `dict[str, str]` / `str`，`src/genie/agents/definition.py:23-28,57-66`），且直接进提示词（`src/genie/semantic/context.py:61-67,89-90`）；B 档三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径，`trusted_assets` 更是可执行路径（`run_trusted_asset`）。
 
 ### 1.3 与 ADR-007 的关系
 
@@ -55,6 +65,27 @@
 1. **冻结期内评测不得以平台侧 `sql_expressions` 作为口径依据。** 平台 knowledge store 在冻结期只是说明性上下文（ADR-007 决策 5）；评测题目、期望结果与准确率口径都不得引用或依赖 `knowledge_store.sql_expressions`。评测记录若涉及平台口径，必须标注「过渡期演示、非口径依据」。
 2. **试点评测在 `metric-duckdb` 与身份透传落地后开始**（对应 §4 的 F1、F2）；在此之前不启动试点评测。
 3. **冻结门禁不能替代试点验收**：门禁只保证平台侧口径条目集合不增长，不判定口径正确性、不判定结果语义；试点验收仍按既有评测与验收流程独立进行。
+
+### 1.5 tier 声明、`semantic_parts` 与审批路径
+
+**tier 声明（基线条目必填）**：
+
+| 字段 | 要求 |
+|---|---|
+| `tier` | 必填，取值 `A` 或 `B`（C 档字段不进基线条目，只记录） |
+| `tier_source` | 必填：`field-default`（字段级默认）、`per-entry`（`trusted_assets` 逐条判定）、`manual-split`（数据架构师人工拆）、`approved-change`（评审后变更） |
+| `semantic_parts` | 混合条目必填，见下 |
+
+**机器校验边界**：门禁**只校验 tier 声明存在且未被无声下调**（下调必须带可解析 `approval_ref` 并双签），**不校验语义正确性**——不解析 SQL、不判断条目是否真的决定数字怎么算。
+
+**tier 变更视为基线变更**：需**产品负责人与数据架构师双签**，且**在基线 diff 中可见**（`tier` 与 `tier_source` 都是基线字段，改动即出现在 diff 里）。
+
+**混合条目（一条里既有指标语义又有过滤/排序）**：
+
+- **整条记 A 档**，`semantic_parts` **声明为主**（例如 `["select-list", "aggregate"]` 与 `["where", "order-by", "limit"]` 分列）。
+- **门禁不解析 SQL、不做自动拆**。
+- 允许**数据架构师在 SQL 可静态分离时人工拆**并**双签**（拆法：SELECT 列表/聚合 vs WHERE/ORDER BY/LIMIT）；**拆法由数据架构师负责**，本草案不定义拆分算法。
+- 人工拆后 `tier_source: manual-split` + 可解析 `approval_ref`。
 
 ---
 
@@ -98,19 +129,33 @@
       "knowledge_store.sql_expressions": {
         "净销售额": {
           "value_sha256": "<规范化后的 sha256>",
+          "tier": "A",
+          "tier_source": "field-default",
+          "semantic_parts": null,
           "origin": "baseline-initial",
           "approval_ref": null
         }
       },
-      "knowledge_store.synonyms": { "...": "同上" },
-      "instructions": { "lines": { "<行号无关的行内容 sha256>": { "origin": "baseline-initial", "approval_ref": null } } },
-      "example_sql": { "<question sha256>": { "value_sha256": "<sql sha256>", "origin": "baseline-initial", "approval_ref": null } },
-      "trusted_assets": { "top_customers": { "value_sha256": "<sql+params sha256>", "origin": "baseline-initial", "approval_ref": null } },
-      "benchmarks": { "<question sha256>": { "value_sha256": "<expected_sql sha256>", "origin": "baseline-initial", "approval_ref": null } }
+      "knowledge_store.synonyms": { "...": "同上（tier 默认 A）" },
+      "instructions": { "lines": { "<行号无关的行内容 sha256>": { "tier": "A", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } } },
+      "example_sql": { "<question sha256>": { "value_sha256": "<sql sha256>", "tier": "B", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } },
+      "trusted_assets": {
+        "top_customers": {
+          "value_sha256": "<sql+params sha256>",
+          "tier": "A",
+          "tier_source": "per-entry",
+          "semantic_parts": ["select-list", "aggregate"],
+          "origin": "baseline-initial",
+          "approval_ref": null
+        }
+      },
+      "benchmarks": { "<question sha256>": { "value_sha256": "<expected_sql sha256>", "tier": "B", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } }
     }
   }
 }
 ```
+
+**tier 字段（第二轮 tier 裁决）**：`tier`（`A`/`B`）与 `tier_source` 是**基线条目必填**；`semantic_parts` 在混合条目上必填、声明为主（§1.5）。基线**只存哈希**（安全侧要求），因此 `tier`/`tier_source`/`semantic_parts` 是唯一可读的结构化元信息，评审时看它们与 key，不看原文。
 
 **安全侧要求（2026-12-26）**：基线**只存哈希**（条目 key + `value_sha256`），**不存口径明文**；基线文件**对服务进程只读**；**不从 workspace 目录加载**（只能来自随代码发布的 `config/freeze/`，避免运行时目录被改写后绕过门禁）；失败信息**只打 key 与哈希**，不打口径原文（§3.6）。
 
@@ -127,11 +172,13 @@
 | 情形 | 判定 | 理由 |
 |---|---|---|
 | 基线有条目、当前有同 key 且 `value_sha256` 相同 | 通过 | 未变 |
-| 基线无、当前有（新增 key / 新增行 / 新增示例） | **失败** | 新增口径 |
-| 基线有、当前有但 `value_sha256` 不同（修改） | **失败** | 可能是 bug 修复，也可能是改口径——机器不判断，交给评审（§3.4） |
+| 基线无、当前有（新增 key / 新增行 / 新增示例） | **失败** | 新增口径。**A + B 全部阻断**（第二轮 tier 裁决），tier 不改变是否阻断 |
+| 基线有、当前有但 `value_sha256` 不同（修改） | **失败** | 可能是 bug 修复，也可能是改口径——机器不判断，交给评审（§3.4）。**A + B 全部阻断** |
 | 基线有、当前无（删除） | 通过 | 删除是退役方向 |
 | 当前 agent 不在基线里，且**含 A 档字段条目**（新 agent） | **失败** | **已裁决（裁决 10）**：冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent |
-| 当前 agent 不在基线里，且**不含任何 A 档字段条目** | **失败，除非带产品负责人批准** | **已裁决（裁决 10）**：不含 A 档的新增 agent 需**产品负责人批准**；批准以 `approval_ref` 落到基线条目（§3.4），口头批准不接受 |
+| 当前 agent 不在基线里，且**只含 B 档条目** | **失败，需走基线变更审批** | **已裁决（裁决 10 + 第二轮 tier 裁决）**：不含 A 档的新增 agent 需**产品负责人批准**，且 B 档同样阻断；批准以可解析 `approval_ref` 落到基线条目并双签（§3.4），口头批准不接受 |
+| 条目缺 `tier` 或 `tier_source` | **失败** | tier 声明必填（§1.5） |
+| `tier` 相对字段级默认被**下调**（如 A → B）且无 `approval_ref` | **失败** | **第二轮 tier 裁决**：tier 变更视为基线变更，需双签且在基线 diff 可见；门禁只校验声明存在且未被无声下调，**不校验语义正确性** |
 | `column_values` / `joins` / `tables` 变化 | 仅记录 | **已裁决（裁决 7）**：C 档不阻断，只记录 |
 
 **「不得放宽」的附加断言**（与安全侧 `authz-freeze-retire-draft.md` §5.5 分工：那边管授权执行点，这边管口径）：
@@ -148,6 +195,7 @@
   1. 基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`），且引用必须**可解析**（ADR 文件或 change 目录真实存在，不接受悬空引用）。
   2. 基线 `generated_from` 必须是当前 HEAD 的祖先（`git merge-base --is-ancestor`），防止基线来自未合并分支。
   3. 阶段 3 起（§5）`--update-freeze-baseline` **只允许删除**：出现新增/修改条目时命令直接失败，必须走人工评审 + 审批引用。
+  4. **tier 变更视为基线变更**（第二轮 tier 裁决）：`tier` / `tier_source` 的改动必须带可解析 `approval_ref` 并由**产品负责人与数据架构师双签**，且在基线 diff 中可见；**无声下调 tier 即失败**。门禁**不校验语义正确性**（不解析 SQL）。
 - **评审面**：基线文件的 diff 就是「本次新增/修改了哪些口径」的评审清单；**已裁决（裁决 9）**：评审人为**产品负责人与数据架构师双签**（抄送安全与治理工程师），在 PR 里只看这一个 diff；口头批准不接受。
 
 ### 3.5 运行时写入路径必须同样冻结
@@ -168,6 +216,8 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
   ~ agents/sales/agent.yaml  instructions lines["<key>"]
       基线 value_sha256 = 41ab…
       当前 value_sha256 = c07d…                              [修改]
+  ! agents/sales/agent.yaml  trusted_assets["top_customers"]  tier A → B（tier_source=field-default）
+      缺可解析 approval_ref                                     [tier 无声下调]
 过渡期内平台侧不得新增口径定义，也不得改写既有口径（ADR-007 决策 4 过渡期条款 (a)）。
 处理方式：
   1) 删除新增/改回原值（推荐）；或
@@ -185,7 +235,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 |---|---|
 | 对 `agents/**/agent.yaml` 整文件取哈希 | 任何格式改动都会红，修 bug 也必须改基线，噪音大且会诱发「顺手改基线」 |
 | 只在 CI 里 `git diff` 人工看 | 不是机器可判定；`docs/` 类改动不触发门禁的教训（报告第 8 节第 8 项）说明「靠人看」在路径过滤下会漏 |
-| 只冻结 A 档、不冻 B 档 | 新增 `example_sql`/`trusted_assets` 同样是新增口径表达，且 `trusted_assets` 可执行 |
+| 只冻结 A 档、不冻 B 档 | 新增 `example_sql`/`trusted_assets` 同样是新增口径表达，且 `trusted_assets` 可执行；**第二轮 tier 裁决已定 A + B 全部阻断**，tier 只决定迁移义务与审批路径 |
 | 用 SqlGuard 覆盖 `sql_expressions`/`synonyms` | SqlGuard 只判「单条只读 + 表范围」，判不了口径；且会与「不得放宽/不得收紧现有校验」的冻结原则冲突 |
 | 解析自然语言判断是否与 SQL 一致 | 明确不做（§7），属冲突检测 ADR |
 
@@ -206,6 +256,8 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 2. 放宽 fail-closed；
 3. 新增直连数据库；
 4. 平台新增策略语义或口径定义。
+
+**tier 不能用来绕过**（第二轮 tier 裁决）：把条目声明为 B 档**不构成例外**，也不改变是否阻断——A + B 全部阻断；tier 变更走的是基线变更双签路径（§3.4），不是 `exceptions.json`。
 
 ---
 
@@ -271,7 +323,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 
 ## 8. 裁决与会签
 
-§8.1 是项目经理 2026-12-26 的裁决与落点；§8.2、§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1 的条目同样未定，不得当作已定。
+§8.1、§8.4 是项目经理 2026-12-26 的裁决与落点；§8.2 是安全与治理工程师 2026-12-26 已定项；§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1、§8.2、§8.4 的条目同样未定，不得当作已定。
 
 ### 8.1 已裁决（项目经理，2026-12-26）
 
@@ -280,7 +332,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 7 | C 档字段（`tables`/`joins`/`column_values`/`name`/`description`）不阻断，只记录 | §1.2 C 档行；§3.3 差异检查表最后一行 |
 | 8 | P1 观察期：两周或 20 个 PR，取先到者；期间只 report 不 block | §5 P1 行与表下的判据段 |
 | 9 | 基线更新审批人：产品负责人与数据架构师双签；`approval_ref` 必须是 ADR 编号或 openspec change 目录，不接受口头批准 | §3.4 新增的双签条目、机器断言第 1 条（引用必须可解析）、评审面条目 |
-| 10 | 冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent；不含 A 档的新增 agent 需产品负责人批准；B 档是否同批冻结由数据架构师定 | §1.2 B 档行；§3.3 新增两行（新 agent 含 A 档 = 失败；不含 A 档 = 需产品负责人批准）；B 档转 §8.3 |
+| 10 | 冻结期不得新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent；不含 A 档的新增 agent 需产品负责人批准；~~B 档是否同批冻结由数据架构师定~~（**已被 §8.4 tier 裁决 1 取代：A + B 全部阻断**） | §1.2 A/B 行；§3.3 新增两行（新 agent 含 A 档 = 失败；只含 B 档 = 失败，需走基线变更审批） |
 | 补充 1 | 冻结期内评测不得以平台侧 `sql_expressions` 作为口径依据 | §1.4 第 1 条 |
 | 补充 2 | 试点评测在 `metric-duckdb` 与身份透传落地后开始；冻结门禁不能替代试点验收 | §1.4 第 2、3 条 |
 
@@ -311,5 +363,15 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 **数据架构师**
 
 1. `instructions` 按行拆条目的粒度是否合适（行内改写会被判为「修改」，需评审）。
-2. **B 档（`example_sql`/`trusted_assets`/`benchmarks`）是否与 A 档同批冻结**（裁决 10 交由数据架构师定；未定前按「仅记录」运行）。
+2. **tier 逐条判定与人工拆的判据**（第二轮 tier 裁决已定形态：字段级默认、`trusted_assets` 逐条判定默认 B 且含度量/聚合/派生口径/时间口径升 A、混合条目整条记 A + `semantic_parts` 声明、门禁不解析 SQL 不自动拆）：**具体拆法（SELECT 列表/聚合 vs WHERE/ORDER BY/LIMIT 的可静态分离判断）由数据架构师负责**。
 3. 与冲突检测 ADR 的边界确认：本门禁只冻结「条目集合不增长」，不代替语义一致性判断。
+
+### 8.4 已裁决（项目经理，2026-12-26，第二轮：tier 判据）
+
+| tier 裁决 | 内容 | 落点 |
+|---|---|---|
+| 1 | **tier 只决定迁移义务与审批路径，不决定门禁是否阻断**：**A + B 全部阻断**（新增=失败、修改=失败、删除=允许），冻结范围不因 tier 变化而放宽 | §1.1 目标段末；§1.2 表头段与「阻断」列；§3.3 差异检查表前两行 |
+| 2 | **字段级默认 + `trusted_assets` 逐条判定**：`sql_expressions`/`synonyms`/`instructions` 默认 A；`example_sql`/`benchmarks` 默认 B；`trusted_assets` 逐条判定、默认 B，含度量/聚合/派生口径/时间口径的条目升 A。**tier 变更视为基线变更**，需双签并在基线 diff 可见；门禁只校验 tier 声明存在且未被无声下调，不校验语义正确性 | §1.2 tier 表；§1.5；§3.2 基线示例与 tier 字段段；§3.3 tier 两行；§3.4 机器断言第 4 条 |
+| 3 | **混合条目**：整条记 A 档 + `semantic_parts` 声明为主；**门禁不解析 SQL、不做自动拆**；允许数据架构师在 SQL 可静态分离时人工拆并双签（SELECT 列表/聚合 vs WHERE/ORDER BY/LIMIT），拆法由他负责 | §1.5 混合条目段；§3.2 基线示例 `trusted_assets.top_customers`；§3.8 段末（tier 不能绕过例外）；§8.3 数据架构师第 2 项 |
+
+**tier 术语以本草案为准**：A 档＝指标语义、B 档＝示例与评测资产、C 档＝只记录，判据是「是否决定数字怎么算」（§1.2）。`docs/PROJECT.md` 只保留判据一句并引用本文件，**不在 PROJECT.md 展开 tier 术语、`semantic_parts` 与审批路径**（该句由数据架构师给定、由项目经理派 worker 修改，本轮不改 `docs/PROJECT.md`）。
