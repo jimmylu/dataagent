@@ -296,7 +296,9 @@ describe('Agent 构建器：新建与删除', () => {
     expect(within(table).queryByRole('button', { name: '销售分析' })).not.toBeInTheDocument();
     expect(stub.count(isDelete(DEFINITION_PATH))).toBe(1);
     expect(within(table).getByRole('button', { name: '退货分析' })).toBeInTheDocument();
-    expect((router.state.location.search as { id?: string }).id).toBeUndefined();
+    await waitFor(() =>
+      expect((router.state.location.search as { id?: string }).id).toBeUndefined(),
+    );
   });
 });
 
