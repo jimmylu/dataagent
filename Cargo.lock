@@ -2330,7 +2330,7 @@ dependencies = [
  "metric-interop",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tokio",
  "tower",
  "uuid",
@@ -2344,7 +2344,7 @@ dependencies = [
  "metric-db-host",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tokio",
  "tokio-postgres",
  "uuid",
@@ -2438,7 +2438,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "tokio",
 ]
 

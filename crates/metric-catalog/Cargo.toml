@@ -11,7 +11,7 @@ metric-db-host = { path = "../metric-db-host" }
 metric-compiler = { path = "../metric-compiler" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 tokio = { workspace = true, features = ["sync", "time"] }
 tokio-postgres = "0.7.18"
 uuid = { version = "=1.29.3", features = ["v4"] }
