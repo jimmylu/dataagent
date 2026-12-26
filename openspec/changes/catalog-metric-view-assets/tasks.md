@@ -17,21 +17,22 @@
 ## 1. 会签与裁决（[无依赖]，阻塞相关切片）
 
 - [ ] 1.1 O1 会签：不可见资产详情返回 403 还是 404、血缘中不可见资产的呈现方式（安全与治理工程师）。验证：结论写入 `design.md` 的 O1，S2 与 S4 的对应任务按结论实现。
-- [ ] 1.2 O7 落实：`instructions` 过渡期整字段只读；逐个 Agent 把口径规则迁为 metric_view 引用后解冻，解冻由产品负责人确认（产品侧已裁决，待数据架构师会签）。验证：S1 按结论实现整字段只读；解冻前有产品负责人的确认记录。
+- [ ] 1.2 O7 落实：`instructions` 过渡期整字段只读；解冻顺序由 ADR-009 或迁移计划写明，解冻由产品负责人确认（产品侧已裁决，待数据架构师会签）。验证：S1 按结论实现整字段只读；解冻前有产品负责人的确认记录。
 - [ ] 1.3 O2 落实：显示名目标态由后端在口径结构里提供、随版本走，平台不维护映射表；过渡期若后端模型短期不能扩，平台侧映射表只含「后端限定名 → 显示名」，后端限定名或版本变化即失效（产品侧已裁决，待数据架构师会签）。验证：S3 按结论实现，会签结论写入 `design.md` 的 O2。
 - [ ] 1.4 O3 裁决：平台引用 metric_view 是否固定版本（数据架构师）。验证：结论写入 `design.md` 的 O3，S7 按结论实现。
 - [ ] 1.5 O4 落实：已确认语义差异的清单、判定方式与标记来源，另立 ADR 的时间点（数据架构师）。验证：ADR 立项记录或时间点写入 `design.md` 的 O4。
 - [ ] 1.6 O10 落实：跨层合同草案，说明能力需求 C1—C8 分别由后端哪些入口提供（数据架构师）。验证：合同草案可被 S2—S6 引用，且不含平台侧实现。
 - [ ] 1.7 O6、O8、O11、O12、O13 产品侧结论已写入 `design.md`（2026-12-26），O12 待数据架构师会签，O13 不阻塞本变更。验证：S2 与 S6 按结论实现；O12 的三条判定由评测与质量工程师做成回归。
 - [ ] 1.8 O14、O15、O16 落实：过渡期目录只做来源标注，不设身份白名单与拒绝访问（O14，待安全与治理工程师会签）；自然语言口径说明由后端在口径结构里提供、允许为空，后端只给表达式时 Genie One 答案显示「口径说明未提供」（O15，待数据架构师会签）；Genie One 的口径来源以视图内口径卡片展示，卡片提供「查看完整口径」入口（O16）。验证：S2 与 S6 按结论实现，会签结论写入 `design.md` 对应条目。
+- [ ] 1.9 O17 裁决：`knowledge_store.joins` 与 `knowledge_store.column_values` 是否也按字段整体冻结（数据架构师，已提请确认）。验证：结论写入 `design.md` 的 O17；裁决前 S1 暂按现状保留这两个字段可编辑。
 
 ## 2. S1 平台侧口径定义冻结（[无依赖]）→ MV-A5
 
-- [ ] 2.1 动作层拒绝口径字段的写入：`agent.set_knowledge` 的 `sql_expressions`、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save` 中与已保存定义不同的口径字段，以及 `instructions`（过渡期整字段只读，O7 结论）。验证：`uv run pytest` 覆盖每条写路径各一条被拒用例，且口径字段未变时保存仍成功。
-- [ ] 2.2 直接写存储的草稿路由拒绝口径字段变更。验证：`uv run pytest` 有一条草稿路由被拒用例。
-- [ ] 2.3 前端口径字段只读并说明原因（`web/src/features/agents/knowledge-section.tsx`、`definition-form.tsx`）。验证：`cd web && pnpm test` 断言字段不可编辑且显示说明。
-- [ ] 2.4 被拒写入进入审计，含动作与所针对的资源。验证：`uv run pytest` 断言审计新增失败记录。
-- [ ] 2.5 已有口径内容保留可读，不被删除。验证：`uv run pytest` 断言打开已有定义时口径字段仍可见。
+- [ ] 2.1 动作层拒绝六个被冻结字段的写入（`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`）：`agent.set_knowledge` 的 `sql_expressions` 与 `synonyms`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save` 中与已保存定义不同的被冻结字段。验证：`uv run pytest` 覆盖每条写路径至少一条、每个被冻结字段至少一条被拒用例，且被冻结字段未变时保存仍成功。
+- [ ] 2.2 直接写存储的草稿路由拒绝六个被冻结字段的变更。验证：`uv run pytest` 每个被冻结字段各有一条草稿路由被拒用例。
+- [ ] 2.3 前端六个被冻结字段只读并说明原因（`web/src/features/agents/knowledge-section.tsx`、`definition-form.tsx`）。验证：`cd web && pnpm test` 断言每个被冻结字段不可编辑且显示说明。
+- [ ] 2.4 被冻结字段的写入被拒进入审计，含动作与所针对的资源。验证：`uv run pytest` 断言审计新增失败记录。
+- [ ] 2.5 已有被冻结字段的内容保留可读，不被删除。验证：`uv run pytest` 断言打开已有定义时六个被冻结字段仍可见。
 
 ## 3. S2 目录资产模型、数据来源与身份过滤（[合同] + [身份]）→ MV-A1、MV-A3、MV-A7
 

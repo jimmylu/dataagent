@@ -10,8 +10,8 @@
 - 后端已有 metric view YAML（Spark metric view 0.1 结构：维度、度量、来源、filter）、编译、版本、发布与血缘；后端**没有**「读已发布模型口径结构的只读端点」（任务输入已核实；若数据架构师确认现有只读入口已能提供口径结构，该需求降为「对平台开放」）。
 - 后端名称限小写 ASCII 1—63 字节（`crates/metric-compiler/src/definition.rs` 的 `MAX_NAME_BYTES`、`crates/metric-catalog/src/lib.rs` 的名称长度校验）；平台侧用中文名。
 - 平台侧 `agents/*/agent.yaml` 的 `knowledge_store.sql_expressions`、`instructions` 里的口径规则、`trusted_assets` 事实上参与了口径定义（`src/genie/semantic/context.py` 把 `sql_expressions` 渲染为「指标定义」）。
-- 平台侧能写这些字段的路径不止一条：`agent.set_knowledge`（`src/genie/actions/agents.py`）、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save`（接收完整定义）、以及直接写存储的草稿路由 `PUT /api/v1/agent-definitions/{agent_id}/draft`（`src/genie/api/routers/agents.py`）；前端编辑在 `web/src/features/agents/knowledge-section.tsx` 与 `definition-form.tsx`。项目经理裁定的「`agent.set_knowledge` 与前端该字段编辑禁用」不足以覆盖全部写路径，本设计按「所有写入路径」写。
-- 依据：[ADR-007](../../../docs/decisions/007-process-and-mode-boundaries.md)（决策 3 身份透传、决策 4 过渡期条款、决策 5 口径权威与元数据边界）、ADR-008（动作归属与「动作不得直连数据库」，本地分支 `jimmylu/docs-action-ownership-adr`，未合入）、`docs/PROJECT.md`（产品布局、产品约束、过渡期约束、目标边界）。
+- 平台侧能写这些字段的路径不止一条：`agent.set_knowledge`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save`（接收完整定义）（`src/genie/actions/agents.py`）、以及直接写存储的草稿路由 `PUT /api/v1/agent-definitions/{agent_id}/draft`（`src/genie/api/routers/agents.py`）；前端编辑在 `web/src/features/agents/knowledge-section.tsx` 与 `definition-form.tsx`。项目经理裁定的「`agent.set_knowledge` 与前端该字段编辑禁用」不足以覆盖全部写路径，本设计按「所有写入路径」写。
+- 依据：[ADR-007](../../../docs/decisions/007-process-and-mode-boundaries.md)（决策 3 身份透传、决策 4 过渡期条款、决策 5 口径权威与元数据边界；决策 5 按分支 `jimmylu/docs-action-ownership-adr` 的提交 4a3a121 修订，未合入）、ADR-008（动作归属与「动作不得直连数据库」，同一分支，未合入）、`docs/PROJECT.md`（产品布局、产品约束、过渡期约束、目标边界）。
 
 已定且本设计不再讨论的：目录只保留两类资产；metric_view 定位等同 genie ontology；口径定义、版本与裁决唯一在后端；装配与提示词注入可在智能体与平台层；平台不得另建口径定义、不得把后端资产复制成权威；Genie One 视图零 SQL；已确认的语义差异必须可见；后端不开任意多表临时 SQL，智能体路径只给受管查询工具，自由 SQL 留在 SQL 工作区由人写；身份透传切片同时交付策略模型，`end_user` 与 `actor` 分离。
 
@@ -99,11 +99,13 @@
 
 ### 7. 平台侧口径定义冻结
 
-- 属指标语义、因而冻结的字段：`knowledge_store.sql_expressions`、`instructions` 里的口径规则、`trusted_assets`。
+- **冻结按字段执行，口径归属按内容判定**（来源：ADR-007 决策 5 修订，提交 4a3a121，未合入）。过渡期按字段整体冻结为不新增、不修改的字段：`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`；不等口径归属裁决。口径归属、冲突检测、提示方式、名称映射与版本协商由 ADR-009 裁定。
+- 是否构成指标语义按内容判定、不按字段名：决定「一个数字怎么算出来」的内容（度量、聚合、派生口径、时间口径、来源与过滤口径）是指标语义，权威在后端已发布模型；术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序属说明性上下文。同一字段可以同时含两类内容。
 - 收敛为引用而非删除：已有内容保留、可读，不批量删除；不得新增或修改。
-- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions`、`agent.add_trusted_asset`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。
+- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions` 与 `synonyms`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。
 - Agent 定义新增对 metric_view 的引用（后端限定名 + 版本），引用在目录里可跳转；引用字段的具体形态由平台层实现切片定。
-- `instructions` 是自由文本，「哪些条目是口径规则」机器不可判定：按 O7 的产品侧结论（待数据架构师会签），过渡期整字段只读；逐个 Agent 把口径规则迁为 metric_view 引用后解冻，解冻由产品负责人确认。
+- `instructions` 是自由文本，「哪些条目是口径规则」机器不可判定：O7 的产品侧结论（整字段只读）与 ADR-007 决策 5 的修订一致，修订把同样的按字段冻结扩到 `synonyms`、`example_sql`、`benchmarks`。解冻顺序由 ADR-009 或迁移计划写明，解冻由产品负责人确认。
+- `knowledge_store.joins` 与 `knowledge_store.column_values` 是否也按字段冻结尚未裁决（O17），本轮不改，暂按现状保留。
 
 ### 8. 过渡期与冻结
 
@@ -115,7 +117,7 @@
 
 ### 9. 文档待补（不改文件，交项目经理的文档 worker）
 
-- `docs/PROJECT.md`「过渡期约束」：补一条「平台侧口径定义冻结」——`sql_expressions`、`instructions` 里的口径规则、`trusted_assets` 属指标语义，收敛为引用，新增能力走 `openspec/changes/catalog-metric-view-assets`。
+- `docs/PROJECT.md`「过渡期约束」：补一条「平台侧口径定义冻结」——`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks` 过渡期按字段整体冻结为不新增、不修改，不等口径归属裁决；口径归属按内容判定，裁定在 ADR-009；新增能力走 `openspec/changes/catalog-metric-view-assets`。
 - `docs/PROJECT.md`「产品约束」：补「目录数据只能来自后端 HTTP 合同；过渡期内本地演示数据必须标注来源」。
 - `docs/PROJECT.md`「切片状态与验证记录」：目录现状从「只有 tables」更新为「两类资产，metric_view 待跨层合同」，并引用本变更的验收 ID。
 - ADR-007 决策 5 的「冲突检测、提示方式与版本协商另立 ADR」：本变更只写产品侧要求，不替代该 ADR。
@@ -155,20 +157,21 @@
 | O10 | 跨层合同细节：路径、错误体、身份头、版本协商、`end_user` 与 `actor` 的映射 | 数据架构师 | 开放 | 阶段 1—3 全部 |
 | O11 | Genie One 视图里口径说明的呈现粒度（自然语言说明还是含表达式） | 产品负责人 | 产品侧已裁决 | 答案呈现；不阻塞目录 |
 | O12 | 「metric view 口径一致」的判定方式（同一问题经不同入口得到同一口径） | 产品负责人（已裁决）+ 数据架构师会签 | 产品侧已裁决，待会签 | 试点验收，不阻塞本变更 |
-| O13 | 智能体路径只给受管查询工具后，示例 SQL 与基准题的「期望 SQL」怎么改 | 产品负责人 + 智能体研发专家 + 评测与质量工程师 | 产品侧已裁决 | 不阻塞本变更 |
+| O13 | 智能体路径只给受管查询工具后，示例 SQL 与基准题的「期望 SQL」怎么改 | 产品负责人 + 智能体研发专家 + 评测与质量工程师 | 产品侧已裁决；落地受 ADR-009 解冻顺序约束 | 不阻塞本变更；落地等 ADR-009 解冻 |
 | O14 | 过渡期目录「不对试点用户开放」的落地方式（入口不可用、拒绝访问还是按身份白名单） | 产品负责人（已裁决）+ 安全与治理工程师会签 | 产品侧已裁决，待会签 | 不阻塞本变更 |
 | O15 | Genie One 答案里的自然语言口径说明由谁提供；后端只给表达式时的呈现 | 产品负责人（已裁决）+ 数据架构师会签 | 产品侧已裁决，待会签 | 答案呈现；不阻塞目录 |
 | O16 | Genie One 用户点击口径来源后，metric_view 详情在哪里展示：跨视图进入 Analytics and AI 视图的目录详情，还是在 Genie One 视图内提供不含表达式的口径详情 | 产品负责人 | 产品侧已裁决 | 答案里的跳转；不阻塞目录 |
+| O17 | `knowledge_store.joins` 与 `knowledge_store.column_values` 是否也按字段整体冻结 | 数据架构师（已提请确认） | 开放 | 不阻塞本变更；暂按现状保留 |
 
 ### 产品侧结论（2026-12-26）
 
 - **O2 显示名映射**（待数据架构师会签）：目标态归后端——后端在口径结构里提供显示名/描述，随版本走，平台不维护映射表。过渡期若后端模型短期不能扩，允许平台侧映射表，但只含「后端限定名 → 显示名」，不得含口径结构，后端限定名或版本变化即失效。理由：显示名属知识上下文，平台侧映射表是可漂移的第二份数据。
 - **O6 双视图**：Genie Agent 会话（专家 Agent 的对话）归 Analytics and AI 视图，不零 SQL（Agent 构建与调试场景）；Genie One 视图只有问数，零 SQL。两个视图的智能体路径都只使用受管查询工具；Genie Agent 会话显示的 SQL 是后端生成的受管查询 SQL。
-- **O7 `instructions` 冻结**（待数据架构师会签）：过渡期整字段只读（现在无法机器判定哪些条目是口径规则）；逐个 Agent 把口径规则迁为 metric_view 引用后解冻，解冻由产品负责人确认。理由：过渡期平台只作演示，整字段冻结的代价可接受；部分冻结不可判定，会形同虚设。
+- **O7 `instructions` 冻结**（待数据架构师会签）：过渡期整字段只读（现在无法机器判定哪些条目是口径规则）；逐个 Agent 把口径规则迁为 metric_view 引用后解冻，解冻由产品负责人确认。理由：过渡期平台只作演示，整字段冻结的代价可接受；部分冻结不可判定，会形同虚设。ADR-007 决策 5 修订后，按字段整体冻结扩到六个字段（见决策 7），解冻顺序由 ADR-009 或迁移计划写明。
 - **O8 过渡期目录**：保留本地演示 `tables`，但必须标注「本地演示数据、非后端权威、不作为口径依据」；`metric_view` 不出现并说明原因；过渡期不存在试点用户（试点在身份透传与 `metric-duckdb` 两个切片落地后才开始），不另设门禁（O14）。
 - **O11 口径说明粒度**：Genie One 答案给自然语言口径说明 + metric_view 名与版本，不含表达式；表达式只在 Analytics and AI 视图的 metric_view 详情里展示。
 - **O12 口径一致的判定**（待数据架构师会签）：三条同时成立——(1) 每条答案与查询记录带 metric_view 名 + 版本；(2) 同一版本下同一查询条件经不同入口（Genie One 问数、SQL 工作区受管查询、仪表盘）结果一致；(3) 平台侧不存在第二份口径定义（写入路径拒绝，且平台代码里没有口径计算）。建议评测与质量工程师做成回归。
-- **O13 示例 SQL 与基准题**：基准题的期望改为「期望口径来源（metric_view 名 + 版本）+ 期望结果」，示例 SQL 改为受管查询示例。裁决人：产品负责人 + 智能体研发专家 + 评测与质量工程师；不阻塞本变更。
+- **O13 示例 SQL 与基准题**：基准题的期望改为「期望口径来源（metric_view 名 + 版本）+ 期望结果」，示例 SQL 改为受管查询示例。裁决人：产品负责人 + 智能体研发专家 + 评测与质量工程师；不阻塞本变更。状态：产品侧已裁决；落地受 ADR-009 解冻顺序约束——`example_sql` 与 `benchmarks` 过渡期整体只读，O13 的改造要等 ADR-009 裁定后解冻才能落地。60 题评测集若放在 `agent.yaml` 的 `benchmarks`，解冻顺序要在 ADR-009 或迁移计划里写明。
 - **O14 过渡期目录「不对试点用户开放」的落地方式**（待安全与治理工程师会签）：不做身份白名单、不做拒绝访问。理由：试点在身份透传与 `metric-duckdb` 两个切片落地后才开始，过渡期不存在试点用户；唯一必需的是页面标注「本地演示数据、非后端权威、不作为口径依据」。
 - **O15 Genie One 答案里自然语言口径说明的来源**（待数据架构师会签）：自然语言口径说明由后端在口径结构里提供（把 C2 扩成「维度、度量、来源、filter 及各自的自然语言口径说明，说明允许为空」）；平台不得把表达式转述成自然语言，模型也不得生成口径说明。后端只给表达式时，Genie One 答案显示「口径说明未提供」+ metric_view 名与版本 + 跳转入口，不展示表达式。
 - **O16 Genie One 用户点击口径来源后详情在哪里展示**：在 Genie One 视图内提供「口径卡片」——自然语言说明、维度与度量名称列表、版本、语义差异提示，不含表达式；不跨视图跳转。卡片上提供「查看完整口径」入口，有权限的用户跳到 Analytics and AI 视图的目录详情。
