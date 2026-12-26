@@ -80,13 +80,54 @@ URL：`/genie/rooms/<roomId>?o=<workspaceId>`（owner 的 agent：`01f1e9a6c4451
 - 每条示例有 `Edit example` 铅笔。
 - 事实：示例 SQL 里直接写 `samples.bakehouse.sales_transactions` 物理表，**没有**用 metric view 的 `MEASURE()` 写法（owner 的示例是手写的普通聚合 SQL）。
 
-### 1.3 问数答案呈现（待补）
+### 1.3 问数答案呈现（事实，来自 Monitor → Question history 里一条已完成的两轮会话）
 
-### 1.4 答不了 / 歧义问题（待补）
+会话详情在右侧抽屉打开（URL 参数 `&mc=<conversationId>`），顶部 `Go to conversation` / `Delete conversation`（未点）/ 关闭。一条会话由多个 `Human message` + `Genie response` 组成（追问在同一会话内追加）。
+
+**Human message**：`Copy link`、`Delete`（未点）。
+
+**Genie response** 的结构（自上而下）：
+1. `Thought process`（默认折叠，折叠时副标题 `Calculated an answer based on these steps`）。展开后有三段：
+   - 一句对问题意图的复述（自然语言）；
+   - `Found relevant data` + 命中的资产名（本次是两张表名）；
+   - `Calculated an answer based on these steps` + **编号步骤列表**（每步一句自然语言，如「计算每个产品线的总销售金额作为营收」）。
+   - 事实：推理过程展示的是**自然语言步骤**，不是 SQL；命中的数据资产会显式列出。
+2. 自然语言答案正文（Markdown，支持项目符号列表；owner 的 agent 按 instructions 要求用中文作答）。
+3. **结果表卡片**：标题 `Result table (300 rows)`；动作 `Download all rows (up to 1GB)`、`Add to dashboard`、`Show code` / `Hide code`、`Response actions`（⋮，未展开）、`Collapse table`。表格带行号、列排序图标、横向滚动。
+4. **Show code**：在表格上方展开一个**可编辑的 SQL 代码编辑器**（`Chat response SQL query`，带行号、语法高亮）+ 右下 `Run` 按钮（未点）。
+   - 事实（关键）：对 metric view 提问时，Genie 生成的 SQL 是 `MEASURE(`total_revenue`) AS `total_revenue`` `FROM `lakewatch`.`default`.`sales_transactions_metric_view``（CTE 里按维度 GROUP BY，再与维度表 join）。**Genie 消费 metric view 的方式就是 `MEASURE()`**，不是自己写聚合。
+5. **可视化卡片**：自动生成图表（Vega 渲染，accessibility 节点名 `Vega visualization`），标题可编辑（`editable widget title`），动作 `Download as PNG`、`Add to dashboard`、`Edit visualization`。owner 这条会话里两张图分别是按客户名的柱状图和按客户 ID 的面积图。
+6. **反馈行**：`Yes` / `No`（点赞/点踩开关）、`Request Review`、`Diagnose with Genie Code`。
+   - 事实：点踩之外还有「请求人工复核」与「用 Genie Code 诊断」两个动作——把答错的会话直接送进诊断/优化闭环。
+
+**没有看到的**：答案里没有单独的「口径说明」区块（口径只在 Thought process 的步骤与自然语言正文里）；没有「追问建议」chips（未验证，可能在 Chat 视图里）；置信度/不确定性提示未见到。
+
+### 1.4 答不了 / 歧义问题（部分事实）
+
+- 事实：owner 的 instructions 里专门写了「数据限制（重要）」一节，规定「无法计算毛利率、利润率」这类问题要**明确说明数据不支持并主动提供最接近的替代口径**（结构事实，原文不抄）。说明 Genie 本身没有「拒答/澄清」的结构化机制，拒答策略靠人写 instructions。
+- 事实：Monitor → Question history 的筛选器里有 `Status`（状态图标有 `Completed`），推断存在失败/未完成状态；`Request` 列与 `Request Review` 动作对应「请求复核」。
+- 未验证：Genie 遇到歧义问题时是否反问澄清；答错时的原文呈现；`Status` 的枚举值。
+
 
 ### 1.5 权限角色（待补）
 
-### 1.6 评测 / 基准 / 监控（待补）
+### 1.6 评测 / 基准 / 监控（事实）
+
+**Agent Overview**（URL 参数 `&sp=overview`；按钮上直接带进度：`Evaluation, 67% complete, recommended actions available`）
+- 三段进度条 **Agent trust phases**：`Prepare context` → `Evaluation` → `Ready`。
+  - Prepare context：`Your agent has minimal context. Add instructions and examples to your agent.` 门槛：`Add agent context (instructions, SQL examples, etc.)`。推荐动作：`Assisted agent setup`、`Add representative benchmarks`。
+  - Evaluation：`Continue editing context to improve accuracy on your benchmarks.` 门槛两条：`Add at least 5 benchmarks: 5 saved.`（已过）、`Reach 80% benchmark accuracy: No full run yet. A run on Nov 30, 2026 covered 1 of 5 benchmarks`（未过）。推荐动作：`Assisted agent optimization`、`Add more representative benchmarks`（Optional）。
+  - Ready：`Your agent is ready to share with other users. Monitor usage to add benchmarks and context.` 推荐动作：`Assisted monitoring review`、`Run assisted optimization on new benchmarks`。
+- 事实：**Databricks 的「可分享」门槛是 ≥5 道基准题 + 基准准确率 ≥80%**（我们的试点门槛是 60 题 ≥90%，更严）。
+- 事实：平台提供三个「Assisted …」向导（setup / optimization / monitoring review），都带 `Start` 按钮（未点，属会改对象的操作）。
+
+**Monitor**（URL `/genie/rooms/<id>/monitoring`，面包屑 `<agent 名> / Monitoring`）
+- `Activity digest`：日期范围选择（起止日期 + `Select a dynamic value` 动态值）、`Compared with <上一周期>` 对比文案、四个指标卡：**Total questions / Unique users / Thumbs up / Thumbs down**，每个带环比（`No change`）。
+- `Question history`（文案：`History of the activities within your agent. Understand the errors, feedback, and results the agent is returning.`）：日期范围 + 筛选 `Conversation type` / `Rating` / `Request` / `User` / `Status`；表格列 `Question`（带状态图标 `Completed`）/ `Type`（值有 `Chat`、`Agent`）/ `Rating` / `Request` / `Comment` / `User` / `Created`；分页 `50 / page`。
+  - `Type` 出现 `Chat` 与 `Agent` 两种，推断分别对应「在 space 内对话」与「经由 Agent 入口（如 Genie One）提问」，未验证。
+- 点问题行打开会话抽屉（见 1.3）。
+
+**Benchmark**（见下，待补）
 
 ## 2. Genie Agents
 
