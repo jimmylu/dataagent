@@ -4,9 +4,10 @@
 > 基线：本工作区 `jimmylu/docs-spec-drafts-data` @ `5412fa8`（Merge PR #7）。
 > 现状来源：`/tmp/platform-metricview-gate-report.md` 第 7 节（已核实）；本文引用的 `文件:行号` 均在本基线复核过。
 > 写法约定：**【事实】**＝本基线代码直接读到；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定，不在本草案里替 owner 决定；**【已裁决】**＝项目经理 2026-12-26 已定（见 §7.1）；**【已定（安全侧）】**＝安全与治理工程师 2026-12-26 已定（见 §7.2）；**【待会签】**＝仍待安全与治理工程师或数据架构师会签（见 §7.3）。
-> 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007，草案）、`docs/PROJECT.md`、`specs/063-catalog-acceptance/spec.md`（H6305）、同批草案 `docs/agent/security/audit-unification-draft.md`（安全与治理工程师，字段模型 §4.1）、`docs/agent/security/authz-freeze-retire-draft.md`。
+> 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007，草案）、`docs/PROJECT.md`、`specs/063-catalog-acceptance/spec.md`（H6305）、**安全侧交付物（未入库）**：审计统一草案与授权冻结退役草案（安全与治理工程师主笔，**路径待入库**；本文只引用其结论，不代写、不搬运）。
 > 修订记录：2026-12-26 按**项目经理裁决**修订（裁决 1—6 落到 §3.1 字段表、§3.2、§3.3、§3.4、§4.1、§6.1、§6.3、§6.4、§7.1）。裁决 7—10 与两条补充落在同批的 `docs/agent/specs/2026-12-26-metric-definition-freeze-gate-draft.md`。**仍待安全与治理工程师、数据架构师会签的项保留为待会签，见 §7.2、§7.3。**
 > 修订记录（第二轮）：2026-12-26 吸收**安全与治理工程师的 9 项安全要求 + H6305 命名检查**（落到 §3.1 新增字段、§3.3、§3.4 迁移记录、§3.5、§4.3、§4.4、§5.2、§5.3、§5.4、§5.5、§6.1、§6.2、§7.2）。**仍待会签项见 §7.3。** 安全侧后续独立交付 `config/audit/event-vocabulary.json`，本文只引用、不代写内容。
+> 修订记录（第三轮）：2026-12-26 按**数据架构师的 5 项语义裁决与两条必改**修订（对应冻结门禁草案的第四轮）。裁决 1（`metric_source` 五取值、`authoritative` 规则、冻结按字段 / 口径归属按内容）落到 §3.1、§3.4、新增 §3.6、§4.1；裁决 2（`asset.version` 后端权威、`version_source` 三取值含 `backend_partial`、新增 `query_id` 与 `action`、`error_code` 举例、`sql_ref.asset_ref` 轻量引用）落到 §2、§3.1、§3.4、§3.6、§5.2、§5.3；裁决 5（与 ADR-009 的边界）落到 §8。**必改二**：本文引用的两份安全侧草案在本分支不存在，已改为「安全侧交付物（未入库），路径待入库」，**不代写、不从别处搬运**（第 6 行、§3.3、§8）。§7.3 的数据架构师项相应缩减。**双签口径不变**：产品负责人 + 数据架构师（项目经理裁定）。
 
 ---
 
@@ -24,6 +25,7 @@
 | 8 | 最小可行实现顺序里 1—6 步纯平台侧可独立落地；后端加列、跨层透传属于后端切片，需与安全会签同批 | 建议 |
 | 9 | 已按项目经理 2026-12-26 裁决修订：版本策略、权威面、MVP 排期、correlation id 走方案 B、`actor` 本轮不改名、平台资产版本本轮不补齐；已裁决项见 §7.1，版本与迁移规则见 §3.4 | 已裁决 |
 | 10 | 已吸收安全与治理工程师 2026-12-26 的 9 项安全要求与 H6305 命名检查：指纹用 HMAC-SHA256 + 每部署密钥、L1 留存边界与 30/180 天、拒绝事件不带对象全名、身份切换 `session_ref`/`session_source`、`header-demo` 落 `end_user` 的四条与机器不变式、审计写入可靠性三类、`/metrics` 管理监听与日志分离、词表与机器不变式、422/401/403/5xx 进审计；已定项见 §7.2 | 已定（安全侧） |
+| 11 | 已按数据架构师 2026-12-26 的语义裁决修订：`metric_source` 五取值与「唯一权威 = `backend_published_model` + `asset.version` 齐备」、`unknown` 不得与 `authoritative: true` 并存、退役后两个平台取值必须为 0 事件但**不得删枚举**；`asset.version` 产生方改为后端权威、平台恒填 `version_source: missing` 且不得自造版本、新增 `version_source: backend_partial`；字段表补 `query_id` 与 `action`；`error_code` 保留后端实际错误码；`sql_ref.asset_ref` 明确为轻量引用、不得用于 L2 口径解释；规则见 §3.6 | 已裁决（数据架构师） |
 
 ---
 
@@ -47,8 +49,8 @@
 | correlation id | 无（`src`、`tests` 全量搜索 `trace_id`、`correlation`、`request_id`、`x-request-id` 零命中） | 无；受管查询有 `query_id`（执行 id），`/v1/compile` 无 id |
 | 最终用户身份 | 有：`X-User-Id`（`src/genie/api/common.py:148-157`），自述 demo 级（`src/genie/api/app.py:76`） | 无：`actor` 来自目录身份配置；查询路由只认单一共享 Bearer（`docs/PROJECT.md:66`） |
 | 执行者 | `actor.kind ∈ {user, genie-code}`（`src/genie/policy/identity.py:8`） | `metric.events.actor`（工作区身份名） |
-| 资产名 | 部分：`agent_id`、`SqlCall.asset`（`src/genie/session/events.py:34-40`）、审计 `resource` | 有：`name`、`source_id`（`crates/metric-catalog/governance.sql:17-22`） |
-| 资产版本 | 无：`AgentDefinition` 无 version（`src/genie/agents/definition.py:57-66`）；`AgentStore._write` 原地覆写（`src/genie/agents/store.py:97-104`）；`AgentRegistry.put` 原地替换（`src/genie/agents/registry.py:28-31`） | 有：`revision`、`publication`、`source_version`、`binding_version` |
+| 资产名 | 部分：`agent_id`、`SqlCall.asset`（`src/genie/session/events.py:34-40`）、审计 `resource` | 有：`name`（`crates/metric-catalog/governance.sql:17-22`） |
+| 资产版本 | 无：`AgentDefinition` 无 version（`src/genie/agents/definition.py:57-66`）；`AgentStore._write` 原地覆写（`src/genie/agents/store.py:97-104`）；`AgentRegistry.put` 原地替换（`src/genie/agents/registry.py:28-31`） | 有**五元组**：`revision`、`publication`、`source_id`、`source_version`、`binding_version`（**数据架构师裁决 2**：`source_id` **属版本**，不再归类为资产名） |
 | 耗时 | 有：`elapsed_ms`（`src/genie/actions/sql.py:88-97`） | 有：`duration_ms`（`governance.sql` 默认事务内耗时；`record_failure` 传请求总耗时，`crates/metric-catalog/src/store/managed/governance.rs:393-411`） |
 | 结果 | `result ∈ {success, failure}`（`src/genie/workspace/audit.py:15`）；查询历史另有 `status ∈ {succeeded, rejected, failed}` | `outcome` 混装结果（`accepted`/`success`）与错误码（`FORBIDDEN`/`RESOURCE_LIMIT`/…），`governance.rs:210-224,393-411` |
 | 行数 / 字节 | 行数有（`row_count`）；字节无 | 行数、字节上限有（`max_rows` / `max_bytes`），超限以 `ROW_LIMIT` / `BYTE_LIMIT` 失败而非截断（`crates/metric-api/src/catalog/managed.rs:157`） |
@@ -74,20 +76,22 @@
 | `clock` | enum `app`/`db` | 必填 | 两侧各自 | 现状即各自的值；统一后仍保留，用于跨层时间对齐时的误差判断 |
 | `correlation_id` | string（canonical UUID v4） | 必填（目标态） | 平台入口生成，后端只接收 | **已裁决（裁决 4）**：过渡期平台侧自生成并标 `correlation_source: platform`；后端接不到就填 `null` 并标 `correlation_source: absent`。**不得用受管查询路径 id 顶替**（方案 A 否决，见 §6.3） |
 | `correlation_source` | enum `client`/`platform`/`absent` | 必填 | 两侧各自 | **已裁决（裁决 4）**：过渡期平台事件写 `platform`；缺失显式标注 `absent`，不静默留空。原草案的 `backend-query-id` 取值随方案 A 否决而移除（v0 调整记录见 §3.4） |
+| `query_id` | string（canonical UUID v4）或 null | 必填（数据访问类） | 后端（权威） | **数据架构师裁决 2**：后端执行 id（受管查询路径 id，强制 v4 + RFC4122 + `to_string() == raw`）；平台过渡期填 `null`。**没有它 correlation 与执行无法关联**（裁决 4 的方案 B 要求两者分离） |
+| `action` | string | 必填 | 两侧各自 | **数据架构师裁决 2**：来源动作原值（平台点分动作名如 `sql.run`；后端 `metric.events.action` 如 `run`/`cancel`/`recover`/`publish`/`revoke`）。`event_type` 由它映射而来，**两者都要留**，否则跨层无法把事件对回原始动作。**约束**：`action` 原值不得进后端审计序列化输出（平台动作名含 H6305 黑名单子串 `definition`，见 §5.5 末段、§7.3 第 8 项） |
 | `event_type` | enum（见 §4） | 必填 | 两侧各自 | 平台：由 `action` 映射（`sql.run` → `product.action.invoked`）；后端：由 `action` 映射（`run`/`cancel`/`recover`/`publish`/`revoke`） |
 | `end_user` | object `{id, auth}` | 必填 | 平台（权威） | 平台：`{id: <X-User-Id>, auth: "header-demo"}`（**安全要求 5**：`header-demo` 期间允许落 `end_user`，但 `auth` 必须标未认证）；后端：过渡期填 `null` 且 `end_user_source: "absent"`，不得用共享 Bearer 或目录身份冒充（ADR-007 决策 3）。机器不变式见 §3.5 |
 | `end_user_source` | enum `sso`/`header-demo`/`cli`/`absent` | 必填 | 两侧各自 | 现状平台 `header-demo`、CLI `cli`、后端 `absent`。**安全要求 5**：消费者必须先判 `end_user_source == "sso"` 才能当已认证身份；治理页显示来源并标「未认证」 |
 | `session_ref` | string 或 null | 必填（身份相关事件） | 平台 | **安全要求 4**：`header-demo` 期间填 `null` + `session_source: "absent"`，该类事件 `authoritative: false`、不作证据；SSO 后取服务端签发会话标识的**哈希或短 id**，绝不存令牌或令牌前缀 |
 | `session_source` | enum `sso`/`absent` | 必填（身份相关事件） | 平台 | **安全要求 4**：与 `session_ref` 成对，`absent` 时 `session_ref` 必须为 `null` |
 | `actor` | object `{kind, name, producer, principal_kind}` | 必填 | 两侧各自 | **已裁决（裁决 5）**：用 `actor.kind` 显式区分同名不同义——平台 `kind: principal`（`name` = `X-User-Id`，`principal_kind` = `user` 或 `genie-code`，沿用 `src/genie/policy/identity.py:8`）；后端 `kind: service`（`name` = `metric.events.actor` 列值，**本轮不改名**）。`producer` = `genie-platform` 或 `metric-server`，表示谁产生该事件 |
-| `asset` | object `{kind, name, version}` | 必填（数据访问类） | 两侧各自 | **已裁决（裁决 6）**：平台 `{kind: "agent", name: <agent_id>, version: null}` + `version_source: missing`（`AgentDefinition` 无 version，本轮不补齐）；后端 `{kind: "metric_view", name, version: {revision, publication, source_id, source_version, binding_version}}` |
-| `version_source` | enum `backend`/`missing` | 必填（数据访问类） | 两侧各自 | **已裁决（裁决 6）**：平台过渡期恒为 `missing`（显式标注、不静默留空）；平台资产版本化等 metric_view 作为一类资产进目录时一起做。原草案取值 `absent` 改为 `missing`（v0 调整记录见 §3.4） |
+| `asset` | object `{kind, name, version}` | 必填（数据访问类） | **后端权威** | **数据架构师裁决 2**：产生方改为**后端权威**——五元组就是 `metric.events` 的 `revision` / `publication` / `source_id` / `source_version` / `binding_version`（`source_id` 属版本）；平台恒填 `version_source: missing`、**不得自造版本**。平台 `{kind: "agent", name: <agent_id>, version: null}`；后端 `{kind: "metric_view", name, version: {revision, publication, source_id, source_version, binding_version}}` |
+| `version_source` | enum `backend`/`backend_partial`/`missing` | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 2**：三取值——`backend`（五元组齐备）、**`backend_partial`（失败与生命周期事件缺资产列，如 `record_failure` / `register` / `retire`）**、`missing`（平台恒填）。没有 `backend_partial` 就无法同时满足「必填」与「禁止静默留空」。平台资产版本化等 metric_view 作为一类资产进目录时一起做（v0 调整记录见 §3.4） |
 | `resource` | object `{type, id}` | 必填（产品操作类） | 平台 | 沿用 `ResourceRef`（`src/genie/workspace/audit.py:18-24`）；后端无此概念，数据访问类填 `null` |
-| `metric_source` | enum `backend_published_model`/`platform_knowledge_store`/`platform_freeform_sql`/`unknown` | 必填（数据访问类） | 两侧各自 | 平台产品查询：`platform_freeform_sql`（SQL 工作区）或 `platform_knowledge_store`（走 agent 上下文）；后端受管查询：`backend_published_model`；无法判定填 `unknown` |
-| `authoritative` | bool | 必填（数据访问类） | 两侧各自 | 后端恒 `true`；平台过渡期直连路径恒 `false`（见 §4.1） |
+| `metric_source` | enum `backend_published_model`/`platform_metric_expression`/`platform_context_only`/`platform_freeform_sql`/`unknown` | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1（五取值）**：`backend_published_model`（唯一权威）；`platform_metric_expression`（平台侧**含口径**的来源：`sql_expressions`、`instructions` 中的口径规则、`trusted_assets` 中决定数字怎么算的部分）；`platform_context_only`（平台侧**不含口径**的来源：`synonyms` 的纯术语项、`joins`、`column_values`、`tables`、`name`、`description`、纯参数化可信资产、示例与基准题的非口径部分）；`platform_freeform_sql`（SQL 工作区人写 SQL）；`unknown`。规则见 §3.6 |
+| `authoritative` | bool | 必填（数据访问类） | 两侧各自 | **数据架构师裁决 1**：后端 `backend_published_model` 且 `asset.version` 齐备（至少 `revision` + `publication`）才可为 `true`；**平台任何取值都不得 `authoritative: true`**；**`unknown` 不得与 `authoritative: true` 并存**。平台过渡期直连路径恒 `false`（见 §4.1、§3.6） |
 | `outcome` | enum `success`/`denied`/`rejected`/`failed`/`cancelled`/`timeout`/`unauthenticated` | 必填 | 两侧各自 | 平台 `result=success` → `success`；`result=failure` → 先填 `failed` + `error_class: "unclassified"`（现状只有自由文本）；查询历史 `status=rejected` → `rejected`；后端 `outcome` 是结果词（`accepted`/`success`）→ `success`，是错误码 → 按码映射到 `denied`/`failed` 并把原值放 `error_code`。**安全要求 8**：新增 `unauthenticated`（对应 401），词表与不变式见 §3.5 |
 | `error_class` | enum（受控词表，安全侧维护） | 必填（`outcome != success`） | 两侧各自 | 平台 guard 判定码映射到子类（`src/genie/policy/sql_guard.py`）；无法判定填 `unclassified`（必须计数 `events_unclassified_total` 并有归零计划）。**安全要求 8**：授权类 `not_authorized`/`not_available`/`policy_blocked`/`forbidden`；校验类 `parse_error`/`multiple_statements`/`not_readonly`/`unknown_table`/`invalid_request`；其余为执行失败。词表落点 `config/audit/event-vocabulary.json`（安全侧交付） |
-| `error_code` | string | 可选 | 两侧各自 | 后端保留原错误码（如 `FORBIDDEN`、`RESOURCE_LIMIT`、`ROW_LIMIT`、`BYTE_LIMIT`）；平台保留 `ApiError.code` |
+| `error_code` | string | 可选 | 两侧各自 | **数据架构师裁决 2**：后端保留 `metric.events.outcome` 的**实际错误码**（如 `RESOURCE_LIMIT`）；`ROW_LIMIT` / `BYTE_LIMIT` **只在独立查询路径**（`/v1/query/{source}/{id}`）出现，不属受管审计事件。平台保留 `ApiError.code` |
 | `duration_ms` | int ≥ 0 | 必填（数据访问类） | 两侧各自 | 平台沿用 `elapsed_ms`；后端沿用 `duration_ms` |
 | `duration_scope` | enum `request`/`transaction` | 必填（数据访问类） | 两侧各自 | 现状各自如实填（后端 `record_failure` 传请求总耗时、`mark` 走数据库默认事务内耗时）；统一后才能做跨层耗时对比 |
 | `row_count` | int 或 null | 可选 | 两侧各自 | 平台：SQL 工作区有；问数、仪表盘、目录样例、评测现状无 → `null`；后端：受管查询响应可给，过渡期允许 `null` |
@@ -111,7 +115,7 @@
 
 ### 3.3 与安全侧草案的字段对齐
 
-同批的 `docs/agent/security/audit-unification-draft.md` §4.1 已给出 11 个必填字段。本草案的对应与差异：
+安全侧的审计统一草案（**未入库**，路径待入库）§4.1 给出 11 个必填字段。本草案的对应与差异：
 
 | 安全草案字段 | 本草案 | 说明 |
 |---|---|---|
@@ -134,10 +138,11 @@
 |---|---|
 | 版本载体 | 事件字段 `schema_version`（`MAJOR.MINOR.PATCH`），不放 URL 路径、不放事件类型名 |
 | v0（草案期） | `0.x.y`，允许调整；**每次调整必须更新 `schema_version` 并在下方「迁移记录」写迁移说明**。当前基线为 `0.1.0` |
-| 字段只增不减 | 新增字段升 MINOR；**删除字段或改变字段语义必须升 MAJOR**（`1.0.0`）；不得在同版本内改义 |
+| 字段只增不减 | 新增字段升 MINOR；**删除字段或改变字段语义必须升 MAJOR**（`1.0.0`）；不得在同版本内改义。**自 v1 冻结起生效**；v0 草案期见下一行 |
+| v0 草案期例外 | v0（`0.x.y`）**允许移除与改义**，只需**更新 `schema_version` 并在「迁移记录」写迁移说明**（裁决 1：v0 为草案期、允许调整）。下方迁移记录里 `0.1.0` 的移除/改名条目（`correlation_source` 移除 `backend-query-id`、`version_source` 的 `absent`→`missing`、`statement_kind`→`query_shape`、`metric_source` 移除 `platform_knowledge_store`）都属这一类；**v1 冻结后同类调整一律禁止** |
 | v1 冻结时点 | `1.0.0` 在**跨层合同 v0.1 定稿时冻结**；冻结后只允许新增字段（升 MINOR）与新增枚举值（升 MINOR，且不得改变既有取值语义） |
 | 兼容期 | 到**身份透传切片落地为止**：期间 `v0-legacy`（无 `schema_version` 字段的现状事件）、`0.x` 与 `1.0.0` 事件并存，读取方必须按 `schema_version` 解析，不得把旧事件当新事件读 |
-| 枚举值变更 | 移除或改义枚举值等同字段改义，必须升 MAJOR；新增枚举值升 MINOR |
+| 枚举值变更 | 移除或改义枚举值等同字段改义，必须升 MAJOR；新增枚举值升 MINOR。**自 v1 冻结起生效**（v0 草案期按上一行处理）；**数据架构师裁决 1 补充：退役后 `platform_metric_expression` 与 `platform_context_only` 必须为 0 事件、出现即告警，但不得删枚举**（删除会破坏 `v0-legacy` 解析） |
 | 迁移说明放哪 | ① 本文 §3.4「迁移记录」小节（规格侧，随每次调整更新）；② 落地时平台侧走 `openspec/changes/`、后端侧走 `specs/` 切片，各留一份实现侧迁移说明，两边互相引用（AGENTS.md 的规格体系边界） |
 
 **迁移记录（v0 调整）**
@@ -151,6 +156,12 @@
 | `0.1.0` | `statement_kind` 字段改名为 `query_shape`，枚举值 `single-select`/`union`/`cte` 改为 `single`/`union`/`cte` | 安全侧 H6305 命名检查：`single-select` 含黑名单子串 `select` |
 | `0.1.0` | 新增字段 `session_ref`、`session_source`、`mask_applied`、`masked_column_count`、`policy_version` | 安全要求 4、8（只增不减） |
 | `0.1.0` | `outcome` 新增取值 `unauthenticated`（401） | 安全要求 8 |
+| `0.1.0` | `metric_source` 由四取值改为**五取值**：新增 `platform_metric_expression`、`platform_context_only`，移除 `platform_knowledge_store` | 数据架构师裁决 1（草案期允许调整；**v1 冻结后不得删枚举**，否则破坏 `v0-legacy` 解析） |
+| `0.1.0` | `version_source` 新增取值 `backend_partial` | 数据架构师裁决 2（失败与生命周期事件缺资产列） |
+| `0.1.0` | 新增字段 `query_id`、`action` | 数据架构师裁决 2（没有它们 correlation 与执行无法关联） |
+| `0.1.0` | `asset` 的产生方改为**后端权威**；`source_id` 归类为**版本**五元组成员（修正 §2 两行与 §3.1 行的归类不一致） | 数据架构师裁决 2 |
+| `0.1.0` | `error_code` 举例改为后端保留 `metric.events.outcome` 的实际错误码；`ROW_LIMIT` / `BYTE_LIMIT` 只在独立查询路径出现 | 数据架构师裁决 2 |
+| `0.1.0` | `sql_ref.asset_ref` 明确为**轻量引用**，不得用于 L2 口径解释 | 数据架构师裁决 2 |
 
 【约束】新增字段名与枚举值仍受 §5.5 的 H6305 子串黑名单约束（不得包含 `SELECT`、`definition`、`temporary`、`TOKEN`、`orders` 等）。
 
@@ -179,6 +190,31 @@
 
 **`session_ref` / `session_source` 成对不变式**（安全要求 4）：`session_source: absent` 时 `session_ref` 必须为 `null`；`header-demo` 期间的身份切换事件 `authoritative: false`、**不作证据**；SSO 后 `session_ref` 只存服务端签发会话标识的哈希或短 id，**绝不存令牌或令牌前缀**。
 
+### 3.6 口径来源与资产版本的机器规则（数据架构师，2026-12-26）
+
+**`metric_source` 五取值规则（裁决 1）**
+
+| 取值 | 含义 | `authoritative` |
+|---|---|---|
+| `backend_published_model` | 后端已发布模型，**唯一权威** | 可为 `true`（须 `asset.version` 齐备，见下） |
+| `platform_metric_expression` | 平台侧**含口径**的来源：`sql_expressions`、`instructions` 中的口径规则、`trusted_assets` 中决定数字怎么算的部分 | 恒 `false` |
+| `platform_context_only` | 平台侧**不含口径**的来源：`synonyms` 的纯术语项、`joins`、`column_values`、`tables`、`name`、`description`、纯参数化可信资产、示例与基准题的非口径部分 | 恒 `false` |
+| `platform_freeform_sql` | SQL 工作区人写 SQL | 恒 `false` |
+| `unknown` | 无法判定 | **不得与 `authoritative: true` 并存** |
+
+- **`unknown` 不得与 `authoritative: true` 并存**；P2 之后作为**归零指标**（进 `/metrics`）。
+- **退役后** `platform_metric_expression` 与 `platform_context_only` **必须为 0 事件、出现即告警**，但**不得删枚举**（删除会破坏 `v0-legacy` 解析）。
+- **唯一权威** = `metric_source: backend_published_model` **且** `asset.version` 齐备（至少 `revision` + `publication`）；`record_failure` / `register` / `retire` 这类**缺资产列**的事件（`version_source: backend_partial`）**不得用于口径解释**。
+- **平台任何取值都不得 `authoritative: true`**。
+
+**分类冲突的处理（裁决 1）**：**冻结按字段**（可机器判定，见冻结门禁草案 §1.2），**口径归属按内容**（由口径冲突检测 **ADR-009** 裁决）。反例：`synonyms.销售额` 与 `sql_expressions.净销售额` **重复定义同一指标**——按字段冻结两者都在 A 档，但「谁才是口径」由 ADR-009 判。
+
+**`asset.version` 规则（裁决 2）**
+
+- 产生方是**后端权威**；平台恒填 `version_source: missing`，**不得自造版本**。
+- 五元组就是 `metric.events` 的 `revision` / `publication` / `source_id` / `source_version` / `binding_version`（**`source_id` 属版本**）。
+- `version_source: backend_partial` 用于**失败与生命周期事件缺资产列**的情形；否则「必填」与「禁止静默留空」无法同时满足。
+
 ---
 
 ## 4. 事件分类与审计范围
@@ -188,6 +224,8 @@
 `event_type` 初值：`data.query.completed`、`data.query.denied`、`data.query.failed`、`data.query.cancelled`、`data.metadata.read`、`data.export`。
 
 **权威规则**（与 ADR-007 决策 3、决策 4 一致）：凡是「读到了数据」的事件，目标态只在后端产生一次；平台不重复产生，只补产品面事件。
+
+**唯一权威的定义（数据架构师裁决 1）**：`metric_source: backend_published_model` **且** `asset.version` 齐备（至少 `revision` + `publication`）才构成唯一权威；`record_failure` / `register` / `retire` 这类缺资产列的事件（`version_source: backend_partial`）**不得用于口径解释**；**平台任何取值都不得 `authoritative: true`**；`unknown` 不得与 `authoritative: true` 并存（P2 之后作为归零指标）；退役后 `platform_metric_expression` 与 `platform_context_only` 必须为 0 事件、出现即告警，但**不得删枚举**（规则见 §3.6）。
 
 **过渡期**（ADR-007 过渡期条款 (a)：平台 DuckDB 路径冻结运行）：平台直连路径产生的数据访问类事件必须带 `metric_source: platform_*`、`actor.producer: "genie-platform"` 且 `authoritative: false`。这类事件不得作为审计权威依据，也不得用于对外承诺。
 
@@ -244,7 +282,7 @@
 |---|---|---|---|
 | L0 事件层（两侧都写） | 不可逆摘要 + 结构化引用，无原文、无对象全名 | 两侧 | 审计读者（现状平台任何身份可读全量，需收紧） |
 | L1 平台受控原文留存（唯一允许原文的地方） | **guard 重写之前的用户原始 SQL** 原文 + 指纹 + 资产引用 | 平台 | 归属用户 + 审计角色（见下方安全要求 2）；读原文本身写 `product.audit.read` 事件 |
-| L2 口径可解释性 | `metric_source` + `asset`（含版本）+ `sql_ref` 三件套回答「这次结果按哪个口径算的」 | 两侧 | 同 L0 |
+| L2 口径可解释性 | `metric_source` + `asset`（含五元组版本）+ `sql_ref` 三件套回答「这次结果按哪个口径算的」；**口径解释只用 `asset`（含版本），不用 `sql_ref.asset_ref`**（后者是轻量引用，见 §5.3） | 两侧 | 同 L0 |
 
 **核心取舍**：摘要不可还原语义，所以排障能力依赖 L1；而 L1 的原文本身可能含敏感字面量与用户输入的过滤条件，所以 L1 必须有访问边界、留存期，且明确不作为口径依据（`authority: none`）——它只是排障材料。L0 保证跨层事件面满足 H6305，L1 保证平台侧排障不瞎。
 
@@ -279,7 +317,7 @@
 | `text_length` | 可选 | 原文长度（字节），用于判断量级；不泄露内容 |
 | `query_shape` | 可选 | 粗粒度形状，枚举值 `single`、`union`、`cte`。**原 `statement_kind` 及取值 `single-select` 已改名**（`single-select` 含 H6305 黑名单子串，见 §5.5） |
 | `object_refs` | 可选 | **安全要求 3**：受控引用——**类型、数量、受控 id 或哈希**（后端用 `source_id`；平台用 `asset.name` 或表引用的哈希）。**不得写对象全名**；全名只在有审计角色的视图里由目录解析且解析写事件（§4.4） |
-| `asset_ref` | 必填（受管查询） | 后端 `name` + `publication`；平台 `agent_id`（+ 未来的定义版本） |
+| `asset_ref` | 必填（受管查询） | **数据架构师裁决 2**：明确为**轻量引用**——后端 `{kind, name}`（可带 `publication`），平台 `agent_id`；**不得用于 L2 口径解释**（口径解释只用 `asset` 的五元组版本，§5.2） |
 | `text_ref` | 可选（平台） | 指向 L1 留存记录的指针（工作区相对路径 + 记录 id）；后端恒 `null` |
 
 **规范化规则（初值，v1）**：解析为文本后去除行尾空白与注释、统一换行 `\n`、关键字大小写归一；标识符与字面量保持原样（改写它们会改变语义）。两侧必须使用同一份规则实现，否则 `fingerprint` 不可比；实现放在哪一侧、是否共用一份代码【待裁决】（两层不互相链接代码，见 `docs/PROJECT.md`）。
@@ -310,6 +348,13 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 - `statement_kind` 的枚举值 `single-select` 含 `select`，**已改名**为 `query_shape`，取值 `single`、`union`、`cte`（见 §3.4 迁移记录、§5.3）。
 - 本草案其余字段名与枚举值（`schema_version`、`correlation_source`、`end_user_source`、`version_source`、`metric_source`、`limit_hit`、`duration_scope`、`clock`、`outcome`、`error_class`、`event_type`、`sql_ref` 各子字段）自查**均不含** `SELECT`、`definition`、`temporary`、`TOKEN`、`PEER`、`OTHER`、`MARKER`、`BEARER`、`lab.sales`、`orders`、`uc-reader-token`、`stock_detail`。
 - 新增字段或枚举值时必须重跑该自查；**字段名与枚举值不得包含黑名单子串**，否则后端 `audit_and_status` 断言会红。
+
+**本轮（数据架构师裁决 1、2）新增字段与枚举值的自查**
+
+- 新增字段名 `query_id`、`action`，新增枚举值 `version_source: backend_partial`，`metric_source` 的五个取值 `backend_published_model` / `platform_metric_expression` / `platform_context_only` / `platform_freeform_sql` / `unknown`——**均不含** `SELECT`、`definition`、`temporary`、`TOKEN`、`PEER`、`OTHER`、`MARKER`、`BEARER`、`lab.sales`、`orders`、`uc-reader-token`、`stock_detail`。
+- 同批冻结门禁草案新增的 `sequence_sha256` 与 `semantic_parts` 取值（如 `select-list`）**只存在于 `config/freeze/` 基线**，**不进事件层、不进任何被 H6305 断言覆盖的序列化输出**；若将来要进事件层，取值必须改为不含黑名单子串的写法（见该草案 §3.2）。
+
+**已识别的冲突（待安全与治理工程师裁决，见 §7.3）**：`action` 字段按裁决 2 落「来源动作原值」，而平台侧现有动作名含 `agent.get_definition` / `agent.update_definition`（`src/genie/actions/agents.py:342,353`），其中 `definition` **命中 H6305 黑名单子串**。若跨层统一后平台事件的 `action` 原值进入被 H6305 断言覆盖的序列化输出，`audit_and_status` 会红。两条候选处置：① 事件层 `action` 只落受控词表映射值（`event_type` 已承担映射），原值不进后端审计读出；② H6305 断言的作用域明确排除 `action` 字段。**本草案不替安全侧决定**，过渡期先按「`action` 原值不得进后端审计序列化输出」记录为约束。
 
 ---
 
@@ -426,13 +471,12 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 5. 日志外发第三方的批准流程与留痕方式。
 6. `events_unclassified_total` 的归零计划（目标值与期限）。
 7. 审计可靠性改造（安全要求 6）的排期在 item 41，本草案只记录语义。
+8. **`action` 字段与 H6305 黑名单的冲突**（本轮新增字段引入，见 §5.5 末段）：平台动作名 `agent.get_definition` / `agent.update_definition` 含黑名单子串 `definition`。处置二选一——① `action` 只落受控词表映射值、原值不进后端审计读出；② H6305 断言作用域明确排除 `action`。过渡期先按①记录为约束。
 
 **数据架构师**
 
-1. `metric_source` 枚举是否够用（`backend_published_model` / `platform_knowledge_store` / `platform_freeform_sql` / `unknown`），以及与 ADR-007 决策 5「后端 YAML 唯一权威」的对应关系。
-2. `asset.version` 的权威定义（后端 `revision`/`publication`/`source_id`/`source_version`/`binding_version` 五元组是否即平台侧应引用的版本口径）。
-3. 跨层 SQL 语义一致性检测（不在本草案范围，属冲突检测 ADR）。
-4. 后端 `actor` 列是否改名（**裁决 5 交由数据架构师与 Rust 平台后端工程师在身份透传切片评估**；本轮不改名，事件层先用 `actor.kind` 区分）。
+1. 后端 `actor` 列是否改名（**裁决 5 交由数据架构师与 Rust 平台后端工程师在身份透传切片评估**；本轮不改名，事件层先用 `actor.kind` 区分）。
+2. `metric_source` 五取值与 `asset.version` 五元组已由数据架构师裁决（§3.6）；后续如需增删取值，按 §3.4 的版本规则走（**v1 冻结后不得删枚举**）。
 
 ---
 
@@ -440,7 +484,7 @@ H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级�
 
 - `docs/decisions/007-process-and-mode-boundaries.md`：决策 3（身份透传、平台只转发不做权限判定）、决策 4（过渡期条款 (a)(b)(c)、退役条件 0—3）、决策 5（后端 YAML 唯一权威、冲突检测另立 ADR）是本草案的边界来源。
 - `specs/063-catalog-acceptance/spec.md` H6305：后端脱敏硬约束，本草案 §5.5 是它的实现侧约束。
-- `docs/agent/security/audit-unification-draft.md`：字段模型（§4.1）、迁移路径 S0—S4、治理页合并展示、留存与导出；本草案补充可观测侧（结构化日志、指标、correlation 传递路径）与 SQL 文本口径，字段对齐见 §3.3。
-- `docs/agent/security/authz-freeze-retire-draft.md`：授权冻结与退役判据 C0—C7；本草案的步 7—8 与其 C2/C7 同批。
+- **安全侧交付物（未入库，路径待入库）**：审计统一草案（字段模型、迁移路径 S0—S4、治理页合并展示、留存与导出）与授权冻结退役草案（授权冻结与退役判据 C0—C7）。本草案补充可观测侧（结构化日志、指标、correlation 传递路径）与 SQL 文本口径，字段对齐见 §3.3；步 7—8 与其 C2/C7 同批。**本仓库分支内不存在这两个文件，本文不代写、不从别处搬运。**
+- **ADR-009（口径冲突检测，数据架构师主笔，尚未成文）**：范围＝冲突检测规则 + 提示方式 + 版本协商（含名称映射与显示名）；前置＝跨层合同 v0.1 定稿与 metric_view 进目录。本草案与冻结门禁草案都不做语义判断，只按字段冻结、按 `metric_source` 记录口径来源（§3.6）。
 - 跨层合同 v0.1（尚未成文）：`schema_version` 的 v1 冻结时点、`actor.kind` 的 `principal`/`service` 语义差异、correlation id 的透传头与后端加列方案，都必须在该合同里写清（裁决 1、裁决 4、裁决 5）。
 - 平台层规格落点：本文是草案，落地时按 AGENTS.md 的规格体系边界，平台侧改动走 `openspec/changes/`，后端合同改动走 `specs/` 切片，两边互相引用。

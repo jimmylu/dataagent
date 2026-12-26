@@ -3,10 +3,11 @@
 > 用途：平台工程侧主笔的**规格草案**，供安全与治理工程师、项目经理、数据架构师会签。**只写文档**：不改代码、不改 workflow、不动任何外部状态。
 > 基线：本工作区 `jimmylu/docs-spec-drafts-data` @ `5412fa8`（Merge PR #7）。
 > 写法约定：**【事实】**＝本基线代码直接读到，给 `文件:行号`；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定；**【已裁决】**＝项目经理 2026-12-26 已定（见 §8.1）；**【已定（安全侧）】**＝安全与治理工程师 2026-12-26 已定（见 §8.2）；**【待会签】**＝仍待安全与治理工程师或数据架构师会签（见 §8.3）。
-> 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007 决策 4 过渡期条款 (a)、决策 5）、`docs/agent/security/authz-freeze-retire-draft.md`（授权冻结门禁 §5.5、退役判据 C0—C7）、`/tmp/platform-metricview-gate-report.md` 第 8 节第 5 项。
+> 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007 决策 4 过渡期条款 (a)、决策 5）、**安全侧交付物（未入库）**：授权冻结退役草案（安全与治理工程师主笔，授权冻结门禁与退役判据 C0—C7，**路径待入库**；本文只引用其结论，不代写、不搬运）、`/tmp/platform-metricview-gate-report.md` 第 8 节第 5 项。
 > 修订记录：2026-12-26 按**项目经理裁决**修订（裁决 7—10 与两条补充落到 §1.2、§1.4、§3.3、§3.4、§5、§8.1）。裁决 1—6 落在同批的 `docs/agent/specs/2026-12-26-cross-layer-event-schema-draft.md` §7.1。**仍待安全与治理工程师、数据架构师会签的项保留为待会签，见 §8.2、§8.3。**
 > 修订记录（第二轮）：2026-12-26 吸收**安全与治理工程师对本文的要求**（门禁 mode 两条规则、不重复实现 SqlGuard 断言、基线只存哈希/只读/不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、`config/freeze/exceptions.json` 与四类不允许例外、运行时 422 进审计），落到 §3.1、§3.2、§3.3、§3.5、§3.6、新增 §3.8、§6、§8.2。**仍待会签项见 §8.3。** 安全侧后续独立交付 `config/audit/event-vocabulary.json` 与 `config/freeze/authz-surface.json`，本文只引用、不代写内容。
 > 修订记录（第三轮）：2026-12-26 按**项目经理第二轮 tier 裁决**修订（A + B 全部阻断、字段级默认 + `trusted_assets` 逐条判定、混合条目整条记 A + `semantic_parts`、tier 变更视为基线变更需双签），落到 §1.1、§1.2、新增 §1.5、§3.2、§3.3、§3.4、§3.6、§3.7、§3.8、新增 §8.4。**未改 `docs/PROJECT.md`**（该文件由项目经理派 worker 处理）。与安全侧一致处保持不变：`config/freeze/` 共用目录、基线只存哈希、`approval_ref` 必须可解析、`exceptions.json` 四类不允许例外、门禁 mode 两条规则。
+> 修订记录（第四轮）：2026-12-26 按**数据架构师的 5 项语义裁决与两条必改**修订——裁决 1（`metric_source` 五取值与「冻结按字段 / 口径归属按内容」）落到 §1.2 A 档理由段；裁决 2（`asset.version` 后端权威、`version_source` 三取值、`query_id`/`action` 字段、`error_code` 举例、`sql_ref.asset_ref` 轻量引用）落在同批事件 schema 草案 §2、§3.1、§3.4、新增 §3.6、§4.1、§5.2、§5.3；裁决 3（`instructions` 拆条目三条规则 + `sequence_sha256`）落到 §3.2；裁决 4（B 档与 A 档同批冻结、判据分开；P2 阻断时 A 与 B 同时 block；写入路径补全）落到 §1.2 迁移义务列、§3.3、§3.5、§5；裁决 5（与 ADR-009 的边界）落到 §7、§8.5。**必改一**：`--approve-ref` 示例改为仓库内真实存在的引用（`docs/decisions/` 只有 001—007，`openspec/changes/` 只有 `archive`），落到 §3.4、§3.6。**必改二**：本文与事件 schema 草案引用的两份安全侧草案在本分支不存在，全部改为「安全侧交付物（未入库），路径待入库」，**不代写、不从别处搬运**（本文件第 6 行、§3.3、§6）。新增 §8.5。**双签口径不变**：产品负责人 + 数据架构师（项目经理裁定）。
 
 ---
 
@@ -24,6 +25,7 @@
 | 8 | 已按项目经理 2026-12-26 裁决修订：C 档不阻断、P1 观察期判据、基线更新双签与 `approval_ref` 形式、A 档新增 agent 的阻断与例外、评测与冻结的关系；已裁决项见 §8.1 | 已裁决 |
 | 9 | 已吸收安全与治理工程师 2026-12-26 对本文的要求：门禁 mode 改为两条规则、不重复实现 SqlGuard 断言（引用授权门禁 12 处白名单）、基线只存哈希且只读且不从 workspace 加载、失败信息只打 key 与哈希、`approval_ref` 必须可解析、例外登记 `config/freeze/exceptions.json`（带到期，四类不允许例外）、运行时 422 进审计；已定项见 §8.2 | 已定（安全侧） |
 | 10 | 已按项目经理第二轮 tier 裁决修订：tier 只决定迁移义务与审批路径、**A + B 全部阻断**；字段级默认（A/B）与 `trusted_assets` 逐条判定（默认 B、含度量/聚合/派生口径/时间口径升 A）；混合条目整条记 A + `semantic_parts` 声明、门禁不解析 SQL 不自动拆、人工拆由数据架构师负责并双签；tier 变更视为基线变更需双签且在基线 diff 可见；已裁决项见 §8.4 | 已裁决 |
+| 11 | 已按数据架构师 2026-12-26 的 5 项语义裁决与两条必改修订：冻结按字段、口径归属按内容（ADR-009）；A 档迁移目标 metric view、**B 档同批冻结但不迁 metric view**；`instructions` 拆条目三条规则（空行/纯注释不成条、行内改写即修改且**禁止相似度阈值**、顺序单独指纹 `sequence_sha256`）；写入路径补全到全部 `agent.*` 动作、HTTP 路由与**草稿写路径**；与 ADR-009 的边界；`--approve-ref` 示例改为真实存在的引用；两份安全侧草案改为「未入库、路径待入库」。已裁决项见 §8.5 | 已裁决（数据架构师） |
 
 ---
 
@@ -45,13 +47,17 @@
 
 **tier 只决定迁移义务与审批路径，不决定门禁是否阻断**：**A + B 全部阻断**（新增=失败、修改=失败、删除=允许），**冻结范围不因 tier 变化而放宽**；C 档只记录。
 
-| tier | 判据 | 字段级默认 | 阻断 |
-|---|---|---|---|
-| A（指标语义） | 条目**决定数字怎么算**：度量、聚合、派生口径、时间口径 | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` **默认 A** | 阻断 |
-| B（示例与评测资产） | 条目是示例或评测资产，本身不定义口径，但仍是口径表达 | `example_sql`、`benchmarks` **默认 B**；`trusted_assets` **逐条判定、默认 B**，**含度量/聚合/派生口径/时间口径的条目升 A** | 阻断 |
-| C（只记录） | 说明性上下文与范围声明，不决定数字怎么算 | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 不阻断、只记录（裁决 7） |
+| tier | 判据 | 字段级默认 | 阻断 | 迁移义务（**数据架构师裁决 4**） |
+|---|---|---|---|---|
+| A（指标语义） | 条目**决定数字怎么算**：度量、聚合、派生口径、时间口径 | `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions` **默认 A** | 阻断 | **迁移目标是 metric view**（后端 YAML 为口径唯一权威，ADR-007 决策 5）；**是否构成指标语义按内容判定**（口径冲突检测 ADR-009），**冻结按字段执行** |
+| B（示例与评测资产） | 条目是示例或评测资产，本身不定义口径，但仍是口径表达 | `example_sql`、`benchmarks` **默认 B**；`trusted_assets` **逐条判定、默认 B**，**含度量/聚合/派生口径/时间口径的条目升 A** | 阻断 | **与 A 档同批冻结、判据分开**：同批冻结但**不迁 metric view**；`trusted_assets` 中含度量/聚合/派生口径/时间口径的部分**按 A 档**（逐条判定，§1.5） |
+| C（只记录） | 说明性上下文与范围声明，不决定数字怎么算 | `tables`、`knowledge_store.joins`、`knowledge_store.column_values`、`name`、`description` | 不阻断、只记录（裁决 7） | 不迁移 |
 
-【事实】A 档三类字段当前**无任何语义校验**（`KnowledgeStore` 只是 `dict[str, str]` / `str`，`src/genie/agents/definition.py:23-28,57-66`），且直接进提示词（`src/genie/semantic/context.py:61-67,89-90`）；B 档三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径，`trusted_assets` 更是可执行路径（`run_trusted_asset`）。
+**A 档理由（数据架构师裁决 1，改写）**：这些字段当前**无任何语义校验**且**直接进提示词**，新增或修改会改变生成 SQL 的语义；**其中是否构成指标语义按内容判定**（口径冲突检测 **ADR-009**），**冻结按字段执行**。
+
+【事实】依据：A 档三类字段当前**无任何语义校验**（`KnowledgeStore` 只是 `dict[str, str]` / `str`，`src/genie/agents/definition.py:23-28,57-66`），且直接进提示词（`src/genie/semantic/context.py:61-67,89-90`）；B 档三类已有 SqlGuard，但 SqlGuard 只管「只读 + 表范围」，不管口径，`trusted_assets` 更是可执行路径（`run_trusted_asset`）。
+
+**冻结按字段、口径归属按内容（裁决 1）**：两条判据**不互相矛盾**——门禁按**字段**冻结（可机器判定），「谁才是口径」按**内容**由 ADR-009 判（不在本门禁范围）。反例：`synonyms.销售额` 与 `sql_expressions.净销售额` **重复定义同一指标**——按字段冻结两者都在 A 档，但归属由 ADR-009 裁决。
 
 ### 1.3 与 ADR-007 的关系
 
@@ -137,7 +143,10 @@
         }
       },
       "knowledge_store.synonyms": { "...": "同上（tier 默认 A）" },
-      "instructions": { "lines": { "<行号无关的行内容 sha256>": { "tier": "A", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } } },
+      "instructions": {
+        "lines": { "<行号无关的行内容 sha256>": { "tier": "A", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } },
+        "sequence_sha256": "<成条行按原顺序拼接后的 sha256>"
+      },
       "example_sql": { "<question sha256>": { "value_sha256": "<sql sha256>", "tier": "B", "tier_source": "field-default", "origin": "baseline-initial", "approval_ref": null } },
       "trusted_assets": {
         "top_customers": {
@@ -157,6 +166,8 @@
 
 **tier 字段（第二轮 tier 裁决）**：`tier`（`A`/`B`）与 `tier_source` 是**基线条目必填**；`semantic_parts` 在混合条目上必填、声明为主（§1.5）。基线**只存哈希**（安全侧要求），因此 `tier`/`tier_source`/`semantic_parts` 是唯一可读的结构化元信息，评审时看它们与 key，不看原文。
 
+**`semantic_parts` 的 H6305 边界**：`semantic_parts` 取值（如 `select-list`、`aggregate`、`where`、`order-by`、`limit`）**只存在于 `config/freeze/` 基线**，**不进事件层、不进任何被 H6305 子串黑名单断言覆盖的序列化输出**（`select-list` 含黑名单子串 `select`）。若将来需要把该声明写进事件层或治理页序列化输出，取值必须改为不含黑名单子串的写法（如 `projection-list`），并按 §3.4 的版本规则记迁移说明。
+
 **安全侧要求（2026-12-26）**：基线**只存哈希**（条目 key + `value_sha256`），**不存口径明文**；基线文件**对服务进程只读**；**不从 workspace 目录加载**（只能来自随代码发布的 `config/freeze/`，避免运行时目录被改写后绕过门禁）；失败信息**只打 key 与哈希**，不打口径原文（§3.6）。
 
 **规范化规则（只做文本层面，不做语义解析）**：
@@ -164,7 +175,10 @@
 - YAML 解析后取值（不比较原文件字节，因此纯格式改动不触发失败）。
 - 字符串：去首尾空白、统一换行 `\n`；**不**改写标识符、字面量与大小写（改写会掩盖真实语义变化）。
 - dict：按 key 排序后比较；list：保序比较（示例/基准的顺序影响提示词顺序）。
-- `instructions`：按行拆成条目集合（新增一行 = 新增条目）。
+- `instructions`：按行拆成条目集合（新增一行 = 新增条目）。**三条规则（数据架构师裁决 3）**：
+  1. **空行与纯注释行不成条**——既不进条目集合，也不参与顺序指纹（纯注释行的增删改不算口径变化）。
+  2. **行内改写判为「修改」= 失败**，**禁止实现成相似度阈值**——不允许「相似度高于 X 视为同一条」这类近似比较，近似比较会让改写口径静默通过。
+  3. **顺序必须单独指纹**：另存 `sequence_sha256`（成条行按原顺序拼接后的哈希），**顺序变化按「修改」处理**（顺序影响提示词顺序，进而影响生成 SQL 的语义）。
 - **不解析 SQL 语义**、不判断两条 SQL 是否等价（那是冲突检测 ADR 的范围）。
 
 ### 3.3 差异检查规则
@@ -179,9 +193,11 @@
 | 当前 agent 不在基线里，且**只含 B 档条目** | **失败，需走基线变更审批** | **已裁决（裁决 10 + 第二轮 tier 裁决）**：不含 A 档的新增 agent 需**产品负责人批准**，且 B 档同样阻断；批准以可解析 `approval_ref` 落到基线条目并双签（§3.4），口头批准不接受 |
 | 条目缺 `tier` 或 `tier_source` | **失败** | tier 声明必填（§1.5） |
 | `tier` 相对字段级默认被**下调**（如 A → B）且无 `approval_ref` | **失败** | **第二轮 tier 裁决**：tier 变更视为基线变更，需双签且在基线 diff 可见；门禁只校验声明存在且未被无声下调，**不校验语义正确性** |
+| `instructions` 的 `sequence_sha256` 与基线不同（顺序变化） | **失败** | **数据架构师裁决 3**：顺序单独指纹，**顺序变化按「修改」处理**（顺序影响提示词顺序）；空行与纯注释行不成条、不参与顺序指纹 |
+| `instructions` 某一行内容变化（含行内改写） | **失败** | **数据架构师裁决 3**：行内改写即「修改」；**禁止实现成相似度阈值**（近似比较会让改写口径静默通过） |
 | `column_values` / `joins` / `tables` 变化 | 仅记录 | **已裁决（裁决 7）**：C 档不阻断，只记录 |
 
-**「不得放宽」的附加断言**（与安全侧 `authz-freeze-retire-draft.md` §5.5 分工：那边管授权执行点，这边管口径）：
+**「不得放宽」的附加断言**（与**安全侧交付物（未入库，路径待入库）**的授权冻结退役草案分工：那边管授权执行点，这边管口径）：
 
 - **安全侧要求（2026-12-26）**：本门禁**不重复实现**「SqlGuard 调用点不得减少」与「`max_rows` 不得放大」——这两条**引用授权门禁**（`config/freeze/authz-surface.json`，安全侧交付）：SqlGuard 调用点集合**精确等于 12 处白名单，增减都失败**。本门禁只断言不与之冲突，不复制同一断言。
 - 冻结字段不得新增写入入口（新增 `agent.*` 动作能改 `knowledge_store` / `instructions` 即失败）。
@@ -189,10 +205,10 @@
 ### 3.4 基线生成与更新（禁止无声改基线）
 
 - **生成**：`uv run pytest tests/test_metric_definition_freeze.py --update-freeze-baseline`，把当前 `agents/*/agent.yaml` 写成基线，`origin` 默认 `baseline-initial`，并记录 `generated_from`（当前 HEAD sha）。
-- **更新（新增或修改条目）**：必须显式带审批引用，例如 `--approve-ref ADR-008` 或 `--approve-ref openspec/changes/metric-freeze-exception`；生成的条目 `origin: "approved-change"` + `approval_ref` 非空。
+- **更新（新增或修改条目）**：必须显式带审批引用，生成的条目 `origin: "approved-change"` + `approval_ref` 非空。**示例引用必须真实存在**（**数据架构师必改一**）：本仓库 `docs/decisions/` 只有 `001`—`007`，`openspec/changes/` 只有 `archive` 目录（不是 change），因此示例统一用 **`--approve-ref ADR-007`**（`docs/decisions/007-process-and-mode-boundaries.md` 真实存在）。原草案里的 `ADR-008` 与 `openspec/changes/metric-freeze-exception` **在本仓库不存在**，写进示例会让「引用必须可解析」的断言直接失败，已删除。真实的口径基线变更必须**先新建**对应 ADR 或 openspec change 目录再引用；示例命令不得当作可执行命令直接跑。
 - **已裁决（裁决 9）：双签与 `approval_ref` 形式**——基线更新由**产品负责人与数据架构师双签**（抄送安全与治理工程师）；`approval_ref` **必须是 ADR 编号或 openspec change 目录，不接受口头批准**。
 - **机器判定「无声改基线」**（三条断言，缺一即失败）：
-  1. 基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`），且引用必须**可解析**（ADR 文件或 change 目录真实存在，不接受悬空引用）。
+  1. 基线中每个 `origin != "baseline-initial"` 的条目必须有合法 `approval_ref`（`^ADR-\d{3}$` 或 `^openspec/changes/[a-z0-9-]+$`），且引用必须**可解析**（ADR 文件或 change 目录真实存在，不接受悬空引用）。**解析时必须排除 `openspec/changes/archive`**——该目录真实存在但不是 change，正则会误命中；排除规则的具体形态【待安全与治理工程师确认】（§8.3）。
   2. 基线 `generated_from` 必须是当前 HEAD 的祖先（`git merge-base --is-ancestor`），防止基线来自未合并分支。
   3. 阶段 3 起（§5）`--update-freeze-baseline` **只允许删除**：出现新增/修改条目时命令直接失败，必须走人工评审 + 审批引用。
   4. **tier 变更视为基线变更**（第二轮 tier 裁决）：`tier` / `tier_source` 的改动必须带可解析 `approval_ref` 并由**产品负责人与数据架构师双签**，且在基线 diff 中可见；**无声下调 tier 即失败**。门禁**不校验语义正确性**（不解析 SQL）。
@@ -200,9 +216,38 @@
 
 ### 3.5 运行时写入路径必须同样冻结
 
-只做 git 侧基线会漏掉运行时写入：`agent.set_knowledge` / `agent.update_definition` 改草稿，`agent.save` 经 `AgentStore._write` 原地覆写 `agents/<id>/agent.yaml`（`src/genie/agents/store.py:97-104`），`AgentFiles.put` 在撤销/恢复时再写一次（`:118-127`）。部署目录里的 `agents/` 不一定在 git 管理下。
+只做 git 侧基线会漏掉运行时写入。**数据架构师裁决 4：写入路径必须补全**（原草案只点了 `set_knowledge` / `update_definition` / `save` 三条，漏了 B 档的六个增删动作、`agent.delete`、HTTP 路由与**草稿写路径**）。
 
-因此：**同一份基线必须随代码发布到运行时可读路径**，并在写路径（建议在 `validate_agent` 之后、`_write` 之前）执行同一套「当前条目 ⊆ 基线条目且值一致」检查，失败返回 `422 METRIC_DEFINITION_FROZEN`，错误体沿用平台统一错误体（`{"error": {"code", "message", "details"}}`，`details` 列出新增/修改的字段路径）。
+**必须同样检查的动作（全部点名）**
+
+| 动作 | 写入位置 | 触及的冻结字段 |
+|---|---|---|
+| `agent.update_definition`（`src/genie/actions/agents.py:140`） | 草稿（`FIELDS` 整体替换，`:25-34`） | `instructions`、`knowledge_store`、`example_sql`、`trusted_assets`、`benchmarks` + C 档 `name`/`description`/`tables` |
+| `agent.set_knowledge`（`:217`） | 草稿（`KNOWLEDGE = ("synonyms", "joins", "sql_expressions", "column_values")`，`:35`） | A 档 `synonyms`/`sql_expressions` + C 档 `joins`/`column_values` |
+| `agent.add_example` / `agent.remove_example`（`:153`、`:163`） | 草稿 | `example_sql`（B 档） |
+| `agent.add_trusted_asset` / `agent.remove_trusted_asset`（`:172`、`:189`） | 草稿 | `trusted_assets`（B 档，逐条判定，§1.5） |
+| `agent.add_benchmark` / `agent.remove_benchmark`（`:198`、`:208`） | 草稿 | `benchmarks`（B 档） |
+| `agent.save`（`:240`） | `AgentStore.create`/`update` → `AgentStore._write`（`src/genie/agents/store.py:67,76,97-104`）原地覆写 `agents/<id>/agent.yaml`，再 `AgentRegistry.put`（`src/genie/agents/registry.py:28-31`） | 全部冻结字段（可带 `definition` 直接整体覆盖） |
+| `agent.delete`（`:296`） | `AgentStore.delete`（`src/genie/agents/store.py:87`）+ `AgentRegistry.remove` | 删除方向（允许），但**必须走同一检查点**以免绕过 |
+| `agent.discard_draft`（`:315`） | 删草稿 | 删除方向（允许） |
+| 撤销/恢复 | `AgentFiles.put` / `delete`（`src/genie/agents/store.py:118-123,125`） | 全部冻结字段（撤销恢复会**再写一次** `agent.yaml`） |
+
+**必须同样检查的 HTTP 路由**（`src/genie/api/routers/agents.py`，前缀 `/api/v1/agent-definitions`，`:15`）
+
+| 路由 | 落到动作 | 备注 |
+|---|---|---|
+| `POST /api/v1/agent-definitions`（`:62`） | `agent.save` | 带 `definition`，可直接整体覆盖 |
+| `PUT /api/v1/agent-definitions/{agent_id}`（`:84`） | `agent.save`（`:91`，`only="update"`） | 带 `definition` |
+| `DELETE /api/v1/agent-definitions/{agent_id}`（`:95`） | `agent.delete`（`:101`） | 删除方向 |
+| **`PUT /api/v1/agent-definitions/{agent_id}/draft`**（`:114-141`） | **无动作**，直接 `platform.store.put("drafts", …)`（`:131-141`） | **不经注册表、不经 `AgentStore._write`**；见下 |
+
+**草稿写路径必须同样检查（关键）**：`PUT /api/v1/agent-definitions/{agent_id}/draft` 把 `definition` 直接写进 workspace 的 `drafts` 表，**不经过 `AgentRegistry`、也不经过 `AgentStore._write`**；而草稿**优先于**已保存定义（`src/genie/agents/draft.py:46-55` 的 `current()`：先读草稿，没有才读已保存定义）。因此**检查点只放在 `validate_agent` 之后、`_write` 之前是不够的——它覆盖不到草稿写路径**，草稿里可以先写入新增口径再由后续路径带出。**草稿写路径必须执行同一套检查**（草稿同样受冻结约束：过渡期内草稿也不得新增/修改口径条目）。
+
+**前端编辑路径只是产品措施，门禁不能依赖**：前端（`web/`）禁用某些编辑入口、在 UI 上提示「冻结期」都只是产品层措施，**不构成门禁**；任何检查必须落在后端动作与写路径上，因为动作与 HTTP 路由可被直接调用。
+
+**C 档与 A 档同动作写入，必须按条目判定**：`agent.set_knowledge` 的 `KNOWLEDGE` 同时含 A 档（`synonyms`、`sql_expressions`）与 C 档（`joins`、`column_values`）；`agent.update_definition` 的 `FIELDS` 同时含 A/B 档与 C 档（`name`、`description`、`tables`）。**不能按动作整体放行或整体拒绝**，必须按「字段 → 条目」逐条判定（§3.3），否则要么漏掉口径条目，要么把 C 档的正常记录也拦成失败。
+
+**因此**：**同一份基线必须随代码发布到运行时可读路径**，并在**上述全部写路径**（含草稿写路径）执行同一套「当前条目 ⊆ 基线条目且值一致」检查，失败返回 `422 METRIC_DEFINITION_FROZEN`，错误体沿用平台统一错误体（`{"error": {"code", "message", "details"}}`，`details` 列出新增/修改的字段路径）。
 
 **安全侧要求（2026-12-26）**：基线**对服务进程只读**，且**不从 workspace 目录加载**（只从随代码发布的 `config/freeze/` 读）；运行时 422 属拒绝类事件，必须进审计（事件 schema 草案 §4.3、安全要求 9）。
 
@@ -216,13 +261,18 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
   ~ agents/sales/agent.yaml  instructions lines["<key>"]
       基线 value_sha256 = 41ab…
       当前 value_sha256 = c07d…                              [修改]
+  ~ agents/sales/agent.yaml  instructions sequence_sha256
+      基线 sequence_sha256 = 7c1e…
+      当前 sequence_sha256 = 2f88…                           [顺序变化＝修改]
   ! agents/sales/agent.yaml  trusted_assets["top_customers"]  tier A → B（tier_source=field-default）
       缺可解析 approval_ref                                     [tier 无声下调]
 过渡期内平台侧不得新增口径定义，也不得改写既有口径（ADR-007 决策 4 过渡期条款 (a)）。
 处理方式：
   1) 删除新增/改回原值（推荐）；或
   2) 走评审后更新基线：uv run pytest tests/test_metric_definition_freeze.py \
-       --update-freeze-baseline --approve-ref ADR-0XX
+       --update-freeze-baseline --approve-ref ADR-007
+     （示例引用，ADR-007 在本仓库真实存在；真实变更须先新建对应 ADR 或
+      openspec change 目录，悬空引用会直接失败）
      并在 PR 中由产品负责人与数据架构师双签基线 diff。
 不得通过直接编辑基线文件绕过（每条非初始条目必须带可解析的 approval_ref）。
 ```
@@ -257,6 +307,8 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 3. 新增直连数据库；
 4. 平台新增策略语义或口径定义。
 
+**例外不得覆盖「冻结期不得新增含 A 档字段的 agent」（数据架构师裁决 4）**：`config/freeze/exceptions.json` 只能豁免**已存在 agent 的具体字段/条目**，**不得**豁免「新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent」这条规则——该规则没有例外路径，只能走基线变更双签（§3.4）。（第 4 类「平台新增策略语义或口径定义」不允许例外，本条是它在 agent 粒度上的显式化。）
+
 **tier 不能用来绕过**（第二轮 tier 裁决）：把条目声明为 B 档**不构成例外**，也不改变是否阻断——A + B 全部阻断；tier 变更走的是基线变更双签路径（§3.4），不是 `exceptions.json`。
 
 ---
@@ -290,11 +342,13 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 
 **已裁决（裁决 8）**：P1 观察期判据是**两周或 20 个 PR，取先到者**，期间只 report 不 block；进入 P2 的条件即该判据到期（不再要求「连续 N 天无新增」）。
 
+**A 与 B 在 P2 同时阻断（数据架构师裁决 4，必改）**：P1 观察期可以只 report；**进入 P2 阻断时 A 档与 B 档同时 block**——**不存在「B 档在 P2 仍按仅记录运行」的中间态**。原草案「B 档是否同批冻结未定前按仅记录运行」的写法**已删除**：B 档（`example_sql`、`trusted_assets`、`benchmarks`）与 A 档同批冻结、判据分开（§1.2 迁移义务列），tier 只决定迁移义务与审批路径，不决定是否阻断（§8.4 裁决 1）。
+
 ---
 
 ## 6. 与安全侧授权冻结门禁同批启用的接口
 
-同批的 `docs/agent/security/authz-freeze-retire-draft.md` §5.5 提出「导出符号集合 / 调用位置集合 / 直连库 import / `config/users.yaml` 键集合不得增加」的机器门禁，§6.1 给出退役判据 C0—C7。两套门禁**同批启用**，共用下列接口：
+**安全侧交付物（未入库，路径待入库）**的授权冻结退役草案提出「导出符号集合 / 调用位置集合 / 直连库 import / `config/users.yaml` 键集合不得增加」的机器门禁，并给出退役判据 C0—C7。两套门禁**同批启用**，共用下列接口（本文只引用其结论，**不代写、不从别处搬运**该文件）：
 
 | 接口 | 约定 |
 |---|---|
@@ -319,11 +373,16 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 5. **不代替资产版本化**：`AgentDefinition` 无 version 是另一件事（见事件 schema 草案 §7.1 裁决 6：平台资产版本本轮不补齐，用 `version_source: missing` 显式标注）。
 6. **不改代码、不改 workflow**：本草案只定义形态；实现属后续平台切片（`openspec/changes/`）。
 
+**与 ADR-009 的边界（数据架构师裁决 5）**：
+
+- **门禁不做语义判断**，但**检测从 git 内的 `agents/*/agent.yaml` 读明文**（判定当前条目集合与哈希）；**基线只用于冻结判定**，两者不混——基线不是口径权威、不是明文副本（安全侧要求：基线只存哈希）、不参与任何语义比对。
+- **ADR-009（口径冲突检测）由数据架构师主笔**，尚未成文：范围＝**冲突检测规则 + 提示方式 + 版本协商**（含**名称映射与显示名**）；前置＝**跨层合同 v0.1 定稿**与 **metric_view 进目录**。本门禁与同批的事件 schema 草案都不做语义判断：门禁按**字段**冻结，事件层按 `metric_source` 记录口径来源（事件 schema 草案 §3.6），「谁才是口径」由 ADR-009 判。
+
 ---
 
 ## 8. 裁决与会签
 
-§8.1、§8.4 是项目经理 2026-12-26 的裁决与落点；§8.2 是安全与治理工程师 2026-12-26 已定项；§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1、§8.2、§8.4 的条目同样未定，不得当作已定。
+§8.1、§8.4 是项目经理 2026-12-26 的裁决与落点；§8.2 是安全与治理工程师 2026-12-26 已定项；§8.5 是数据架构师 2026-12-26 的裁决与落点；§8.3 是**仍待会签**的项。正文里标【待裁决】且未出现在 §8.1、§8.2、§8.4、§8.5 的条目同样未定，不得当作已定。
 
 ### 8.1 已裁决（项目经理，2026-12-26）
 
@@ -359,12 +418,13 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 1. `approval_ref` 的**校验强度**（裁决 9 已定形式：ADR 编号或 openspec change 目录；是否还要求同时引用 `openspec/changes/` 条目、是否要求双签留痕在 PR 描述里）仍待定。
 2. 基线只存哈希后，评审面是否需要另附可读的口径清单（例如在 PR 描述里给出 key 与原文对照）。
 3. 例外登记的 `expires_when` 允许引用哪些可机器判定的条件。
+4. `approval_ref` 可解析性断言中**排除 `openspec/changes/archive`** 的具体形态（该目录在本仓库真实存在但不是 change，`^openspec/changes/[a-z0-9-]+$` 会误命中；见 §3.4 机器断言第 1 条）。
 
 **数据架构师**
 
-1. `instructions` 按行拆条目的粒度是否合适（行内改写会被判为「修改」，需评审）。
+1. ~~`instructions` 按行拆条目的粒度是否合适~~ → **已裁决（§8.5 裁决 3）**：空行与纯注释行不成条；行内改写判为「修改」= 失败，**禁止实现成相似度阈值**；顺序单独指纹 `sequence_sha256`，顺序变化按「修改」处理。**剩余待定**：`sequence_sha256` 的规范化细节（拼接分隔符、是否保留行尾空白）。
 2. **tier 逐条判定与人工拆的判据**（第二轮 tier 裁决已定形态：字段级默认、`trusted_assets` 逐条判定默认 B 且含度量/聚合/派生口径/时间口径升 A、混合条目整条记 A + `semantic_parts` 声明、门禁不解析 SQL 不自动拆）：**具体拆法（SELECT 列表/聚合 vs WHERE/ORDER BY/LIMIT 的可静态分离判断）由数据架构师负责**。
-3. 与冲突检测 ADR 的边界确认：本门禁只冻结「条目集合不增长」，不代替语义一致性判断。
+3. ~~与冲突检测 ADR 的边界确认~~ → **已裁决（§8.5 裁决 5）**：门禁不做语义判断，但检测从 git 内 `agents/*/agent.yaml` 读明文，基线只用于冻结判定，两者不混。**剩余待定**：ADR-009 成文（数据架构师主笔，范围＝冲突检测规则 + 提示方式 + 版本协商，含名称映射与显示名；前置＝跨层合同 v0.1 定稿与 metric_view 进目录）。
 
 ### 8.4 已裁决（项目经理，2026-12-26，第二轮：tier 判据）
 
@@ -375,3 +435,17 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 3 | **混合条目**：整条记 A 档 + `semantic_parts` 声明为主；**门禁不解析 SQL、不做自动拆**；允许数据架构师在 SQL 可静态分离时人工拆并双签（SELECT 列表/聚合 vs WHERE/ORDER BY/LIMIT），拆法由他负责 | §1.5 混合条目段；§3.2 基线示例 `trusted_assets.top_customers`；§3.8 段末（tier 不能绕过例外）；§8.3 数据架构师第 2 项 |
 
 **tier 术语以本草案为准**：A 档＝指标语义、B 档＝示例与评测资产、C 档＝只记录，判据是「是否决定数字怎么算」（§1.2）。`docs/PROJECT.md` 只保留判据一句并引用本文件，**不在 PROJECT.md 展开 tier 术语、`semantic_parts` 与审批路径**（该句由数据架构师给定、由项目经理派 worker 修改，本轮不改 `docs/PROJECT.md`）。
+
+### 8.5 已裁决（数据架构师，2026-12-26）
+
+| 裁决 | 内容 | 落点 |
+|---|---|---|
+| 1 | `metric_source` 改为**五取值**（`backend_published_model` 唯一权威 / `platform_metric_expression` / `platform_context_only` / `platform_freeform_sql` / `unknown`）；`unknown` 不得与 `authoritative: true` 并存、P2 之后作为归零指标；退役后 `platform_metric_expression` 与 `platform_context_only` 必须为 0 事件、出现即告警，但**不得删枚举**（会破坏 `v0-legacy` 解析）；唯一权威 = `backend_published_model` 且 `asset.version` 齐备（至少 `revision` + `publication`），`record_failure` / `register` / `retire` 缺资产列的事件不得用于口径解释；平台任何取值都不得 `authoritative: true`。**分类冲突：冻结按字段（可机器判定），口径归属按内容（ADR-009 裁决）**；A 档理由改为「这些字段当前无任何语义校验且直接进提示词，新增或修改会改变生成 SQL 的语义；其中是否构成指标语义按内容判定（口径冲突检测 ADR-009），冻结按字段执行」；反例 `synonyms.销售额` 与 `sql_expressions.净销售额` 重复定义同一指标 | 事件 schema 草案 §2、§3.1、§3.4、新增 §3.6、§4.1、§5.2、§5.3、§7.3、§8；本文 §1.2 A 档理由段与「冻结按字段、口径归属按内容」段 |
+| 2 | `asset.version` 产生方改为**后端权威**，平台恒填 `version_source: missing`、**不得自造版本**；五元组 = `metric.events` 的 `revision` / `publication` / `source_id` / `source_version` / `binding_version`（`source_id` **属版本**，修正原草案三处归类不一致）；新增第三取值 `version_source: backend_partial`（失败与生命周期事件缺资产列），否则「必填 + 禁止静默留空」无法同时满足；字段表补 `query_id` 与 `action`（没有它们 correlation 与执行无法关联）；`error_code` 举例改为后端保留 `metric.events.outcome` 的实际错误码（如 `RESOURCE_LIMIT`），`ROW_LIMIT` / `BYTE_LIMIT` 只在独立查询路径出现；`asset_ref` 明确为**轻量引用**、不得用于 L2 口径解释 | 事件 schema 草案 §2 两行、§3.1（`query_id`、`action`、`asset`、`version_source`、`metric_source`、`authoritative`、`error_code`）、§3.4 迁移记录、新增 §3.6、§4.1、§5.2 L2 行、§5.3 `asset_ref` 行 |
+| 3 | `instructions` 拆条目三条规则：① 空行与纯注释行不成条；② 行内改写判为「修改」= 失败，**禁止实现成相似度阈值**；③ 顺序必须单独指纹（另存 `sequence_sha256`），顺序变化按「修改」处理 | 本文 §3.2 基线示例（`instructions.sequence_sha256`）与规范化规则第 4 条；§3.3 新增两行（顺序变化、行内改写）；§8.3 数据架构师第 1 项改为已裁决 |
+| 4 | **B 档与 A 档同批冻结、判据分开**：A 档冻结不新增不修改、**迁移目标 metric view**，是否构成指标语义按内容判；B 档（`example_sql`、`trusted_assets`、`benchmarks`）**同批冻结但不迁 metric view**，`trusted_assets` 中含度量/聚合/派生口径/时间口径的部分**按 A 档**。**必改**：原「未定前按仅记录运行」不能留到 P2——P1 观察期可只 report，**P2 阻断时 A 与 B 同时 block**。**写入路径必须补全**：六个 B 档增删动作、`agent.delete`、`agent.save` 带 definition、`POST`/`PUT /api/v1/agent-definitions`、**草稿写入 `PUT /api/v1/agent-definitions/{agent_id}/draft`**（不经注册表且草稿优先于已保存定义，检查点放在 `_write` 之前覆盖不到，必须在草稿写路径同样检查）、前端编辑路径只是产品措施、门禁不能依赖、C 档与 A 档同动作写入（`KNOWLEDGE` = `synonyms`/`joins`/`sql_expressions`/`column_values`）需补全点名。例外清单必须写明：**例外不得覆盖「冻结期不得新增含 A 档字段的 agent」** | 本文 §1.2 tier 表新增「迁移义务」列；§3.5 整节重写（动作表、HTTP 路由表、草稿写路径、前端措施、C 档与 A 档同动作写入）；§3.8 例外段新增一条；§5 表下新增「A 与 B 在 P2 同时阻断」段；§8.3 数据架构师第 2 项保留（拆法仍由他负责） |
+| 5 | **与 ADR-009 的边界**：本文「不做」清单接受；补一条——**门禁不做语义判断，但检测从 git 内的 `agents/*/agent.yaml` 读明文，基线只用于冻结判定，两者不混**。ADR-009 由**数据架构师主笔**（范围：冲突检测规则 + 提示方式 + 版本协商；含名称映射与显示名；前置是跨层合同 v0.1 定稿与 metric_view 进目录） | 本文 §7 新增「与 ADR-009 的边界」段；§8.3 数据架构师第 3 项改为已裁决；事件 schema 草案 §8 新增 ADR-009 条目 |
+| 必改一 | 冻结门禁示例里的 `--approve-ref ADR-008` 在本仓库 `docs/decisions/` 不存在（只有 001—007），`openspec/changes/metric-freeze-exception` 也不存在（`openspec/changes/` 只有 `archive`），而 §3.4 要求引用可解析，示例本身会让门禁失败——**改用真实存在的 `ADR-007`** | 本文 §3.4 更新条目、§3.4 机器断言第 1 条（补 `archive` 排除待安全侧确认）、§3.6 失败信息样例 |
+| 必改二 | 两份草案引用的 `docs/agent/security/audit-unification-draft.md` 与 `authz-freeze-retire-draft.md` **在本分支不存在**——改成「安全侧交付物（未入库）」并注明路径待入库，**不代写、不从别处搬运** | 本文第 6 行相关文档、§3.3 附加断言段首、§6 段首；事件 schema 草案第 6 行、§3.3、§8 |
+
+**双签口径（项目经理裁定，不变）**：产品负责人 + 数据架构师双签。
