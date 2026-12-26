@@ -218,13 +218,13 @@ pending_conflicts:
 - **评测记录必须记 `as_of`**（2026-12-27 裁定）：现在只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57-58`、`:120-121`，已核实）。
 - **分环境**（2026-12-27 项目经理裁定）：评测与 e2e 钉 `as_of`（可复现），`genie seed` 默认仍用今天（演示数据保持新鲜）。因此评测运行的数据必须用钉住锚点 seed（`GENIE_SEED_AS_OF=2026-12-24` 或 `genie seed --as-of 2026-12-24`）；评测入口校验 `SELECT MAX(order_date) FROM sales.orders` 等于 `as_of`，不等就拒绝运行，错误信息给出实际 MAX 值并提示 `genie seed --as-of {as_of}`（2026-12-27 项目经理与数据架构师裁定；§4.2 的「报警、该轮不进门槛」改为 fail-fast）。
 - 这是兜底，不是主要手段：60 题题面本身是绝对的。注入只用于原相对时间题面的链路回归，结果不进门槛分母。
-- **实现范围**（2026-12-27 项目经理裁定，数据架构师确认）：`src/genie/evals/service.py`（记录加 `as_of`、`_summary` 暴露、传给 runner）、`src/genie/evals/runner.py`（`benchmark_runner` / `run_benchmarks` 加可选 `as_of`，执行期望 SQL 前用 sqlglot 改写当前日期函数）、`src/genie/runtime/builder.py` 与 `src/genie/runtime/prompts.py`（`system_prompt` 注入「当前日期：{as_of}。数据截至该日，相对时间以它为准。」，`as_of` 为空时输出与现在逐字相同）、`src/genie/cli.py`（`genie evaluate --as-of`，缺省 `resolve_as_of()`）、`web/src/lib/api/types.ts`（`as_of` 声明为可选）。无 `as_of` 的旧记录摘要返回 null，不回填，视为未钉。实现分支必须包含 item 64 的 `resolve_as_of`（PR #22）。
-- **模型提交的 SQL 不改写**（2026-12-27 项目经理裁定，数据架构师确认）：不在 `sql_guard` 路径里做日期改写。模型若仍写 `current_date`，按真实今天执行，由 §4.5 的探针与静态检测报出来。
+- **实现范围**（2026-12-27 项目经理裁定，数据架构师确认）：`src/genie/evals/service.py`（记录加 `as_of` 与 `current_date_in_model_sql` 判定结果、`_summary` 暴露、传给 runner）、`src/genie/evals/runner.py`（`benchmark_runner` / `run_benchmarks` 加可选 `as_of`，执行期望 SQL 前用 sqlglot 改写当前日期函数）、`src/genie/runtime/builder.py` 与 `src/genie/runtime/prompts.py`（`system_prompt` 注入「当前日期：{as_of}。数据截至该日，相对时间以它为准。」，`as_of` 为空时输出与现在逐字相同）、`src/genie/cli.py`（`genie evaluate --as-of`，缺省 `resolve_as_of()`）、`web/src/lib/api/types.ts`（`as_of` 声明为可选）。无 `as_of` 的旧记录摘要返回 null，不回填，视为未钉。实现分支必须包含 item 64 的 `resolve_as_of`（PR #22）。
+- **模型提交的 SQL 不改写**（2026-12-27 项目经理裁定，数据架构师确认）：不在 `sql_guard` 路径里做日期改写。模型若仍写 `current_date`，按真实今天执行，由 §4.5 的探针（查注入路径）与静态检测（查模型 SQL）报出来，两者互补。
 
 ### 4.5 漂移探针
 - 每次评测跑两遍：运行参数 `as_of` 与 `as_of + 1 天`（提示词注入与期望 SQL 改写都跟着变）。60 题的静态期望与判分结果必须完全不变；变了说明有题漏锚定，该题判无效并报警。原相对时间题面（B1、B4、B6、E1）的链路回归期望在第二遍会变，只报告、不判漏锚定。
 - 探针固定数据快照（同一 seed 锚点、同一逻辑摘要），只改运行环境的「今天」。若数据按另一锚点重新 seed，`order_date` 会整体平移——那是数据变更，走 §4.2 的重算与 diff，不是漂移探针。
-- **探针覆盖不到模型 SQL 里的引擎侧当前日期**：两遍在同一天跑，DuckDB 的 `current_date` 两遍相同，所以模型 SQL 直接写 `CURRENT_DATE` / `now()` 的题，探针两遍比不出来。因此每轮加一项静态检测：用 sqlglot 扫模型提交的 SQL，含当前日期函数的题在报告里标 `current_date_in_model_sql` 并单列，该题本轮视为未钉住（不改写 SQL、不改判分）。
+- **探针覆盖不到模型 SQL 里的引擎侧当前日期**：两遍在同一天跑，DuckDB 的 `current_date` 两遍相同，所以模型 SQL 直接写 `CURRENT_DATE` / `now()` 的题，探针两遍比不出来。因此每轮加一项静态检测：用 sqlglot 扫模型提交的 SQL，含当前日期函数的题在报告里标 `current_date_in_model_sql` 并单列，该题本轮视为未钉住：不进门槛分母、不改写 SQL、不改判分；判定结果与 `as_of` 一起写进评测记录留痕（2026-12-27 项目经理裁定）。
 
 ### 4.6 后端侧对应
 - 绝对区间用受管查询的字面量日期过滤表达，不需要 `current_date` / `INTERVAL`。
