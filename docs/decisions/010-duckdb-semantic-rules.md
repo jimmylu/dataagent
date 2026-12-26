@@ -26,7 +26,7 @@
 - B4 的期望值随运行日每天变化；B1、B4、B6 在数据过期后变空或 NULL。
 - 平台运行时（`src/`、`crates/`）除 seed 锚点（`src/genie/backends/seed.py`、`src/genie/cli.py`、`src/genie/backends/digest.py`）外 `as_of` 零命中，评测侧 `src/genie/evals/` 仍零命中，评测只记 `started_at` / `finished_at`（`src/genie/evals/service.py:57,98,160`）。
 - 后端没有表达式级当前日期（`crates/` 内 `current_date` / `now()` 只命中计时用的 `Instant::now()`）。**as_of 必须由平台或合同侧传入，不指望后端计算。**
-- **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（PR #22，合并提交 `dcda29e`）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:104-112` 的样例 `sample-recent-orders` 在 PR #22 合入前为 `WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`，自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败；PR #22 合入时已改为相对数据末端 `(SELECT MAX(order_date) FROM sales.orders) - INTERVAL 30 DAY`。本 ADR 不指定改法，只要求消除该组合。
+- **适用范围不止评测与资产条目**：工作台样例与演示路径同样不得保留「钉死数据锚点 + 查询内 `CURRENT_DATE`」的组合——要么相对数据末端（如 `MAX(order_date)`），要么钉 `as_of`。依据：seed 锚点显式化（PR #22，合并提交 `dcda29e`）把测试与 e2e 钉在 `DEMO_AS_OF = 2026-12-24` 后，`src/genie/workspace/seed.py:104-112` 的样例 `sample-recent-orders` 在 PR #22 合入前为 `WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY`，自 2027-01-24 起返回 0 行，断言 `row_count > 0` 的用例确定性失败；PR #22 合入时已改为相对数据末端 `(SELECT MAX(order_date) FROM sales.orders) - INTERVAL 30 DAY`。PR #22 已消除该组合（改为相对数据末端）；本条保留为约束：新增样例与演示路径不得再引入该组合。
 - **验收要求**：钉 `as_of` 的实现若只覆盖提示词与期望 SQL、不改写模型提交的 SQL，则必须能**检出模型提交 SQL 中的当前日期函数**——静态检测（用 sqlglot 解析执行前最后一版 SQL，即 guard 重写之后、交给 backend 的那一版；覆盖 `CURRENT_DATE`、`now()`、`today()`、`CURRENT_TIMESTAMP` 及与相对区间组合的写法；命中即标记并单列，该题本轮视为未钉住；解析失败按未钉住处理并单列，不静默通过；期望 SQL 同样扫描）或等效手段，不改写 SQL、不改判分。依据：漂移探针两遍在同一运行日执行时，引擎侧当前日期两遍相同，探针比不出模型 SQL 里的当前日期函数——它只覆盖注入的「今天」这条路径。不在权限边界（SQL guard）内做日期改写：guard 承担表级重写与行数上限，是授权路径，语义改写混入后「谁改写了 SQL」不可审计。执行级的证明（探针专用的第二条执行路径）属可选后续，不作为本 ADR 的验收要求。本 ADR 不指定实现方式。
 
 ### 3. 分环境钉 as_of
@@ -59,6 +59,11 @@
 - 本条是**与引擎无关的语义规则**：任何执行面（平台 DuckDB、Doris、DataFusion）都必须按 `decimal(18,2)` 语义处理金额列，不得用浮点近似替代。
 - 与评测的关系：判分容差仍保留（用于吸收跨执行面的表示差异），但「求和顺序导致末位差异」在 decimal 下不再出现；容差不得用于掩盖精度语义差异。
 - 与目录字段位的关系：metric view 详情里的「格式」字段位只承载呈现格式（千分位、百分比显示），**不含精度与舍入**；精度与舍入以本条为准。
+- **平台侧过渡期偏离**：平台演示数据与评测快照的金额列**暂为 DOUBLE**（`src/genie/backends/seed.py:78`：`amount DOUBLE, discount DOUBLE`）。
+- 这属**过渡期偏离**：平台演示数据是 ADR-007 决策 4 的过渡期冻结路径；**平台侧 seed DDL 暂不改**。
+- **后端 metric view 侧按 `decimal(18,2)` 落地**，决策 5 的要求不变。
+- 平台侧若将来改 seed DDL，必须按 PR #26 评测集规格（`docs/agent/evals/eval-set-spec.md`）的规则处理：逻辑摘要变化 → `digest_algo` 升版 + 全部题重算并 diff，**不得静默更新**（§4.2 数据快照钉住；`digest_algo` 升版见 §2 的 `data_snapshot` 字段说明；§7 记录 `digest_algo` 定义以 main 的 `src/genie/backends/digest.py` 为准）。
+- DOUBLE 求和的末位差异属表示差异（判分容差可吸收）；decimal 与 double 之间的语义差异不可用容差掩盖。
 
 ## 影响
 
