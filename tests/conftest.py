@@ -9,6 +9,7 @@ from genie.backends.seed import seed_demo_db
 from genie.config.settings import Settings
 from genie.policy.store import PolicyStore
 from genie.runtime.services import Services
+from tests.agents_dir import agents_dir_with_sales_only
 
 
 @pytest.fixture
@@ -18,14 +19,15 @@ def env(tmp_path):
     seed_demo_db(path)
     backend = DuckDbBackend(path)
     catalog = backend.tables()
-    agent = load_agent("agents/sales/agent.yaml", catalog)
+    agents_dir = agents_dir_with_sales_only(tmp_path / "agents")
+    agent = load_agent(agents_dir / "sales" / "agent.yaml", catalog)
     policy = PolicyStore.from_file("config/users.yaml")
     settings = Settings(
         minimax_api_key="test-key",
         minimax_base_url="https://example.test/v1",
         model="fake-model",
         db_path=path,
-        agents_dir=Path("agents"),
+        agents_dir=agents_dir,
         users_file=Path("config/users.yaml"),
     )
     services = Services(
@@ -33,6 +35,7 @@ def env(tmp_path):
     )
     return SimpleNamespace(
         path=path,
+        workspace=tmp_path / "workspace",
         backend=backend,
         catalog=catalog,
         agent=agent,

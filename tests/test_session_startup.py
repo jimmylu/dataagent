@@ -11,6 +11,7 @@ from genie.backends.seed import seed_demo_db
 from genie.session.loop import Session, run_turn
 from genie.session.render import Renderer
 from genie.session.startup import DEFAULT_USER, StartupError, prepare_services
+from tests.agents_dir import agents_dir_with_sales_only
 from tests.fake_model import ScriptedChatModel
 from tests.test_runtime import run_sql_call
 
@@ -22,7 +23,7 @@ CONTACTS = "SELECT region, COUNT(*) AS n, MIN(phone) AS phone FROM sales.custome
 def project(tmp_path, monkeypatch):
     """An isolated project directory: real agent and policy files, a key in .env."""
     monkeypatch.delenv("MINIMAX_API_KEY", raising=False)
-    shutil.copytree(ROOT / "agents", tmp_path / "agents")
+    agents_dir_with_sales_only(tmp_path / "agents")
     shutil.copytree(ROOT / "config", tmp_path / "config")
     (tmp_path / ".env").write_text("MINIMAX_API_KEY=test-key\n", encoding="utf-8")
     return tmp_path

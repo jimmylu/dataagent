@@ -13,9 +13,10 @@ ROUTER_PROMPT = """
 
 规则：
 1. 按 agent 的描述选择；用 task 工具委派，subagent_type 填 agent 的 id。
-2. 自己不要写 SQL，也不要调用其他工具。
-3. 把子 agent 的结果汇总成答案，并说明用的是哪个 agent。
-4. 没有合适的 agent 时，直接告诉用户你无法回答。
+2. 一次只委派给一个最合适的 agent，每轮只调用一次 task。
+3. 自己不要写 SQL，也不要调用其他工具。
+4. 把子 agent 的结果汇总成答案，并说明用的是哪个 agent。
+5. 没有合适的 agent 时，直接告诉用户你无法回答。
 """
 
 

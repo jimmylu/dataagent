@@ -2,8 +2,9 @@ import json
 
 from langchain.tools import ToolRuntime
 
+from genie.agents.definition import TrustedAsset, TrustedAssetParam
 from genie.runtime.context import GenieContext
-from genie.tools.sql_tools import build_tools
+from genie.tools.sql_tools import _bind_params, build_tools
 
 
 def call(tool, context, **kwargs):
@@ -164,3 +165,45 @@ def test_trusted_asset_parameters_are_type_checked(env):
     assert ctx.artifacts == []
     still_there = json.loads(call(tools["run_sql"], ctx, sql="SELECT COUNT(*) AS n FROM sales.orders"))
     assert still_there["rows"] == [{"n": 800}]
+
+
+def test_trusted_asset_accepts_a_whole_number_written_as_text_or_float(env):
+    """Models often send "3" or 3.0 for an integer parameter; both mean 3."""
+    tools = tools_of(env)
+    ctx = GenieContext(agent_id="sales", user_id="alice", mode="chat")
+    expected = json.loads(call(tools["run_trusted_asset"], ctx, name="top_customers", params={"n": 3}))
+    for value in ("3", " 3 ", 3.0, "+3"):
+        out = json.loads(call(tools["run_trusted_asset"], ctx, name="top_customers", params={"n": value}))
+        assert out["rows"] == expected["rows"], value
+
+
+def test_trusted_asset_still_rejects_what_is_not_a_whole_number(env):
+    tools = tools_of(env)
+    ctx = GenieContext(agent_id="sales", user_id="alice", mode="chat")
+    for value in ("3.5", 3.5, "three", "", True, None, "3; DROP TABLE sales.orders", "1e3"):
+        out = call(tools["run_trusted_asset"], ctx, name="top_customers", params={"n": value})
+        assert out == "ERROR: parameter n must be integer", value
+    assert ctx.artifacts == []
+
+
+def test_number_parameters_accept_numbers_written_as_text():
+    asset = TrustedAsset(
+        name="by_amount",
+        description="",
+        parameters=[TrustedAssetParam(name="floor", type="number")],
+        sql="SELECT 1 WHERE 1 = :floor",
+    )
+    assert _bind_params(asset, {"floor": "1.5"}) == {"floor": 1.5}
+    assert _bind_params(asset, {"floor": 2}) == {"floor": 2}
+    for value in ("abc", True, None, "nan", "inf"):
+        assert _bind_params(asset, {"floor": value}) == "ERROR: parameter floor must be number", value
+
+
+def test_tools_honour_the_row_limit_they_are_built_with(env):
+    tools = {
+        t.name: t
+        for t in build_tools(env.agent, env.catalog, env.backend, env.policy, max_rows=5)
+    }
+    ctx = GenieContext(agent_id="sales", user_id="alice", mode="chat")
+    out = json.loads(call(tools["run_sql"], ctx, sql="SELECT id FROM sales.orders"))
+    assert out["row_count"] == 5

@@ -21,10 +21,12 @@ class ScriptedChatModel(BaseChatModel):
     seen_tools: list[list[str]] = Field(default_factory=list)
     seen_system_prompts: list[str] = Field(default_factory=list)
     seen_contents: list[list[str]] = Field(default_factory=list)
+    seen_types: list[list[str]] = Field(default_factory=list)
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs: Any) -> ChatResult:
         self.seen_system_prompts.append(str(messages[0].content))
         self.seen_contents.append([str(m.content) for m in messages])
+        self.seen_types.append([m.type for m in messages])
         self.call_count += 1
         if self.loop_tool_call is not None:
             call = {**self.loop_tool_call, "id": f"loop-{self.call_count}"}

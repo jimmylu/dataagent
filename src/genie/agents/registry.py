@@ -24,3 +24,10 @@ class AgentRegistry:
 
     def get(self, agent_id: str) -> AgentDefinition:
         return self._agents[agent_id]
+
+    def put(self, agent: AgentDefinition) -> None:
+        """Add a definition or replace the one with the same id."""
+        self._agents[agent.id] = agent
+
+    def remove(self, agent_id: str) -> None:
+        self._agents.pop(agent_id, None)

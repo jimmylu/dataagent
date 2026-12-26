@@ -7,9 +7,11 @@ from typer.testing import CliRunner
 
 from genie import cli
 from genie.cli import app
+from tests.agents_dir import agents_dir_with_sales_only
 from tests.fake_model import ScriptedChatModel
 from tests.test_one import task_call
 from tests.test_runtime import run_sql_call
+from tests.test_session_stream import asset_call
 
 runner = CliRunner()
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +30,7 @@ def project(tmp_path, monkeypatch):
     """An isolated project directory with the real agent and policy files."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MINIMAX_API_KEY", "k")
-    shutil.copytree(ROOT / "agents", tmp_path / "agents")
+    agents_dir_with_sales_only(tmp_path / "agents")
     shutil.copytree(ROOT / "config", tmp_path / "config")
     return tmp_path
 
@@ -133,6 +135,19 @@ def test_home_choice_enters_a_one_session(project, monkeypatch):
     assert "命中 agent" in result.output and "销售分析" in result.output
     assert "汇总" in result.output
     assert model.call_count == 4
+
+
+def test_a_trusted_asset_call_shows_its_name_params_and_sql(project, monkeypatch):
+    seeded(project)
+    use_model(
+        monkeypatch,
+        [task_call(), asset_call(), AIMessage(content="子答案"), AIMessage(content="汇总")],
+    )
+    result = runner.invoke(app, [], input="1\n前 3 个客户\n/exit\n")
+    assert result.exit_code == 0
+    assert "运行可信资产：top_customers" in result.output
+    assert "n=3" in result.output
+    assert "SELECT c.name, SUM(o.amount - o.discount) AS net_sales" in result.output
 
 
 def test_home_quit_exits_successfully(project, monkeypatch):

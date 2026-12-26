@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 from datetime import date
 from typing import Any
 
@@ -55,6 +57,38 @@ def _run(guard: SqlGuard, backend: SqlBackend, sql: str, context: GenieContext) 
     )
 
 
+def _as_integer(value: Any) -> int | None:
+    """A whole number, however the caller wrote it; None when it is not one.
+
+    Models regularly send "3" or 3.0 for an integer parameter. Only digits are
+    accepted from text, so nothing that is not a plain number gets through.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str) and re.fullmatch(r"\s*[+-]?\d+\s*", value):
+        return int(value)
+    return None
+
+
+def _as_number(value: Any) -> int | float | None:
+    """A finite number, however the caller wrote it; None when it is not one."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return parsed if math.isfinite(parsed) else None
+    return None
+
+
 def _bind_params(asset: TrustedAsset, params: dict[str, Any]) -> dict[str, Any] | str:
     """Type-check the caller's parameters against the asset's declaration.
 
@@ -73,10 +107,15 @@ def _bind_params(asset: TrustedAsset, params: dict[str, Any]) -> dict[str, Any] 
             values[name] = None
             continue
         value = params[name]
+        ok = True
         if spec.type == "integer":
-            ok = isinstance(value, int) and not isinstance(value, bool)
+            coerced = _as_integer(value)
+            ok = coerced is not None
+            value = coerced
         elif spec.type == "number":
-            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            coerced = _as_number(value)
+            ok = coerced is not None
+            value = coerced
         elif spec.type == "string":
             ok = isinstance(value, str)
         elif spec.type == "date":
@@ -98,6 +137,7 @@ def build_tools(
     catalog: dict[str, TableMeta],
     backend: SqlBackend,
     policy: PolicyStore,
+    max_rows: int = MAX_ROWS,
 ) -> list:
     """The three tools every Genie Agent gets. None of them bypasses the guard."""
 
@@ -115,7 +155,7 @@ def build_tools(
     def run_sql(sql: str, runtime: ToolRuntime[GenieContext]) -> str:
         """Execute one read-only SELECT and return the rows as JSON. Always schema-qualify table names."""
         try:
-            guard = build_guard(agent, catalog, policy, runtime.context.user_id)
+            guard = build_guard(agent, catalog, policy, runtime.context.user_id, max_rows)
         except UnknownUser:
             return "ERROR: unknown user"
         return _run(guard, backend, sql, runtime.context)
@@ -138,7 +178,7 @@ def build_tools(
         for placeholder in list(tree.find_all(exp.Placeholder)):
             placeholder.replace(exp.convert(values[placeholder.name]))
         try:
-            guard = build_guard(agent, catalog, policy, runtime.context.user_id)
+            guard = build_guard(agent, catalog, policy, runtime.context.user_id, max_rows)
         except UnknownUser:
             return "ERROR: unknown user"
         return _run(guard, backend, tree.sql(dialect=DIALECT), runtime.context)

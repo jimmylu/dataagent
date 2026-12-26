@@ -6,7 +6,7 @@
 |---|---|---|
 | Genie Agents | 面向业务用户的问数 agent，由 `agents/<id>/agent.yaml` 定义 | 做实：定义、语义层、SQL 工具、两种模式、评测 |
 | Genie One | 统一入口，把问题路由到合适的 Genie Agent | 薄层：路由 + 委派 |
-| Genie Code | 面向开发者的编码助手 | 仅占位，见 `src/genie/code/README.md` |
+| Genie Code | 页面级助手：从任意页面打开，调用与界面相同的动作生成或修改页面内容 | 做实：页面上下文、动作转工具、步骤可见、撤销、删除需确认、审计 |
 
 数据授权是独立的确定性层：模型只能通过三个 SQL 工具访问数据，每个查询在执行前都会经过 SQL guard（只读校验、表白名单、按用户注入行过滤与列掩码、行数上限），再交给只读连接。
 
@@ -22,8 +22,14 @@ uv run genie                # 进入交互首页，选择 Genie One 或某个 ag
 uv run genie agents         # 列出已注册的 agent
 uv run genie ask sales "上月华东销售额是多少" --user alice
 uv run genie evaluate sales # 跑基准题，输出准确率
-uv run genie serve          # 启动 HTTP API（默认 127.0.0.1:8000）
+uv run genie serve          # 启动平台服务（默认 http://127.0.0.1:8000，API 与前端同端口）
 uv run pytest               # 跑测试（不调用真实模型）
+
+cd web                      # 前端：Node 22 + pnpm
+pnpm install
+pnpm build                  # 产物在 web/dist，由 genie serve 托管
+pnpm test                   # 单元测试（Vitest）
+pnpm test:e2e               # 端到端（Playwright，后端注入规则式假模型，不需要 API Key）
 ```
 
 模型通过 OpenAI 兼容端点接入 MiniMax M4，配置项：`MINIMAX_API_KEY`、`MINIMAX_BASE_URL`（默认 `https://api.minimax.cn/v1`）、`GENIE_MODEL`（默认 `MiniMax-M4`）。环境变量优先于 `.env`。
@@ -58,6 +64,58 @@ uv run pytest               # 跑测试（不调用真实模型）
 
 启动阶段失败时显示可操作的说明并以非零状态退出，不进入会话：缺少 API Key、演示数据库不存在、未知用户、用户没有可访问的 agent。
 
+## Web 产品面
+
+`genie serve` 提供六个产品面（http://127.0.0.1:8000）。每个产品面都能人工操作，也都能交给 Genie Code 操作：两者走同一套动作与同一套权限。
+
+| 产品面 | 路径 | 人工能做什么 |
+|---|---|---|
+| 问数 | `/chat` | 与 Genie One 或某个 agent 多轮对话；会话可新建、重命名、删除；结果可切换表格与图表、加入或新建仪表盘、生成追问 |
+| SQL 工作区 | `/sql` | 编写并运行只读 SQL（表名与列名补全）；结果排序与截断提示；执行历史；已保存的查询；草稿自动保存 |
+| 仪表盘 | `/dashboards` | 12 列网格上的组件（表格、柱状、折线、面积、饼、指标卡）；拖拽与缩放；筛选；刷新与自动刷新；撤销 |
+| 数据目录 | `/catalog` | 按库浏览可访问的表、检索、查看列与样例行、生成推荐问题、跳到 SQL 或问数 |
+| Agent 构建器 | `/agents` | 创建与配置 agent 定义（表、知识库、示例 SQL、可信资产、基准题）；草稿；校验；评测；试用 |
+| 治理 | `/governance` | 编辑用户与组、表权限、行过滤、列掩码，预览某个用户在某张表上生效的权限；查看审计日志并按操作者、资源、结果筛选 |
+
+顶栏可切换演示身份（alice / bob / carol / dave）；查询与变更都按当前身份执行。
+
+## Genie Code
+
+Genie Code 是页面级助手：从任意产品面打开，它关联当前页面，用与界面按钮相同的动作生成或修改页面内容，页面随之更新，不需要手动刷新。
+
+### 打开方式
+
+- 点顶栏的「Genie Code」按钮，或按 ⌘J（Windows / Linux：Ctrl+J）。
+- 面板在右侧打开；收起后不遮挡主内容。
+
+### 页面关联
+
+面板显示当前关联的页面。每个页面把自己的上下文交给 Genie Code：页面标识、页面标题、选中的对象（例如某个仪表盘、某张表、正在编辑的 agent）、页面内容摘要（列表里的资源、编辑器里的 SQL、最近一轮问数的问题与 SQL 等）。切换页面后发送的消息携带新页面的上下文。
+
+Genie Code 只能执行当前页面登记的动作，以及与页面无关的通用只读动作；其他页面的写动作不在范围内，它会说明该操作属于哪个页面。
+
+### 动作清单
+
+面板里的「动作清单」列出当前页面可用的动作及其说明，数据来自 `GET /api/v1/actions?page=<页面>`。
+
+| 页面 | 动作 |
+|---|---|
+| 问数 | `chat.add_to_dashboard`、`chat.create_dashboard`、`chat.suggest_followups` |
+| SQL 工作区 | `sql.run`、`sql.generate`、`sql.save`、`sql.delete`、`sql.clear_history`、`sql.add_to_dashboard`、`sql.create_dashboard` |
+| 仪表盘 | `dashboard.create`、`dashboard.rename`、`dashboard.delete`、`dashboard.add_widget`、`dashboard.update_widget`、`dashboard.remove_widget`、`dashboard.set_layout`、`dashboard.set_filters` |
+| 数据目录 | `catalog.suggest_questions`、`catalog.open_in_chat` |
+| Agent 构建器 | `agent.get_definition`、`agent.update_definition`、`agent.set_knowledge`、`agent.add_example`、`agent.remove_example`、`agent.add_trusted_asset`、`agent.remove_trusted_asset`、`agent.add_benchmark`、`agent.remove_benchmark`、`agent.validate`、`agent.save`、`agent.discard_draft`、`agent.delete`、`agent.run_evaluation` |
+| 治理 | `policy.add_user`、`policy.remove_user`、`policy.set_user_groups`、`policy.add_group`、`policy.remove_group`、`policy.grant_table`、`policy.revoke_table`、`policy.add_row_filter`、`policy.remove_row_filter`、`policy.add_column_mask`、`policy.remove_column_mask`、`policy.preview_effect`、`policy.save` |
+| 通用只读 | `catalog.search`、`catalog.describe_table`、`agents.list`、`chat.ask` |
+
+### 撤销与确认
+
+- 面板把每个动作显示为步骤：动作名称、入参摘要、结果摘要；步骤指向的对象可以点击，点击后定位到该对象。
+- 写动作的步骤提供「撤销」：资源恢复到执行前的版本；没有可恢复版本的步骤不提供撤销。
+- 删除类动作（清单里标注“删除类，需用户确认”的）先显示为待确认，用户点「确认」后才执行，点「取消」则不执行。
+- 动作失败时在步骤上显示错误信息，对话继续。
+- 每一步都写审计日志：操作者标记为 Genie Code，并记录实际身份；被拒绝的动作记为失败。
+
 ## 演示用户
 
 身份是演示级的：请求头 `X-User-Id` 给出用户名，`config/users.yaml` 决定该用户能看什么。
@@ -79,13 +137,60 @@ uv run pytest               # 跑测试（不调用真实模型）
 | `POST /api/v1/agents/{id}/agent-mode` | Agent mode：SSE 流，事件为 `text`、`sql_result`、`error`、`done` |
 | `POST /api/v1/one/ask` | Genie One：路由到合适的 agent 并返回结果 |
 
-所有接口都需要 `X-User-Id` 请求头。未知用户返回 401，无权访问返回 403，错误体形如 `{"error": {"code", "message"}}`。
+所有接口都需要 `X-User-Id` 请求头。未知用户返回 401，无权访问返回 403。
+
+错误体统一为 `{"error": {"code", "message", "details"}}`：`code` 是稳定的机器可读代码（`UNKNOWN_USER`、`FORBIDDEN`、`NOT_FOUND`、`VALIDATION_ERROR`、`INTERNAL_ERROR` 等），`details` 在参数校验失败时给出字段级错误，其余情况为 `null`。未知用户返回 401，缺少请求头在平台接口上返回 401。
+
+上表这 5 个已有接口（`/api/v1/agents` 及其子路径、`/api/v1/one/` 下的路径）保持原来的错误体：业务错误返回 `{"error": {"code", "message"}}`（不带 `details`），请求校验错误、HTTP 异常与未预期异常交给框架默认处理。平台接口不受影响。
+
+## 平台服务与工作区
+
+`genie serve` 同时提供 HTTP API 和前端（`web/dist` 存在时）。前端是单页应用：非 `/api` 的 GET 路径都回退到 `index.html`，因此直接打开 `/dashboards/abc` 这样的前端路由也能进入应用；`web/dist` 不存在时服务照常启动，访问 `/` 会提示先在 `web/` 下执行 `pnpm build`。
+
+```bash
+uv run genie seed                              # 首次：生成演示库
+uv run genie serve                             # http://127.0.0.1:8000
+curl -H 'X-User-Id: alice' http://127.0.0.1:8000/api/v1/agents
+curl -H 'X-User-Id: alice' 'http://127.0.0.1:8000/api/v1/actions?page=dashboards'
+```
+
+平台接口按资源拆分，都需要 `X-User-Id`：`/api/v1/chat`（会话、消息流、推荐问题、把结果加入仪表盘、追问）、`/api/v1/code`（Genie Code）、`/api/v1/catalog`、`/api/v1/queries`、`/api/v1/dashboards`、`/api/v1/agent-definitions`（定义、草稿、评测）、`/api/v1/policy`、`/api/v1/audit`、`/api/v1/actions`。
+
+其中两个接口由前端直接调用：
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /api/v1/catalog/completion` | 当前身份可读的全部表及其列名，一次返回整份目录；SQL 编辑器的补全用 |
+| `POST /api/v1/dashboards/{dashboard_id}/widgets/{widget_id}/data` | 按查看者身份只执行一个组件的查询，带上已应用的筛选，返回这一个组件的结果；组件上的重试用 |
+
+SQL 工作区的执行历史按身份隔离：`GET /api/v1/queries/history` 只列出当前身份自己的执行记录，`DELETE /api/v1/queries/history`（动作 `sql.clear_history`）也只清空自己的。保存的查询对所有身份可见、可打开，但只有创建者能修改或删除，其他身份尝试时返回 403；示例查询的创建者是 `system`，对所有人只读。
+
+前端开发：`cd web && pnpm dev`（http://127.0.0.1:5173），`/api` 代理到 `genie serve`。前端检查：`pnpm lint`（Biome）、`pnpm test`（Vitest）、`pnpm test:e2e`（Playwright）。
+
+平台侧的元数据（仪表盘、保存的查询、对话记录、草稿、评测结果、修订历史、审计日志）保存在工作区目录里，重启不丢。目录由 `GENIE_WORKSPACE_DIR` 指定，默认是项目根下的 `workspace/`；备份就是拷贝这个目录。
+
+```
+workspace/
+  dashboards/<id>.json      仪表盘
+  queries/<id>.json         保存的查询
+  chats/<id>.json           对话记录
+  drafts/<id>.json          页面草稿
+  code/<id>.json            Genie Code 对话（每个用户一份，含每轮的步骤）
+  history/<id>.json         SQL 执行历史（按身份隔离）：SQL、身份、状态、行数、耗时
+  evaluations/<id>.json     评测结果
+  revisions/<类型>/<id>/    每个资源最近若干个修订，用于撤销
+  audit/<YYYY-MM>.jsonl     审计日志，每行一条：时间、操作者、动作、资源、结果
+```
+
+写入是“写临时文件再重命名”，同一资源加进程内锁，面向单进程部署。动作层（`GET /api/v1/actions?page=<页面>`）列出某个页面上人和 Genie Code 都能做的操作；每个动作只实现一次，界面的 REST 路由和 Genie Code 的工具都是它的封装，因此权限与审计只有一处。
 
 ## 目录结构
 
 ```
 agents/sales/agent.yaml     agent 定义：表、知识库、指令、示例 SQL、可信资产、基准题
 config/users.yaml           用户、组与数据策略
+workspace/                  平台元数据（运行时生成，见“平台服务与工作区”）
+web/                        前端（Vite + React），构建产物在 web/dist
 src/genie/
   config/                   配置与模型工厂
   backends/                 SQL 后端抽象、DuckDB 只读实现、演示数据
@@ -93,13 +198,16 @@ src/genie/
   semantic/                 按问题筛选表与示例，生成语义层上下文
   tools/                    describe_table / run_sql / run_trusted_asset
   runtime/                  agent 装配、提示词、两种模式、调用上下文
-  api/                      FastAPI 接口
+  api/                      FastAPI：app.py 装配，routers/ 按资源拆分，common.py 身份与错误体
+  workspace/                元数据存储、修订历史、审计日志
+  actions/                  动作注册表：页面动作的定义、校验、审计
   one/                      Genie One 路由
   session/                  交互式会话：启动检查、事件、流适配、渲染、循环
-  code/                     Genie Code 占位
+  code/                     Genie Code：页面动作转工具、按页面缓存编译、步骤与撤销
   evals/                    基准评测
   cli.py                    交互入口（genie / genie one / genie agent）与开发命令
 tests/                      pytest 测试，全部使用脚本化假模型
+tests/e2e/                  端到端用的后端启动器与规则式假模型（web/e2e 是 Playwright 用例）
 docs/plans/                 设计与实现计划
 docs/research/              框架与产品调研报告
 ```
@@ -108,11 +216,12 @@ docs/research/              框架与产品调研报告
 
 - **语义层上下文按问题筛选尚未接入**：agent 编译时不带问题，三张表全部进入上下文；`select_context` 的排序逻辑已有测试，但还没用于逐轮裁剪。
 - **评测只做结果集精确比较**：没有 `expected_sql` 的题和形状不同的等价答案都会被判失败，也没有 LLM judge。首次实测（2026-12-24，MiniMax M4）8 题通过 7 题；未通过的一题模型返回了三列（分子、分母、百分比），而基准期望单列比例值，语义正确但形状不同。
-- **HTTP API 的会话只存在进程内存里**：消息状态和对话记忆用内存存储，重启即丢；Chat mode 每次请求新建会话，暂不支持在同一会话里追问。
+- **旧的对话接口只存在进程内存里**：`/api/v1/agents/{id}/conversations` 与 `/api/v1/one/ask` 的消息状态和对话记忆用内存存储，重启即丢。问数页使用的 `/api/v1/chat` 会话保存在工作区里，不受此限制。
 - **CLI 会话不落盘**：对话历史只在当前进程里，退出即丢；没有命令历史与自动补全；长会话的上下文不断增长，需要用 `/clear` 手动清除。
 - **模型回答按纯文本输出**：回答里的 Markdown（标题、表格、代码块）不会渲染，原样逐字显示。
-- **身份与授权是演示级的**：真实部署需要换成平台身份（SSO）和数据平台自己的授权体系；guard 之外的授权（如 `describe_table` 的元数据可见性）没有做。
-- **Genie Code 未实现**。
+- **身份与授权是演示级的**：真实部署需要换成平台身份（SSO）和数据平台自己的授权体系；guard 之外的授权（如 `describe_table` 的元数据可见性）没有做。治理页的策略编辑同样如此：任何用户都可以编辑策略。
+- **Genie Code 只能通过动作操作页面**：它修改的是页面资源，不能操作纯界面状态（例如展开某个面板、滚动到某处），也不能做没有登记为动作的事。
+- **前端只适配桌面宽度**：移动端适配不在本轮范围内。
 - `genie seed` 也要求 `.env` 里已填 API Key。
 
 ## 文档

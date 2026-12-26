@@ -3,30 +3,49 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from pathlib import Path
 from typing import Callable
 
-from fastapi import Depends, FastAPI, Header, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Header
+from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from genie.actions import ActionRegistry
+from genie.actions.agents import register_agent_actions
+from genie.actions.catalog import register_catalog_actions
+from genie.actions.chat import register_chat_actions
+from genie.actions.common import register_common_actions
+from genie.actions.dashboards import register_dashboard_actions
+from genie.actions.governance import register_governance_actions
+from genie.actions.sql import register_sql_actions
 from genie.agents.definition import AgentDefinition
 from genie.agents.registry import AgentRegistry
+from genie.agents.store import AgentFiles, AgentStore
+from genie.api.common import ApiError, Platform, install_error_handlers
+from genie.api.routers import actions as actions_router
+from genie.api.routers import agents as agents_router
+from genie.api.routers import audit as audit_router
+from genie.api.routers import catalog as catalog_router
+from genie.api.routers import chat as chat_router
+from genie.api.routers import code as code_router
+from genie.api.routers import dashboards as dashboards_router
+from genie.api.routers import policy as policy_router
+from genie.api.routers import queries as queries_router
+from genie.api.static import mount_frontend
+from genie.chat import ChatService
+from genie.code import CodeService
 from genie.config.models import build_model
+from genie.evals.service import EvaluationService
 from genie.one.router import build_router
 from genie.policy.identity import UnknownUser, User
+from genie.policy.service import PolicyFiles, PolicyService
 from genie.runtime.builder import build_agent
 from genie.runtime.context import GenieContext
 from genie.runtime.services import Services
-
-
-class ApiError(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+from genie.workspace import AuditLog, ResourceStore, Revisions
+from genie.workspace.seed import seed_workspace
 
 
 class Question(BaseModel):
@@ -37,25 +56,74 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
-def create_app(services: Services, model_factory: Callable | None = None) -> FastAPI:
+def default_workspace_dir(services: Services) -> Path:
+    return services.settings.workspace_dir or Path.cwd() / "workspace"
+
+
+def default_web_dist(services: Services) -> Path:
+    return services.settings.web_dist or Path.cwd() / "web" / "dist"
+
+
+def create_app(
+    services: Services,
+    model_factory: Callable | None = None,
+    workspace_dir: Path | None = None,
+    web_dist: Path | None = None,
+    seed: bool = True,
+) -> FastAPI:
     """Build the HTTP API.
 
     Identity is demo-level: the caller names a user in X-User-Id and the local
     policy decides what that user may read. Messages and conversation memory
     live in this process only.
+
+    A workspace used for the first time gets the sample dashboard and queries;
+    pass ``seed=False`` to leave the workspace untouched.
     """
     app = FastAPI(title="Genie")
+    install_error_handlers(app)
     registry = AgentRegistry.load(services.settings.agents_dir, services.catalog)
     make_model = model_factory or (lambda settings: build_model(settings))
     checkpointer = InMemorySaver()
     messages: dict[str, dict] = {}
     tasks: set[asyncio.Task] = set()
 
-    @app.exception_handler(ApiError)
-    async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
-        return JSONResponse(
-            status_code=exc.status_code, content={"error": {"code": exc.code, "message": exc.message}}
-        )
+    workspace = Path(workspace_dir) if workspace_dir is not None else default_workspace_dir(services)
+    platform = Platform(
+        services=services,
+        store=ResourceStore(workspace),
+        revisions=Revisions(workspace),
+        audit=AuditLog(workspace),
+        registry=registry,
+        make_model=make_model,
+        actions=ActionRegistry(),
+        chat=ChatService(services, ResourceStore(workspace), registry, make_model),
+    )
+    app.state.platform = platform
+    platform.code = CodeService(platform)
+    platform.evaluations = EvaluationService(platform)
+    platform.restorers = {
+        "agents": AgentFiles(AgentStore(services.settings.agents_dir, services.catalog), registry),
+        "policy": PolicyFiles(PolicyService(services)),
+    }
+    if seed:
+        seed_workspace(platform)
+    register_common_actions(platform.actions)
+    register_dashboard_actions(platform.actions)
+    register_chat_actions(platform.actions)
+    register_catalog_actions(platform.actions)
+    register_sql_actions(platform.actions)
+    register_agent_actions(platform.actions)
+    register_governance_actions(platform.actions)
+    app.include_router(actions_router.router)
+    app.include_router(agents_router.router)
+    app.include_router(audit_router.router)
+    app.include_router(policy_router.router)
+    app.include_router(catalog_router.router)
+    app.include_router(dashboards_router.router)
+    app.include_router(chat_router.router)
+    app.include_router(code_router.router)
+    app.include_router(queries_router.router)
 
     def current_user(x_user_id: str = Header(...)) -> User:
         try:
@@ -200,4 +268,5 @@ def create_app(services: Services, model_factory: Callable | None = None) -> Fas
 
         return StreamingResponse(events(), media_type="text/event-stream")
 
+    mount_frontend(app, Path(web_dist) if web_dist is not None else default_web_dist(services))
     return app

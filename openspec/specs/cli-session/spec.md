@@ -99,6 +99,10 @@
 - **WHEN** 某一轮中 agent 执行了多次查询
 - **THEN** 每次查询各自显示 SQL 与结果
 
+#### Scenario: 调用可信资产
+- **WHEN** agent 调用一个可信资产
+- **THEN** 显示该资产的名称、传入的参数与实际执行的 SQL，随后显示结果
+
 ### Requirement: Genie One 显示命中的 agent
 Genie One 会话 SHALL 在路由决定委派对象时立即显示命中的 Genie Agent，随后流式输出该 agent 的执行过程与回答。
 

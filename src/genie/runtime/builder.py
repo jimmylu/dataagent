@@ -58,7 +58,9 @@ def build_agent(
     )
     # Compiled without a question, so every table up to the cap is in context.
     prompt = system_prompt(agent, mode, select_context(agent, services.catalog, question=""))
-    tools = build_tools(agent, services.catalog, services.backend, services.policy)
+    tools = build_tools(
+        agent, services.catalog, services.backend, services.policy, settings.max_rows
+    )
     return create_deep_agent(
         model=model,
         tools=tools,

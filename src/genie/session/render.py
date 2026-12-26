@@ -77,12 +77,17 @@ class Renderer:
         if event.tool == "run_trusted_asset":
             params = ", ".join(f"{k}={v}" for k, v in event.params.items())
             self._line(f"运行可信资产：{event.asset}（参数：{params}）", style="dim")
+            if event.sql:
+                self._print_sql(event.sql)
             return
         self._line("执行 SQL：", style="dim")
+        self._print_sql(event.sql)
+
+    def _print_sql(self, sql: str) -> None:
         self._start_line()
         self.console.print(
             Syntax(
-                event.sql,
+                sql,
                 "sql",
                 theme="ansi_dark",
                 background_color="default",
