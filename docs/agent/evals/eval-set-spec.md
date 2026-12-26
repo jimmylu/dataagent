@@ -2,7 +2,7 @@
 
 草案 · 2026-12-26 · 评测与质量工程师主笔 · 归属评测体系落地项 · 依据：ADR-009 会签意见、评测集重排报告 `docs/agent/evals/eval-set-replan-facts.md`、数据快照可复现性报告 `docs/agent/evals/data-snapshot-reproducibility.md`、项目经理 2026-12-26 裁定（门槛、拒答集 R、待裁决集 P、题集字段、阶段 0/1 入口、跨层检测影子运行、as_of 锚定七条）
 
-状态：草案。本地分支提交，未推送；推送与开 PR 待 owner 批准。
+状态：草案。本地分支 `jimmylu/docs-eval-set-spec` 提交；PR #26 已开（项目经理推送至第十三个提交 `6b991dc`），其后的提交在本地，待项目经理推送。
 
 本规格只覆盖评测集这一条线；冻结范围与强度、行列级授权、跨层 HTTP 合同、DuckDB 语义规则集不在此列。
 
@@ -35,7 +35,7 @@
 
 - 矛盾判定只在同一字段角色、同一指标名的条目之间做。跨字段角色的条目对不进入矛盾判定，只列为「术语映射待确认」，同样进 P 披露，不得静默。
 - **术语规则**：不同指标名默认不同口径，不做隐式等同；「金额」同样不隐式等同到「净销售额」。
-- **已裁决（owner，2026-12-26）**：「销售额」= 毛销售额，与「净销售额」是不同口径，两者并存。`synonyms.销售额` ↔ `sql_expressions.净销售额` 这一对不再进 P；`agents/sales/agent.yaml:13` 的 `synonyms.销售额` 是错误映射，待删除（走冻结例外登记，阶段 0 内完成）。涉及「净销售额」的种子题 B1、B3、B4、B6、E1、E3、T1 移出 P（题面问的是「净销售额」，期望 `SUM(amount - discount)`，不依赖 `synonyms.销售额`）：B6 重钉后为 A 级候选（`as_of` 落地前基线不可复现、不进分母，见 §4.7），其余按重排报告分级（B 级 10 条，C 级 1 条 T1）。
+- **已裁决（owner，2026-12-26）**：「销售额」= 毛销售额，与「净销售额」是不同口径，两者并存。`synonyms.销售额` ↔ `sql_expressions.净销售额` 这一对不再进 P；`agents/sales/agent.yaml:13` 的 `synonyms.销售额` 是错误映射；删除与冻结例外登记只在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未合入主检出（`b910df0` 仍在），两条会签记录为 `pending`，待 PR #24 合入后开 PR（见 §5）。涉及「净销售额」的种子题 B1、B3、B4、B6、E1、E3、T1 移出 P（题面问的是「净销售额」，期望 `SUM(amount - discount)`，不依赖 `synonyms.销售额`）：B6 重钉后为 A 级候选（`as_of` 落地前基线不可复现、不进分母，见 §4.7），其余按重排报告分级（B 级 10 条，C 级 1 条 T1）。
 - 每条 P 必须有裁决人与期限（`adjudication.owner`、`adjudication.due`）；缺任一项视为披露不合格。
 
 ## 2. 每题字段
@@ -116,7 +116,7 @@ notes: ''
 - **P 题的作答标注**：P 题仍作答时，答案必须带标注并引用条目对，结构、文案与判分规则见 §3.1。标注缺失记为**缺陷**——不是拒答，也不是过度拒答。
 - **分层统计**：`metric_source.kind` 为 `backend_published_model` 与 `platform_transitional` 的题分开报准确率；过渡期平台侧口径的题只作链路回归，不进「口径一致」验收，也不进试点准确率分母。
 - **引擎敏感题**：`date_trunc` 在跨引擎一致性清单里标 Divergent——Doris emitter 的参数顺序是（值, 粒度），与 DuckDB 的（粒度, 值）相反。已核实（2026-12-27 只读）：`crates/metric-compiler/src/backend/emitter/expression.rs:162` 发出 `CAST(DATE_TRUNC({arg}, '{grain}') AS {result})`，`crates/metric-compiler/tests/doris_sql_emitter.rs:136` 断言 `DATE_TRUNC(CAST(CONVERT_TZ(…)), 'week')`。题集里用到 `date_trunc` 的题标 `engine_sensitive: true` 并写 `engine_sensitive_reason`；期望先按 DuckDB 钉，metric-duckdb 落地后按语义规则集重钉；跨引擎结果不一致按语义规则集裁决，不静默更新期望。种子中 B6（`agents/sales/agent.yaml:108` 用 `date_trunc(year, current_date)`）属此类。
-- **LLM judge**：只判叙述层（是否答对题、是否解释口径、越权是否拒答），不判数字。数字一律走结果集精确比较。
+- **LLM judge**：只判叙述层（是否答对题、口径说明是否合规、越权是否拒答），不判数字。数字一律走结果集精确比较。**口径说明的判据**（对齐 PR #24 的 O15；2026-12-27 项目经理采纳，数据架构师会签待出）：后端给出自然语言口径说明时，叙述层必须与后端文本一致；后端只给表达式或未给出时，必须显示「口径说明未提供」；模型自行生成或转述口径说明判缺陷。
 - **精确比较的具体口径**（现有实现是 `src/genie/evals/runner.py:55-59` 的 `compare_results`：忽略列名与行序、按 `repr` 比较、类型敏感）：
   - 行序：题面或 SQL 有 `ORDER BY` 的题必须比行序；无 `ORDER BY` 的题不比。
   - 列名：在后端显示名映射落地前不比。
@@ -172,12 +172,9 @@ pending_conflicts:
 - 每题带 `as_of`（数据快照日）与 `time_anchor.resolved`（半开区间 `[start, end)`），按 `as_of` 与口径里的时间粒度解析。
 - 解析规则写进题集 README，不靠模型或实现临场决定：「上月」= `as_of` 所在自然月的前一个自然月；「今年」= `[YYYY-01-01, as_of + 1 天)`；「近 N 天」= `[as_of - N + 1, as_of + 1 天)`。时区固定 `Asia/Shanghai`。
 - **60 题的题面一律用绝对区间表述**（「2026 年 11 月华东的净销售额」），原相对时间题面留在 `original_question`。理由：后端受管查询今天不接受 `current_date` / `INTERVAL`，且相对时间把运行日变成隐变量。
-- **提示词里的时间口径条目**：`agents/sales/agent.yaml:28` 的 instructions「数据截至今天，用 current_date 计算相对时间」与题集的 `as_of` 不一致，必须处理。它是 A 档冻结字段（ADR-007 决策 5 第 3 条按字段整体冻结，删除也视同修改），改写属对已冻结字段的修改，必须走冻结例外登记：
-  - 登记在 `config/freeze/exceptions.json`，`approval_ref` 指向一个真实存在的 change 目录（目录未创建就先创建，否则门禁「引用必须可解析」的断言会失败）；
-  - 范围限 `agents/sales/agent.yaml` 的 instructions 那一条，必须带到期；
-  - 例外不得覆盖「冻结期不得新增含 A 档字段的 agent」（本条是修改既有条目，不冲突）；
-  - 改写要写审计事件。
-  - **已定（2026-12-26）：现在不改。** instructions 的改写推迟到 A 档解冻时随口径条目一起迁；过渡期靠 §4.4 的运行时注入把「今天」固定为 `as_of`，原相对时间题面的链路回归保持一致。若将来要提前改写，按上面四条走冻结例外登记。
+- **提示词里的时间口径条目**：`agents/sales/agent.yaml:28` 的 instructions「数据截至今天，用 current_date 计算相对时间」与题集的 `as_of` 不一致，必须处理。它是 A 档冻结字段（ADR-007 决策 5 第 3 条按字段整体冻结，删除也视同修改）。
+  - **现在不改**（2026-12-26 定）：instructions 的改写推迟到 A 档解冻时随口径条目一起迁；过渡期靠 §4.4 的运行时注入把「今天」固定为 `as_of`，原相对时间题面的链路回归保持一致。
+  - **没有提前改写的例外路径**（2026-12-27 项目经理裁定）：ADR-009 决策 8 的冻结例外范围仅限 `benchmarks` 字段，instructions 这类 A 档口径字段不开例外口子。
 
 ### 4.2 数据快照钉住
 - `as_of` 取数据快照的**实际最大业务日期**，不是运行日。已核实（2026-12-26 只读 SELECT，主检出 `data/demo.duckdb`）：`sales.orders.order_date` 的 MIN = 2026-06-28、MAX = 2026-12-24，800 行，无 NULL；`sales.customers`、`sales.products` 无日期列。**`as_of` = 2026-12-24**。
@@ -225,6 +222,10 @@ pending_conflicts:
 - 每次评测跑两遍：运行参数 `as_of` 与 `as_of + 1 天`（提示词注入与期望 SQL 改写都跟着变）。60 题的静态期望与判分结果必须完全不变；变了说明有题漏锚定，该题判无效并报警。原相对时间题面（B1、B4、B6、E1）的链路回归期望在第二遍会变，只报告、不判漏锚定。
 - 探针固定数据快照（同一 seed 锚点、同一逻辑摘要），只改运行环境的「今天」。若数据按另一锚点重新 seed，`order_date` 会整体平移——那是数据变更，走 §4.2 的重算与 diff，不是漂移探针。
 - **探针覆盖不到模型 SQL 里的引擎侧当前日期**：两遍在同一天跑，DuckDB 的 `current_date` 两遍相同，所以模型 SQL 直接写 `CURRENT_DATE` / `now()` 的题，探针两遍比不出来。因此每轮加一项静态检测：用 sqlglot 扫模型提交的 SQL，含当前日期函数的题在报告里标 `current_date_in_model_sql` 并单列，该题本轮视为未钉住：不进门槛分母、不改写 SQL、不改判分；判定结果与 `as_of` 一起写进评测记录留痕（2026-12-27 项目经理裁定）。
+  - **扫描对象是执行前最后一版 SQL**（2026-12-27 数据架构师实现约束）：模型提交 → guard 重写 → 执行，扫 guard 之后、真正交给 backend 的那一版；期望 SQL 也扫——期望侧本应已钉 `as_of`，仍含当前日期函数说明钉漏，同样标记。
+  - **用 sqlglot 解析判定，不用正则**：须覆盖 `CURRENT_DATE`、`now()`、`today()`、`CURRENT_TIMESTAMP`，以及与相对区间组合的写法（`current_date - INTERVAL 30 DAY`、`now()::date` 这类）。
+  - **解析失败按未钉住处理并单列 `parse_error`**，不静默通过：模型 SQL 语法不可解析本身就是该题不可信的理由。
+  - 执行级证明（探针第二遍在 `backend.execute` 边界改写当前日期函数）不做（2026-12-27 项目经理裁定、数据架构师确认）：它要动授权路径之后的执行边界，且与生产执行语义不同；静态检测已能测出「模型是否写当前日期函数」这一事实。
 
 ### 4.6 后端侧对应
 - 绝对区间用受管查询的字面量日期过滤表达，不需要 `current_date` / `INTERVAL`。
@@ -240,16 +241,17 @@ pending_conflicts:
 - **缺月不补行**（2026-12-27 裁定，数据架构师主笔、项目经理采纳）：缺失月份不出现，不补 0、不补 NULL；与后端 `specs/033-period-to-date/spec.md`「缺日不补零」、`specs/034-rolling-window/spec.md`「缺日不补行」同向（两处原文已核对），扩到月粒度。B6 的期望就是「缺失月份不出现」（数据从 2026-06-28 起，1—5 月无数据），口径侧待裁决已解除，**B6 不进待裁决集 P**。
 - **B6 的分母处置**（2026-12-27 项目经理裁定）：B6 是重钉后唯一的 A 级候选（「今年每月」= `[2026-01-01, 2026-12-25)`），但在 `as_of` 落地前按「口径已裁决、基线不可复现」处理，标 `baseline_status: unreproducible_until_as_of`，**不进 A∪B 45 题分母**；`as_of` 落地后才成为可复现的 A 级基线。B6 用 `date_trunc`，同时是引擎敏感题（§3）。
 - B1、B4、E1 同样依赖 `current_date`，按同一规则在 `as_of` 落地前基线不可复现、不进分母（2026-12-27 项目经理采纳）。
-- **题面用词**：题面里的指标词必须是已定义的口径名。「销售额」在 owner 裁决前按毛销售额理解，与「净销售额」分开标注口径名；「金额」不是口径名，不得出现在题面里。
-- `agents/sales/agent.yaml:27` 的 instructions「金额一律指净销售额（amount - discount），不要用 amount 直接求和」与裁决冲突，在 owner 对「毛销售额是否纳入后端 metric view」裁决前不改。因此在裁决前，题面只用「净销售额」等已定义口径名，避免模型按旧 instructions 作答而被判错。
+- **题面用词**：题面里的指标词必须是已定义的口径名。「金额」不是口径名，不得出现在题面里。「销售额」= 毛销售额（owner 裁决，2026-12-26），与「净销售额」分开标注口径名；毛销售额纳入后端 metric view（owner 裁决 2026-12-27，据 PR #24 `catalog-metric-view-assets` 记载），在它发布前「销售额」没有已发布的权威口径。
+- `agents/sales/agent.yaml:27` 的 instructions「金额一律指净销售额（amount - discount），不要用 amount 直接求和」与裁决冲突，按 §4.1 推迟到 A 档解冻时随口径条目一起处理。
+- **「销售额」题的处置**（对齐 PR #24 的 MV-A9 与 design 决策 12，2026-12-27）：毛销售额 metric view 发布前，问「销售额」的题按拒答集 R 判（`refuse_reason: authority_missing`），不进 P；发布后由机器重算归 A/B。**前置条件**：`synonyms.销售额` 已删除且 `agent.yaml:27` 的 instructions 冲突已处理（§5：主检出 `b910df0` 两者都还在）；否则模型会按净销售额作答，被判成漏拒答（门槛 0）。前置条件未满足前，题面不出现「销售额」。
 - 已核实（2026-12-26）：12 条种子里题面含「金额」或裸「销售额」（非「净销售额」）的是：无。
 
 ## 5. 与冻结、CI、切换顺序的关系
 
 - **入库前置**：每题带口径来源标注（ADR-009 决策 8）；解冻判据「评测集每题口径来源均指向已发布 metric view」。
-- **冻结例外**：基准题改造走 `config/freeze/exceptions.json`，`approval_ref = openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 且限该 change 目录，带到期。instructions 那一条的改写按 §4.1 的口径单独登记。
+- **冻结例外**：基准题改造走 `config/freeze/exceptions.json`，`approval_ref = openspec/changes/catalog-metric-view-assets`，范围限 `benchmarks` 且限该 change 目录，带到期。例外范围仅限 `benchmarks`（2026-12-27 项目经理裁定）；instructions 没有例外路径（§4.1）。
 - **CI**：PR 上跑无凭据的确定性回归（DuckDB 语义回归、越权负向回归、口径一致性）；口径 revision 变更触发 60 题与语义回归。前提是 seed 锚点显式化与逻辑摘要工具已落地（§4.2），以及 `as_of` 注入与记录落地（§4.4）。
-- **阶段 0**：12 条种子逐条标口径来源、冲突标识、`as_of` 日期；平台侧自检对全部种子给出明确分类（重复 / 矛盾 / 待裁决），待裁决项有人工裁决结论；R 集在平台侧自检落地后即可跑；错误术语映射 `synonyms.销售额` 的删除（走冻结例外登记）已完成。以上列为阶段 0 验收项。instructions 不在阶段 0 改写，冻结例外登记不适用。
+- **阶段 0**：12 条种子逐条标口径来源、冲突标识、`as_of` 日期；平台侧自检对全部种子给出明确分类（重复 / 矛盾 / 待裁决），待裁决项有人工裁决结论；R 集在平台侧自检落地后即可跑；错误术语映射 `synonyms.销售额` 的删除待 PR #24 合入后落地（2026-12-27 项目经理裁定）：仍算阶段 0 验收项，由平台工程负责合入；删除与例外登记已在分支 `jimmylu/remove-sales-synonym-mapping`（`3e50ecd`、`52edfc5`），未开 PR，开 PR 的前置是 PR #24 先合入；两条会签记录目前为 `pending`（产品负责人一侧已同意，数据架构师一侧待签）。截至 2026-12-27 主检出 `b910df0` 的 `agents/sales/agent.yaml:13` 仍含该映射。以上列为阶段 0 验收项。instructions 不在阶段 0 改写，冻结例外登记不适用。
 - **阶段 1 入口**：入集题必须平台侧自检无矛盾；含平台重复定义的题可跑但结果只作回归，事件标 `platform_metric_expression` 且不得声明 `authoritative`。
 - **跨层检测**：先影子运行（只报告不拒答）再启用；启用不得早于 60 题涉及的度量全部迁为已发布 metric view。
 
@@ -264,9 +266,9 @@ pending_conflicts:
 
 ## 7. 待定与未验证
 
-- **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
+- **跨层合同新增需求**：受管查询元信息需返回「实际生效的时间过滤」（§4.3 路径二第 1 项）。后端今天没有该字段，需数据架构师在合同 v0.1 里纳入；PR #24 `catalog-metric-view-assets` 的能力需求 C1—C9 原先未含此项；项目经理 2026-12-27 采纳会签建议，将在 C1—C9 之外新增一条；在它落地前，路径二按第 2 项（平台侧请求日志）判分。
 - **seed 锚点显式化与逻辑摘要工具**已在分支 `jimmylu/fix-seed-anchor`（`716656a`，item 64）落地，已推送为 PR #22（2026-12-27），评审判「需改 1 项」（样例 `sample-recent-orders` 的 `CURRENT_DATE` 自 2027-01-24 起返回 0 行），修复提交待落地，未合入 main；合入前入库检查不能自动执行。`digest_algo` 的定义以 `src/genie/backends/digest.py` 为准：`logical_digest` 覆盖 schema、列类型、表与列注释、每表行数与按全列排序的全部行，`export_digest` 是 `EXPORT DATABASE` 目录哈希；工具不带算法版本号，`digest_algo` 是规格侧标签，算法定义变更时升版。锚点 2026-12-24 下的参考摘要（item 64 worker 实跑报告，我未复跑）：`logical_digest` 三次一致为 `17fbe1261e05946cceb18785993714b99e1a36b0f2662572811f78f42c55c8d7`，`export_digest` 为 `a9c31d808f9711dc15568f9e39aac95ec34ae42b545be7df6f5ad4380e01a947`；2026-12-25 锚点下 `logical_digest` 为 `1d37d011b1fa2c0746356d2d9508958045c12fbfe95c873fcb0fc3301a532669`。入库时以合入版本实跑值为准。
-- **毛销售额是否纳入后端 metric view**：owner 待裁。裁决前「销售额」按毛销售额理解，题面避免使用（§4.7）。
+- **毛销售额纳入后端 metric view**：owner 已裁（2026-12-27，据 PR #24 `catalog-metric-view-assets` 记载）。「销售额」题的处置与前置条件见 §4.7。
 - **运行时第七类 `reason=revision_incompatible` 与 `sub_reason`**：ADR-009 侧由数据架构师并入；并入前 R 集里 `revision_incompatible` 的题无法判分。
 - **R 集原因错的门槛**：待项目经理与 owner 定。
 - **`as_of` 传入、注入与记录尚未落地**（§4.4）：平台 / 合同侧传入 `as_of`、runner 注入「今天」、评测记录记 `as_of`。落地前 4 条相对时间种子（B1、B4、B6、E1）的基线不可复现。实现范围已裁定（§4.4），等 PR #22 的修复提交落地后在同一分支追加。
