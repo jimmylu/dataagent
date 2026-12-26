@@ -7,7 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-datafusion = { version = "=55.2.0", default-features = false, features = ["sql"] }
+datafusion = { version = "=56.0.0", default-features = false, features = ["sql"] }
 metric-compiler = { path = "../metric-compiler" }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

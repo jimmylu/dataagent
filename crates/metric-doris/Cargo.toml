@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 metric-db-host = { path = "../metric-db-host" }
-datafusion = { version = "=55.2.0", default-features = false }
+datafusion = { version = "=56.0.0", default-features = false }
 metric-compiler = { path = "../metric-compiler" }
 mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }
 serde = { version = "1", features = ["derive"] }

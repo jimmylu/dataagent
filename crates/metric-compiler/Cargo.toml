@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-datafusion = { version = "=55.2.0", default-features = false, features = ["sql", "recursive_protection", "string_expressions"] }
+datafusion = { version = "=56.0.0", default-features = false, features = ["sql", "recursive_protection", "string_expressions"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

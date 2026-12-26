@@ -22,7 +22,7 @@ metric-compiler = { path = "../metric-compiler" }
 metric-api = { path = "../metric-api" }
 metric-providers = { path = "../metric-providers" }
 axum.workspace = true
-datafusion = { version = "=55.2.0", default-features = false }
+datafusion = { version = "=56.0.0", default-features = false }
 mysql = { version = "=28.0.4", default-features = false, features = ["minimal-rust"] }
 tower.workspace = true
 [lints]
