@@ -1,0 +1,303 @@
+# 跨层事件 schema 草案（可观测 + 审计统一）
+
+> 用途：平台工程侧主笔的**规格草案**，供安全与治理工程师、项目经理、数据架构师会签。**只写文档**：不改代码、不改 workflow、不动任何外部状态。
+> 基线：本工作区 `jimmylu/docs-spec-drafts-data` @ `5412fa8`（Merge PR #7）。
+> 现状来源：`/tmp/platform-metricview-gate-report.md` 第 7 节（已核实）；本文引用的 `文件:行号` 均在本基线复核过。
+> 写法约定：**【事实】**＝本基线代码直接读到；**【推断】**＝由事实推出、未执行验证；**【待裁决】**＝需要人定，不在本草案里替 owner 决定。
+> 相关文档：`docs/decisions/007-process-and-mode-boundaries.md`（ADR-007，草案）、`docs/PROJECT.md`、`specs/063-catalog-acceptance/spec.md`（H6305）、同批草案 `docs/agent/security/audit-unification-draft.md`（安全与治理工程师，字段模型 §4.1）、`docs/agent/security/authz-freeze-retire-draft.md`。
+
+---
+
+## 0. 结论速览
+
+| # | 结论 | 性质 |
+|---|---|---|
+| 1 | 两侧都没有 correlation id、结构化日志、`/metrics`；平台有最终用户身份但无资产版本，后端有资产名与版本但无最终用户身份 | 事实 |
+| 2 | 统一 schema 共 29 个字段，其中十余个在过渡期必须显式标注「缺失来源」或占位值，而不是留空或猜测 | 建议 |
+| 3 | 后端 `outcome` 把「结果」与「错误码」混在一列，平台 `result` 只有 success/failure；统一后必须拆成 `outcome` + `error_class` 两栏，否则拒绝无法分类 | 事实 + 建议 |
+| 4 | 「最终用户」与「执行者」必须分两栏：平台 `actor` 是最终用户（自报 `X-User-Id`），后端 `actor` 是目录服务身份，同名不同义 | 事实 |
+| 5 | SQL 文本两侧策略相反（后端 H6305 禁止、平台保留）；建议事件层只放不可逆摘要 + 资产引用，原文只留在平台侧受控留存，并写明这是取舍不是无损方案 | 建议 |
+| 6 | H6305 的脱敏断言是子串黑名单（含 `SELECT`、`definition`、`temporary`、`orders`），新增字段名与枚举值必须避开这些子串，否则门禁会红 | 事实 + 约束 |
+| 7 | correlation id 必须是 canonical UUID v4：后端两条查询路由都强制 v4 + RFC4122 + `to_string() == raw`，非规范写法直接 400 | 事实 |
+| 8 | 最小可行实现顺序里 1—6 步纯平台侧可独立落地；后端加列、跨层透传属于后端切片，需与安全会签同批 | 建议 |
+
+---
+
+## 1. 范围与不做的事
+
+**范围**：平台（`src/genie/`、`web/`）与后端（`crates/`）共用的一套事件字段定义；事件分类；SQL 文本口径；结构化日志与指标端点形态；correlation id 传递路径；最小可行实现顺序；待裁决项。
+
+**不做**：
+
+- 不定义后端数据库迁移（`metric.events` 加列属后端切片，走 `specs/`）。
+- 不定义词表的最终内容（`event_type` / `error_class` 词表由安全与治理工程师维护，本草案只给形态与初值）。
+- 不做跨层 SQL 语义比对（属 ADR-007 决策 5 的「冲突检测另立 ADR」，归数据架构师）。
+- 不改任何代码；本文所有「实现」都是待排期的建议。
+
+---
+
+## 2. 现状事实（复核）
+
+| 维度 | 平台 | 后端 |
+|---|---|---|
+| correlation id | 无（`src`、`tests` 全量搜索 `trace_id`、`correlation`、`request_id`、`x-request-id` 零命中） | 无；受管查询有 `query_id`（执行 id），`/v1/compile` 无 id |
+| 最终用户身份 | 有：`X-User-Id`（`src/genie/api/common.py:148-157`），自述 demo 级（`src/genie/api/app.py:76`） | 无：`actor` 来自目录身份配置；查询路由只认单一共享 Bearer（`docs/PROJECT.md:66`） |
+| 执行者 | `actor.kind ∈ {user, genie-code}`（`src/genie/policy/identity.py:8`） | `metric.events.actor`（工作区身份名） |
+| 资产名 | 部分：`agent_id`、`SqlCall.asset`（`src/genie/session/events.py:34-40`）、审计 `resource` | 有：`name`、`source_id`（`crates/metric-catalog/governance.sql:17-22`） |
+| 资产版本 | 无：`AgentDefinition` 无 version（`src/genie/agents/definition.py:57-66`）；`AgentStore._write` 原地覆写（`src/genie/agents/store.py:97-104`）；`AgentRegistry.put` 原地替换（`src/genie/agents/registry.py:28-31`） | 有：`revision`、`publication`、`source_version`、`binding_version` |
+| 耗时 | 有：`elapsed_ms`（`src/genie/actions/sql.py:88-97`） | 有：`duration_ms`（`governance.sql` 默认事务内耗时；`record_failure` 传请求总耗时，`crates/metric-catalog/src/store/managed/governance.rs:393-411`） |
+| 结果 | `result ∈ {success, failure}`（`src/genie/workspace/audit.py:15`）；查询历史另有 `status ∈ {succeeded, rejected, failed}` | `outcome` 混装结果（`accepted`/`success`）与错误码（`FORBIDDEN`/`RESOURCE_LIMIT`/…），`governance.rs:210-224,393-411` |
+| 行数 / 字节 | 行数有（`row_count`）；字节无 | 行数、字节上限有（`max_rows` / `max_bytes`），超限以 `ROW_LIMIT` / `BYTE_LIMIT` 失败而非截断（`crates/metric-api/src/catalog/managed.rs:157`） |
+| 截断 | 有：`truncated`（`src/genie/actions/sql.py:129`，`cap + 1` 探测） | 无截断语义（超限即错误） |
+| SQL 文本 | 保留：历史 `sql`、会话事件 `SqlCall.sql` / `SqlResult.sql`、审计 `summary` | 禁止：H6305（`specs/063-catalog-acceptance/spec.md:48`） |
+| 结构化日志 | 无：3 个 stdlib logger，仅 2 处调用 | 无：4 处 `eprintln!`；无 `tracing`/`log` 依赖 |
+| 指标端点 | 无 | 无 `/metrics`；有 `/healthz`、`/readyz`（`crates/metric-api/src/lib.rs:47-48`） |
+| 跨层调用 | 零：`src/genie` 无 `METRIC_*`、无 HTTP 客户端 | — |
+
+---
+
+## 3. 统一事件 schema
+
+### 3.1 字段表
+
+「产生方」＝谁负责写入该字段；「过渡期」＝现状缺口下怎么填（不允许静默留空：缺失必须显式标注来源）。
+
+| 字段 | 类型 | 必填 | 产生方 | 过渡期填法 |
+|---|---|---|---|---|
+| `schema_version` | string | 必填 | 两侧各自 | 统一写 `"1"`；无该字段的旧事件按 `v0` 解析（`v0` 缺 `correlation_id`/`event_type`/`metric_source`） |
+| `event_id` | string（UUID） | 必填 | 产生方各自 | 平台沿用 `src/genie/workspace/audit.py:57-65` 的 `id`；后端沿用 `metric.events.event_id` |
+| `ts` | string（UTC，毫秒） | 必填 | 产生方各自 | 平台沿用 `stamp()`（应用时钟）；后端沿用 `created_at`（数据库时钟） |
+| `clock` | enum `app`/`db` | 必填 | 两侧各自 | 现状即各自的值；统一后仍保留，用于跨层时间对齐时的误差判断 |
+| `correlation_id` | string（canonical UUID v4） | 必填（目标态） | 平台入口生成，后端只接收 | 平台：入口生成（前端带则沿用）；后端：接不到就填 `null` 并写 `correlation_source: "absent"`；受管查询可用路径 id 顶替（见 §6.3） |
+| `correlation_source` | enum `client`/`platform`/`backend-query-id`/`absent` | 必填 | 两侧各自 | 过渡期诚实标注来源，禁止把 `query_id` 冒充成跨层 trace id 而不标注 |
+| `event_type` | enum（见 §4） | 必填 | 两侧各自 | 平台：由 `action` 映射（`sql.run` → `product.action.invoked`）；后端：由 `action` 映射（`run`/`cancel`/`recover`/`publish`/`revoke`） |
+| `end_user` | object `{id, auth}` | 必填 | 平台（权威） | 平台：`{id: <X-User-Id>, auth: "header-demo"}`；后端：过渡期填 `null` 且 `end_user_source: "absent"`，不得用共享 Bearer 或目录身份冒充（ADR-007 决策 3） |
+| `end_user_source` | enum `sso`/`header-demo`/`cli`/`absent` | 必填 | 两侧各自 | 现状平台 `header-demo`、CLI `cli`、后端 `absent` |
+| `actor` | object `{service, principal, kind}` | 必填 | 两侧各自 | 平台：`{service: "genie-platform", principal: <user_id>, kind: user 或 genie-code}`；后端：`{service: "metric-server", principal: <目录身份名>, kind: "service"}` |
+| `asset` | object `{kind, name, version}` | 必填（数据访问类） | 两侧各自 | 平台：`{kind: "agent", name: <agent_id>, version: null}` + `version_source: "absent"`（`AgentDefinition` 无 version）；后端：`{kind: "metric_view", name, version: {revision, publication, source_id, source_version, binding_version}}` |
+| `version_source` | enum `backend`/`absent` | 必填（数据访问类） | 两侧各自 | 平台过渡期恒为 `absent`；补齐平台资产版本是独立工作项 |
+| `resource` | object `{type, id}` | 必填（产品操作类） | 平台 | 沿用 `ResourceRef`（`src/genie/workspace/audit.py:18-24`）；后端无此概念，数据访问类填 `null` |
+| `metric_source` | enum `backend_published_model`/`platform_knowledge_store`/`platform_freeform_sql`/`unknown` | 必填（数据访问类） | 两侧各自 | 平台产品查询：`platform_freeform_sql`（SQL 工作区）或 `platform_knowledge_store`（走 agent 上下文）；后端受管查询：`backend_published_model`；无法判定填 `unknown` |
+| `authoritative` | bool | 必填（数据访问类） | 两侧各自 | 后端恒 `true`；平台过渡期直连路径恒 `false`（见 §4.1） |
+| `outcome` | enum `success`/`denied`/`rejected`/`failed`/`cancelled`/`timeout` | 必填 | 两侧各自 | 平台 `result=success` → `success`；`result=failure` → 先填 `failed` + `error_class: "unclassified"`（现状只有自由文本）；查询历史 `status=rejected` → `rejected`；后端 `outcome` 是结果词（`accepted`/`success`）→ `success`，是错误码 → 按码映射到 `denied`/`failed` 并把原值放 `error_code` |
+| `error_class` | enum（受控词表） | 必填（`outcome != success`） | 两侧各自 | 平台：guard 判定码 `parse_error`/`multiple_statements`/`not_readonly`/`not_available`/`not_authorized`/`unknown_table`（`src/genie/policy/sql_guard.py`）；无法判定填 `unclassified`；后端：沿用错误码映射，词表待安全侧统一 |
+| `error_code` | string | 可选 | 两侧各自 | 后端保留原错误码（如 `FORBIDDEN`、`RESOURCE_LIMIT`、`ROW_LIMIT`、`BYTE_LIMIT`）；平台保留 `ApiError.code` |
+| `duration_ms` | int ≥ 0 | 必填（数据访问类） | 两侧各自 | 平台沿用 `elapsed_ms`；后端沿用 `duration_ms` |
+| `duration_scope` | enum `request`/`transaction` | 必填（数据访问类） | 两侧各自 | 现状各自如实填（后端 `record_failure` 传请求总耗时、`mark` 走数据库默认事务内耗时）；统一后才能做跨层耗时对比 |
+| `row_count` | int 或 null | 可选 | 两侧各自 | 平台：SQL 工作区有；问数、仪表盘、目录样例、评测现状无 → `null`；后端：受管查询响应可给，过渡期允许 `null` |
+| `byte_count` | int 或 null | 可选 | 两侧各自 | 两侧现状都缺 → 过渡期 `null`；后端有 `max_bytes` 上限，可先填上限命中情况 |
+| `truncated` | bool | 必填（数据访问类） | 两侧各自 | 平台沿用 `truncated`；后端恒 `false`（超限不截断，见 `limit_hit`） |
+| `limit_hit` | enum `none`/`rows`/`bytes` 或 null | 必填（数据访问类） | 两侧各自 | 平台：`rows`（`cap + 1` 探测命中）；后端：`rows`/`bytes`（`ROW_LIMIT`/`BYTE_LIMIT` 失败时填）——用它区分「截断返回」与「超限拒绝」，两件事在现状里语义相反 |
+| `sql_ref` | object（见 §5.3） | 必填（数据访问类） | 两侧各自 | 事件层只放摘要与引用，不放原文（§5） |
+| `workspace` | string | 必填（目标态） | 两侧各自 | 后端沿用 `metric.events.workspace`；平台过渡期填部署标识（如 workspace 目录名），无则 `null` |
+| `summary` | string | 可选 | 平台 | 沿用现状自由文本，必须标注 `unstructured: true`，且不得作为判定依据（判定看 `outcome`/`error_class`） |
+| `unstructured` | bool | 可选 | 平台 | 现状恒 `true` |
+| `reason` | string | 可选 | 后端 | 沿用 `metric.events.reason`；受 §5.5 的脱敏约束（不得含对象全名、令牌、SQL 原文） |
+
+### 3.2 三个必须显式处理的语义冲突
+
+1. **`outcome` 混装**（后端）与 **`result` 二值**（平台）。统一后拆成 `outcome` + `error_class` + `error_code`；后端 `outcome` 的历史值需要一张映射表，映射表属后端切片。不拆的后果：跨层聚合时「被拒绝」与「执行失败」不可区分，四类必审事件里的「拒绝」无法统计。
+2. **`actor` 同名不同义**。平台 `actor` 是最终用户，后端 `actor` 是服务身份。统一后 `end_user` 与 `actor` 分两栏（`actor.service` + `actor.principal`），后端 `actor` 列建议改名（如 `service_identity`）以消除歧义——改名属后端破坏性变更，**【待裁决】**。
+3. **截断语义相反**。平台超限截断返回（`truncated=true`），后端超限失败（`ROW_LIMIT`/`BYTE_LIMIT`）。统一后用 `truncated`（是否截断）+ `limit_hit`（撞了哪个上限）两栏表达，禁止把后端超限失败记成 `truncated=true`。
+
+### 3.3 与安全侧草案的字段对齐
+
+同批的 `docs/agent/security/audit-unification-draft.md` §4.1 已给出 11 个必填字段。本草案的对应与差异：
+
+| 安全草案字段 | 本草案 | 说明 |
+|---|---|---|
+| `subject` | `end_user` + `end_user_source` | 同义；本草案按任务口径用 `end_user`，并额外要求标注认证方式与缺失来源。命名统一【待裁决】 |
+| `actor` | `actor`（`service`/`principal`/`kind`） | 一致；本草案要求 `actor.service` 必填，以便区分平台与后端产生的事件 |
+| `decision` + `result` | `outcome` + `error_class` + `error_code` | 安全草案把判定（allow/deny）与结果（success/failed）分成两栏；本草案用 `outcome` 合并枚举 + `error_class`。两套枚举需合并成一份词表【待裁决】 |
+| `scope` | `row_count` / `byte_count` / `truncated` / `limit_hit` | 本草案把 `scope` 拆成具体字段，便于机器校验（`scope` 作为聚合名保留） |
+| `action`（受控词表） | `event_type` + 保留原 `action` | 本草案要求 `event_type` 必填、原 `action` 作为来源字段保留（不丢可追溯性） |
+| `query_ref` | `sql_ref` | 一致；本草案在 §5 给出规范化与加盐细节 |
+| `source` | `actor.service` + `metric_source` | 本草案把「谁产生」与「口径来源」分成两栏 |
+| — | `duration_ms` / `duration_scope` / `clock` / `version_source` / `correlation_source` / `authoritative` | 本草案新增：耗时口径、时钟源、资产版本缺失来源、correlation 来源、权威性标记，都是过渡期诚实标注所必需 |
+
+---
+
+## 4. 事件分类与审计范围
+
+### 4.1 数据访问类（后端唯一权威）
+
+`event_type` 初值：`data.query.completed`、`data.query.denied`、`data.query.failed`、`data.query.cancelled`、`data.metadata.read`、`data.export`。
+
+**权威规则**（与 ADR-007 决策 3、决策 4 一致）：凡是「读到了数据」的事件，目标态只在后端产生一次；平台不重复产生，只补产品面事件。
+
+**过渡期**（ADR-007 过渡期条款 (a)：平台 DuckDB 路径冻结运行）：平台直连路径产生的数据访问类事件必须带 `metric_source: platform_*`、`actor.service: "genie-platform"` 且 `authoritative: false`。这类事件不得作为审计权威依据，也不得用于对外承诺。
+
+【事实】现状平台侧这些路径根本不写审计：问数工具（`src/genie/tools/sql_tools.py`）、仪表盘取数（`src/genie/dashboards/service.py:31`）、目录样例、评测运行——都不经动作注册表，因此无 `audit.record`。补齐它们是平台侧工作项，属 §6.4 的 MVP 第 2—5 步。
+
+### 4.2 产品操作类（平台产生）
+
+`event_type` 初值：`product.action.invoked`（含成功/拒绝/失败三态）、`product.resource.created|updated|deleted`、`product.undo`、`product.genie_code.step`、`product.identity.switched`、`product.policy.changed`、`product.audit.read`、`product.audit.exported`。
+
+【事实】现状只有经动作注册表的路径写审计（`src/genie/actions/registry.py` 的成功与失败两处）；身份解析层（401/403）不进注册表，因此认证失败无事件。
+
+### 4.3 四类必须进审计
+
+| 类别 | 现状（事实） | 目标事件 | 过渡期做法 |
+|---|---|---|---|
+| 拒绝（denial） | 平台：只有 `result="failure"` + 自由文本 `summary`，无判定码、无被拒对象；401 完全不写（`current_actor` 在依赖层抛错）。后端：`record_failure` 尽力而为，失败只计内存计数；401 不写（`crates/metric-api/src/catalog.rs` 取 session 前返回） | `data.query.denied` / `product.action.invoked` 且 `outcome=denied` + `error_class` 必填 | 平台先补 guard 判定码入事件；401/403 在身份解析层产生事件。拒绝事件必须与成功事件同等可靠落盘（后端「审计失败回滚」与平台「写失败不回滚」语义不一致，【待裁决】） |
+| 导出（export） | 平台无导出功能（`web/src` 无下载/Blob 路径），但结果经响应、仪表盘、聊天记录、评测记录、Genie Code 步骤离开进程，均无「数据被取走」事件 | `data.export` / `product.audit.exported` | 先登记「结果离开进程」的候选路径清单（响应返回、加入仪表盘、Genie Code 步骤结果、评测记录、审计导出），事件类型先定义、写入点随功能落地。导出动作本身必须审计 |
+| 身份切换 | 纯前端行为（顶栏切换演示身份），服务端无会话概念，无事件；`X-User-Id` 自报，审计无法区分真实用户与冒充者 | `product.identity.switched`（含 `end_user` 前后值、会话标识、来源） | 需要先有会话标识才可审计；过渡期至少记录「某身份在何时发起请求」并标注 `end_user_source: header-demo`（不可信）。会话标识来源【待裁决】 |
+| 策略变更 | `policy.*` 动作已进审计，但整份保存只有一条 `policy.save` + `summary="保存策略"`，无差异（差异在 revisions 快照里，无 API 暴露）；任何身份可写策略 | `product.policy.changed`（含变更前后版本号 + 差异摘要 + 审批引用） | 先落「策略版本号」（内容哈希）+ 变更条目数；差异明细是否入事件受 §5 脱敏约束（策略 SQL 含表全名）。策略版本号与差异口径【待裁决】 |
+
+---
+
+## 5. SQL 文本的统一口径
+
+### 5.1 现状对立（事实）
+
+- 后端禁止：H6305（`specs/063-catalog-acceptance/spec.md:48`）「状态与审计输出不含令牌、用户 SQL 和对象全名」；`crates/metric-cli/tests/catalog/acceptance/observability.rs:132-143` 断言审计输出不含子串 `SELECT`、`stock_detail`、`definition`、`temporary`、令牌与身份名；`:242-250` 对同步输出断言不含 `lab.sales`、`orders`、`uc-reader-token`。
+- 平台保留：查询历史 `sql`（`src/genie/actions/sql.py:88-97`）、会话事件 `SqlCall.sql` / `SqlResult.sql`（`src/genie/session/events.py:34-50`）、审计 `summary`、agent 定义里的示例 SQL 与可信资产 SQL。
+- 结论：跨层排障今天只能靠平台侧原文；后端事件里连「查了哪张表」都拿不到（对象全名也被禁）。
+
+### 5.2 建议方案：三层，事件层永不放原文
+
+| 层 | 内容 | 谁写 | 谁能读 |
+|---|---|---|---|
+| L0 事件层（两侧都写） | 不可逆摘要 + 结构化引用，无原文、无对象全名 | 两侧 | 审计读者（现状平台任何身份可读全量，需收紧） |
+| L1 平台受控原文留存（唯一允许原文的地方） | 规范化后的 SQL 原文 + 指纹 + 资产引用 | 平台 | 归属用户 + 治理角色；读原文本身写事件 |
+| L2 口径可解释性 | `metric_source` + `asset`（含版本）+ `sql_ref` 三件套回答「这次结果按哪个口径算的」 | 两侧 | 同 L0 |
+
+**核心取舍**：摘要不可还原语义，所以排障能力依赖 L1；而 L1 的原文本身可能含敏感字面量与用户输入的过滤条件，所以 L1 必须有访问边界、留存期，且明确不作为口径依据（`authority: none`）——它只是排障材料。L0 保证跨层事件面满足 H6305，L1 保证平台侧排障不瞎。
+
+### 5.3 `sql_ref` 字段定义
+
+| 子字段 | 必填 | 说明 |
+|---|---|---|
+| `fingerprint` | 必填 | 规范化文本的摘要。建议 HMAC-SHA256（per-deployment salt）取前 32 hex，而不是裸 SHA-256：低熵 SQL（如 `SELECT 1`、单表计数）可被字典穷举还原。是否加盐、密钥怎么管【待裁决】（安全侧） |
+| `fingerprint_version` | 必填 | 规范化规则版本；两侧规则不同版本时不做跨侧比对，只做同侧内部聚合 |
+| `text_length` | 可选 | 原文长度（字节），用于判断量级；不泄露内容 |
+| `statement_kind` | 可选 | 粗粒度形状（如 `single-select`、`union`、`cte`）；枚举值不得包含被 H6305 断言的子串（见 §5.5） |
+| `object_refs` | 可选 | 引用对象数量 + 受控引用（后端用 `source_id`；平台用 `asset.name` 或表引用的哈希）。不得写对象全名 |
+| `asset_ref` | 必填（受管查询） | 后端 `name` + `publication`；平台 `agent_id`（+ 未来的定义版本） |
+| `text_ref` | 可选（平台） | 指向 L1 留存记录的指针（工作区相对路径 + 记录 id）；后端恒 `null` |
+
+**规范化规则（初值，v1）**：解析为文本后去除行尾空白与注释、统一换行 `\n`、关键字大小写归一；标识符与字面量保持原样（改写它们会改变语义）。两侧必须使用同一份规则实现，否则 `fingerprint` 不可比；实现放在哪一侧、是否共用一份代码【待裁决】（两层不互相链接代码，见 `docs/PROJECT.md`）。
+
+### 5.4 风险与取舍
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| 摘要可被穷举还原（低熵 SQL） | 变相泄露查询内容 | HMAC + per-deployment salt；salt 轮换策略；`fingerprint` 不进公开指标标签 |
+| 摘要不可解释，排障失败 | 线上问题定位成本上升 | L1 原文留存 + 事件带 `asset_ref`/`metric_source`；治理页提供「按 correlation id 展开」的原文查看入口（受访问边界约束） |
+| 两侧规范化不一致 | 指纹不可比，跨层关联退化为只能靠 correlation id | `fingerprint_version` 必填；过渡期只承诺同侧内部聚合，跨侧只用 `correlation_id` |
+| L1 原文留存成为新的泄露面 | 合规风险（原文含字面量、用户输入条件） | 访问边界（归属 + 治理角色）、留存期、读原文写事件、明确 `authority: none` |
+| 平台原文与「平台不得成为口径权威」冲突 | 治理口径混淆 | 事件与留存记录都标注 `metric_source`；口径解释只认 `metric_source=backend_published_model` + `asset.version` |
+| 现状「本人可清空历史」破坏可排障性 | 原文随用户操作消失 | `sql.clear_history` 之后仍保留事件层记录（含指纹）；是否保留原文【待裁决】 |
+
+### 5.5 与 H6305 断言的兼容（实现约束）
+
+H6305 的断言是对序列化输出做子串黑名单匹配，不是字段级白名单。因此：
+
+- 新增到后端审计读出（`governance.rs:379-391` 的 SELECT 列表）的事件字段名与枚举值，不得包含 `SELECT`、`definition`、`temporary`、`TOKEN`、`PEER`、`OTHER`（大写）、`MARKER`、`BEARER`；同步输出侧还不得包含 `lab.sales`、`orders`、`uc-reader-token`。
+  - 反例：字段名 `definition_version`、`temporary_query` 会直接让 `audit_and_status` 变红（该测试当前带 `#[ignore]`，见报告第 3.3 节，但一旦执行即失败）。
+  - 正例：`asset_version`、`sql_fingerprint`、`metric_source`。
+- 后端加列必须同步更新 `observability.rs` 的断言集合，否则新字段可能绕过脱敏检查。属后端切片范围。
+
+---
+
+## 6. 落地方式
+
+### 6.1 结构化日志格式
+
+两侧都输出单行 JSON（一行一事件），字段取 §3.1 的子集：`ts`、`level`、`logger`、`event_type`、`correlation_id`、`end_user`（有则）、`actor.service`、`outcome`、`error_class`、`duration_ms`、`message`。
+
+- 平台：`logging` + 自写 JSON formatter（零新依赖）；现状 3 个 logger、2 处调用（`src/genie/api/common.py:100`、`src/genie/streaming.py:133`）改为结构化字段。
+- 后端：现状只有 4 处 `eprintln!`、无 `tracing`/`log` 依赖。建议先做零依赖的单行 JSON 输出；是否引入 `tracing` + `tracing-subscriber` 属新依赖，按 AGENTS.md 第 8 条需先确认用途与维护状态，【待裁决】。
+- 硬约束：日志不得含令牌、SQL 原文、对象全名（与 H6305 同口径）；`message` 自由文本不作为判定依据。
+
+### 6.2 指标端点形态
+
+- 平台新增 `GET /metrics`；后端在既有 router（`crates/metric-api/src/lib.rs:47-48`，已有 `/healthz`、`/readyz`）加 `GET /metrics`。Prometheus text exposition 格式，手写输出、零依赖（是否引 `metrics`/`prometheus` crate【待裁决】）。
+- 最小指标集（全部低基数）：
+  - `events_total{event_type, outcome, service}`（计数）
+  - `denied_total{error_class, service}`（拒绝分类计数）
+  - `duration_ms` 直方图（按 `event_type`）
+  - `events_missing_correlation_total{service}` 与 `events_missing_end_user_total{service}`（过渡期进度指标：这两个计数归零即表示字段补齐）
+- 禁止高基数标签：`end_user.id`、`correlation_id`、`asset.name`、`resource.id` 一律不得进指标标签（会打爆基数并变相泄露）。
+- 暴露范围：现状平台服务直接对外（`genie serve` 默认 `127.0.0.1:8000`），`/metrics` 的鉴权与网络边界【待裁决】（安全侧）。
+
+### 6.3 correlation id 传递路径
+
+```text
+前端 web/src/lib/api/client.ts（唯一 fetch 出口）
+  └─ 每次 request 生成 canonical UUID v4（crypto.randomUUID()），写请求头 X-Correlation-Id
+      ▼
+平台 FastAPI 入口中间件（新增）
+  └─ 读 X-Correlation-Id；缺失/非法则生成；写入请求上下文（contextvars 或 Request.state）
+  └─ 回写响应头 X-Correlation-Id（前端可据此把一次问数的多轮请求串起来）
+      ▼
+平台内部：ActionContext / 审计 / 历史 / 会话事件 / 结构化日志都带同一 id
+      ▼
+平台 → 后端（目标态，现状零调用）
+  └─ 透传同一 id；后端两条查询路由的路径 id 必须是 canonical UUID v4
+```
+
+**关键事实（决定了 id 的格式）**：后端两条查询路由都强制路径 id 为 UUID v4 + RFC4122 变体 + `to_string() == raw`（`crates/metric-api/src/catalog/managed.rs:162-171`、`crates/metric-api/src/query.rs:100-103`），不满足直接 `400 INVALID_QUERY_ID` / `INVALID_REQUEST`。
+
+**两种接线方案**：
+
+| 方案 | 做法 | 代价 | 建议 |
+|---|---|---|---|
+| A：correlation id 直接当路径 id | 一次平台请求 = 一次后端调用，路径 id = correlation id，后端零改代码即可落进 `metric.events.query_id` | 语义混淆（`query_id` 从「执行 id」变成「请求 id」）；一次问数内多次后端调用会撞 `DUPLICATE_QUERY_ID`（`query.rs` 的 `Admission::Duplicate` → 409） | 过渡期可用，仅限「一次请求一次调用」的产品面 |
+| B：correlation id 与 query_id 分离 | 后端事件同时落 `correlation_id`（请求级）与 `query_id`（执行级），多次调用共享 correlation、各自 query_id | 后端需加列（`metric.events` + 读出 SELECT + H6305 断言同步），属后端切片 | 目标态 |
+
+**无 id 的后端路径**：`/v1/compile`、`/v1/interop/assess` 与目录读路由都没有 id 概念，这些事件过渡期 `correlation_id: null` + `correlation_source: "absent"`。
+
+### 6.4 最小可行实现顺序
+
+| 步 | 内容 | 侧 | 依赖 |
+|---|---|---|---|
+| 1 | 请求中间件：生成/透传 correlation id、回写响应头；审计与历史条目加 `correlation_id` + `correlation_source` | 平台 | 无（读旧记录向后兼容） |
+| 2 | 审计/历史条目补 `event_type`、`outcome` + `error_class`、`duration_ms` + `duration_scope`、`row_count`、`truncated` + `limit_hit`、`metric_source`、`authoritative` | 平台 | 无（从现有 `status`/`elapsed_ms`/`truncated` 映射） |
+| 3 | 结构化日志（单行 JSON）+ `GET /metrics`（低基数指标 + 两个「缺失字段」进度计数） | 平台 | 步 1 |
+| 4 | guard 判定码入事件（拒绝可分类）；身份解析层（401/403）产生拒绝事件；身份切换事件 | 平台 | 步 2 |
+| 5 | 补齐现状不写审计的数据访问路径（问数工具、仪表盘取数、目录样例、评测），全部标 `authoritative: false` | 平台 | 步 2 |
+| 6 | `sql_ref` 指纹（HMAC + 规范化 v1）与 L1 受控原文留存的访问边界 | 平台 | 步 2 + 安全裁决 |
+| 7 | 后端：`/metrics`、结构化日志行、`metric.events` 加 `correlation_id`/`end_user` 列并同步 H6305 断言 | 后端（`specs/` 切片） | 安全会签 |
+| 8 | 跨层透传（平台调用后端时带身份头 + correlation 头），数据访问类事件改为后端唯一产生 | 两侧 | 身份透传切片（ADR-007 决策 3） |
+
+步 1—6 纯平台侧、可独立落地；步 7—8 必须与后端切片和安全会签同批，不得先切流量后补字段（与 ADR-007 决策 4(b) 的前置条件一致）。
+
+---
+
+## 7. 待裁决项
+
+### 7.1 待安全与治理工程师定安全要求
+
+1. `sql_ref.fingerprint` 是否加盐（HMAC）与密钥管理、轮换；裸 SHA-256 是否可接受。
+2. L1 平台原文留存的访问边界（归属用户 + 治理角色？）、留存期、是否允许原文进审计面、用户清空历史后是否仍保留原文。
+3. 拒绝事件是否允许携带被拒对象引用（对象全名 vs 受控引用 id）——现状后端禁对象全名，平台自由文本里含表名。
+4. 身份切换事件的会话标识来源；`end_user_source: header-demo` 期间是否允许事件先落 `end_user`（与 ADR-007 决策 3「不得用共享身份代替用户身份」的关系）。
+5. 审计写入可靠性语义统一：后端「审计失败即回滚」vs 平台「写失败不回滚」，取哪一个。
+6. `/metrics` 与结构化日志的暴露范围与鉴权；日志中允许出现的最大字段集。
+7. `outcome` / `error_class` / `event_type` 词表的归属与机器门禁（建议由安全侧维护一份，两侧共用）。
+
+### 7.2 待项目经理裁决
+
+1. 事件 schema 的版本策略与生效日期；`v0` 旧事件（无 `correlation_id`/`event_type`/`metric_source`）的兼容期。
+2. 过渡期是否允许平台数据访问类事件进入「审计权威面」（本草案建议否，标 `authoritative: false`）。
+3. MVP 步 1—6 的排期与负责人；步 7—8 与身份透传切片的绑定关系。
+4. correlation id 走方案 A（复用 `query_id`）还是直接上方案 B（后端加列）——影响后端切片成本。
+5. 后端 `actor` 列是否改名为 `service_identity`（破坏性变更）。
+6. 平台资产版本（`AgentDefinition` 无 version）补齐是否纳入本轮——不补齐则 `asset.version` 长期为 `null`，口径无法钉到平台定义版本。
+
+### 7.3 待数据架构师裁决
+
+1. `metric_source` 枚举是否够用（`backend_published_model` / `platform_knowledge_store` / `platform_freeform_sql` / `unknown`），以及与 ADR-007 决策 5「后端 YAML 唯一权威」的对应关系。
+2. `asset.version` 的权威定义（后端 `revision`/`publication`/`source_id`/`source_version`/`binding_version` 五元组是否即平台侧应引用的版本口径）。
+3. 跨层 SQL 语义一致性检测（不在本草案范围，属冲突检测 ADR）。
+
+---
+
+## 8. 与既有文档的关系
+
+- `docs/decisions/007-process-and-mode-boundaries.md`：决策 3（身份透传、平台只转发不做权限判定）、决策 4（过渡期条款 (a)(b)(c)、退役条件 0—3）、决策 5（后端 YAML 唯一权威、冲突检测另立 ADR）是本草案的边界来源。
+- `specs/063-catalog-acceptance/spec.md` H6305：后端脱敏硬约束，本草案 §5.5 是它的实现侧约束。
+- `docs/agent/security/audit-unification-draft.md`：字段模型（§4.1）、迁移路径 S0—S4、治理页合并展示、留存与导出；本草案补充可观测侧（结构化日志、指标、correlation 传递路径）与 SQL 文本口径，字段对齐见 §3.3。
+- `docs/agent/security/authz-freeze-retire-draft.md`：授权冻结与退役判据 C0—C7；本草案的步 7—8 与其 C2/C7 同批。
+- 平台层规格落点：本文是草案，落地时按 AGENTS.md 的规格体系边界，平台侧改动走 `openspec/changes/`，后端合同改动走 `specs/` 切片，两边互相引用。
