@@ -1,4 +1,5 @@
 {
+  "agents": ["sales"],
   "questions": [
     "516ab26954b0fc660fc7b94b50e4542d3f067d383b3609f42aa3dfc63ba4efc8",
     "8caa29515e0634f4c78628e1693fc4e8572c4df6650cfd2621b8c4c0ee64578d",

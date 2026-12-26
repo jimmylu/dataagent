@@ -224,6 +224,7 @@
   - 前置：该目录合入 main 前，引用它的例外登记一律判失败，不得放宽存在性断言。
   - `approval_ref` 指向本 change 目录 `openspec/changes/catalog-metric-view-assets`。
   - 范围：本 change 的例外范围仅 `benchmarks` 字段且仅限本 change 目录内的题（与 ADR-009 决策 8、门禁草案 §3.8 一致）；`example_sql`、`trusted_assets`、`joins`、`column_values`、`knowledge_store.sql_expressions` 一律不在例外范围内，针对这些字段的删除被拒且没有例外路径；`instructions` 与 `knowledge_store.synonyms` 的单条删除属门禁 (b) 类（owner 裁决的错误映射纠正：仅限单条删除，不得新增、不得改写，须引用 owner 裁决记录 + 双签 + `expires_at`），由承载该删除的 change 声明范围并登记，不在本 change 范围内。题范围以本 change 目录的 `benchmark-exceptions.json` 的 `questions` 清单为准（只存 question key 的 sha256，不存题面原文；算法见门禁草案 §3.2），`tasks.md` 的题号只作人读交叉引用。
+  - 清单口径（安全与治理工程师确认）：清单顶层 `agents` 列适用 agent（现为 `["sales"]`），门禁要求 `scope.agent` 在清单的 `agents` 里——question key 不带 agent 维度，缺 `agents` 会把 (a) 类例外范围扩到同题面的其他 agent。key 算法：先统一换行（`\r\n` 与孤立 `\r` → `\n`），再去首尾 ASCII 空白（只含 U+0020、U+0009、U+000A、U+000D、U+000C、U+000B；Unicode 空白与零宽字符算内容），UTF-8 sha256；含非 ASCII 不可见字符或 NFC/NFKC 规范化后与原文不同的题面按「检测即阻断」判修改、要求人工确认。重复：清单数组里同一哈希出现两次即失败；同一 agent 内两条题面规范化后相同即基线 key 冲突，在基线生成与每次检查时判失败，不静默覆盖。同步判据：清单是例外的允许集，不是 `agent.yaml` 的镜像，既不要求 `agent.yaml` ⊆ 清单也不要求清单 ⊆ `agent.yaml`；60 题入库走基线变更（双签 + `approval_ref`），只有冻结期要改造某条已存在的题时才把该题哈希增补进清单。
   - 到期：`expires_at` 必填；`expires_when` 若用，只能取封闭谓词集（`path_exists` / `path_absent` / `gate_mode_equals` / `adr_exists` / `all_of` / `any_of`，深度 ≤ 2），且必须同时带 `expires_at` 上限，取先到者。
   - 双签：例外要通过门禁，引用目录内还需有机器可读的双签记录（产品负责人 + 数据架构师各一条，`conclusion = approved`，两个不同 `signer`）；PR 描述不算记录。
 - **O19 术语映射的裁决人**（已裁决）：产品负责人裁决术语，数据架构师确认口径归属；涉及业务口径语义（如两个指标名是否同一口径）由 owner 拍板；不同指标名默认不同口径，不做隐式等同。
