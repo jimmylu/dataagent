@@ -6,14 +6,14 @@
 
 > 本节为**草案，待产品负责人与数据架构师会签**；本节只写**目标态**。合并前的**现状**记录在下方「切片状态与验证记录」小节，不受本节影响。
 
-仓库现在包含两层，各自独立构建、独立部署，通过 HTTP 合同接入：
+仓库现在包含两层，各自独立构建、独立部署，目标态通过 HTTP 合同接入（**该合同尚未落地：平台层今天对后端零 HTTP 调用**，见 [ADR-008](decisions/008-action-ownership-and-registry.md) 与下文「目标边界」）；本节只写目标态：
 
 | 层 | 位置 | 交付形态 | 规格体系 |
 |---|---|---|---|
 | 语义层后端（Metric View） | `crates/`、`specs/`、`scripts/`、`validation/`、`deploy/` | 只提供 HTTP API（`metric-server`）、命令行客户端 `metric` 与 Rust SDK | `specs/` 切片 |
 | 平台与智能体层（Genie） | `src/genie/`、`tests/`、`agents/`、`config/`、`web/` | 平台服务 `genie serve`（FastAPI）与 Web 前端（`web/`，由 `genie serve` 托管） | `openspec/` |
 
-**术语。** 本文「**后端**」指 Rust 语义层（`crates/`、`metric-server`、`metric` CLI）；「**平台层**」指 `genie serve` 与 `web/`。目标态下身份、授权、审计与执行（数据访问）都归后端。平台能力里的非流式平台 API（配置、目录读、治理等）在目标态由后端侧的平台模式或独立 gateway 进程承载；智能体、Web 产品面与页面级助手仍由平台层进程承载（聊天代理始终是独立进程，Web 由 `genie serve` 托管），平台层不再持有数据后端与权限判定（见 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 1、决策 2）。上表的两层是合并时的交付形态，不等于目标态的职责划分。
+**术语。** 本文「**后端**」指 Rust 语义层（`crates/`、`metric-server`、`metric` CLI）；「**平台层**」指 `genie serve` 与 `web/`。目标态下身份、授权、数据访问与后端侧审计都归后端；**产品写操作（动作）留在平台层**，动作的入参校验、权限判定、审计、失败回滚与撤销由平台层动作注册表承担（见 [ADR-008](decisions/008-action-ownership-and-registry.md)）。平台能力里的非流式平台 API（配置、目录读、治理等）在目标态由后端侧的平台模式或独立 gateway 进程承载；这只决定承载形态，不改变动作归属——治理页的策略写操作仍是平台层动作。智能体、Web 产品面与页面级助手仍由平台层进程承载（聊天代理始终是独立进程，Web 由 `genie serve` 托管），平台层不再持有数据后端与权限判定（见 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 1、决策 2）。上表的两层是合并时的交付形态，不等于目标态的职责划分。
 
 ### 目标边界
 
@@ -21,7 +21,8 @@
 - **Web 前端属于 data_agent 产品层。** `web/` 的产品面与页面级助手 Genie Code 都归平台与智能体层，能力规格在 `openspec/specs/`（genie-chat、genie-code、sql-workspace、dashboards、data-catalog、agent-builder、governance、platform-api、web-shell、cli-session），门禁是 `pnpm lint`、`pnpm build`、`pnpm test`、`pnpm test:e2e`。
 - **数据访问只在 Rust 侧收口；平台层不持有数据后端。** 只读执行面归后端：DuckDB 以内嵌、单进程、只读连接的方式运行在后端（新增 `metric-duckdb`，与 `metric-doris` 同构）。平台侧 `src/genie/backends/duckdb_backend.py` 降级为本地演示数据（`data/*.duckdb`，配置路径 `data/demo.duckdb`，`.gitignore` 忽略、文件不在仓库内，运行时由 `genie seed` 生成），不承载产品查询路径，并按 [ADR-007](decisions/007-process-and-mode-boundaries.md) 决策 4 的退役条件删除。过渡期 SQL 语义口径唯一归属后端 emitter，平台侧不自行实现指标语义；口径权威来源与合并规则见 ADR-007 决策 5。
 - **最终用户身份透传到后端。** 平台不得持有查询共享令牌，不做权限判定；行级过滤、列掩码与审计都在后端按用户执行。详见 ADR-007 决策 3。
-- 两层之间只通过 HTTP 合同接入，不互相链接代码。
+- **动作在平台层只实现一次，Rust 只提供被动作调用的能力。** 产品写操作（产品资源的创建、修改、删除）由平台层动作注册表 `src/genie/actions/` 唯一实现，入参校验、权限判定、审计、失败回滚与撤销都在平台层；后端不实现动作，只提供被动作调用的查询、目录与口径能力。动作不得直连数据库、不得持有后端执行令牌，只能经后端 HTTP 合同调用；**该合同尚未存在**——平台层今天对后端零 HTTP 调用，动作的数据访问今天经平台侧 DuckDB（过渡期冻结路径，见 ADR-007 决策 4）。会话与回合运行状态、评测运行状态与种子数据不算动作；现有绕过注册表的写路径的归类与处置方向见 [ADR-008](decisions/008-action-ownership-and-registry.md)。
+- 两层之间只通过 HTTP 合同接入，不互相链接代码。**这是目标态：合同尚未落地，现状平台层对后端零调用**，依赖该合同的排期（身份透传、`metric-duckdb`、目录读、动作改走后端）都还没有落点。
 - `specs/` 的切片编号只属于后端，`openspec/changes/` 只属于平台层，两者互不复用；跨两层的改动在两边各留记录并互相引用。
 
 ### 过渡期约束（草案）
@@ -31,6 +32,7 @@
 - **问数结果只作演示**：不作为产品口径，**不计入 60 题评测与试点验收**。
 - **试点门槛的评测**在 `metric-duckdb` 与身份透传两个切片落地后才开始。
 - 平台现有 SQL 路径在此期间冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」（与 ADR-007 决策 4 过渡期条款 (a) 一致）；切换到后端合同的前置是身份透传切片落地，未落地不得切换。
+- 冻结期内动作层不得新增绕过注册表的产品写路径，也不得新增直连数据库的路径；SQL 草稿、Agent 草稿与仪表盘撤销纳入注册表之前（见 ADR-008 决策 2），这些操作仍不经注册表，Genie Code 不覆盖它们。
 
 ### 产品布局（草案）：两个视图
 

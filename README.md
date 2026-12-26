@@ -1,6 +1,6 @@
 # data_agent
 
-一个仓库，两层能力：**Genie 问数智能体平台**（Python + Web）与 **Metric View 语义层后端**（Rust）。两层各自独立构建、独立部署，通过 HTTP 接入；本 README 是平台总览，各层的完整说明在各自的文档入口。
+一个仓库，两层能力：**Genie 问数智能体平台**（Python + Web）与 **Metric View 语义层后端**（Rust）。两层各自独立构建、独立部署，**目标态**通过 HTTP 合同接入；该合同尚未落地，平台层今天对后端零 HTTP 调用（见 [docs/PROJECT.md](docs/PROJECT.md)、[ADR-007](docs/decisions/007-process-and-mode-boundaries.md)、[ADR-008](docs/decisions/008-action-ownership-and-registry.md)）。本 README 是平台总览，各层的完整说明在各自的文档入口。
 
 | 层 | 位置 | 文档入口 | 门禁 |
 |---|---|---|---|
@@ -9,11 +9,13 @@
 
 ## 两层各做什么
 
-**Genie（平台与智能体层）。** 仿 Databricks Genie 系列的问数智能体：Genie Agents（`agents/<id>/agent.yaml` 定义）、Genie One（统一入口与路由）、Genie Code（页面级助手）。数据授权是独立的确定性层：模型只能通过 SQL 工具访问数据，每个查询先过 SQL guard（只读校验、表白名单、行过滤与列掩码、行数上限），再交给只读连接。`genie serve` 同时提供 HTTP API 与六个 Web 产品面（问数、SQL 工作区、仪表盘、数据目录、Agent 构建器、治理）。详见 [docs/agent/README.md](docs/agent/README.md)。
+**Genie（平台与智能体层）。** 仿 Databricks Genie 系列的问数智能体：Genie Agents（`agents/<id>/agent.yaml` 定义）、Genie One（统一入口与路由）、Genie Code（页面级助手）。**产品写操作（动作）在平台层只实现一次**（`src/genie/actions/` 的动作注册表：入参校验、权限判定、审计、失败回滚与撤销），Rust 后端不实现动作，只提供被动作调用的查询、目录与口径能力（见 [ADR-008](docs/decisions/008-action-ownership-and-registry.md)）。`genie serve` 同时提供 HTTP API 与六个 Web 产品面（问数、SQL 工作区、仪表盘、数据目录、Agent 构建器、治理）。详见 [docs/agent/README.md](docs/agent/README.md)。
+
+> **过渡期冻结路径（不是目标态）。** 平台侧的**数据授权**（`src/genie/policy/sql_guard.py`：只读校验、表白名单、行过滤与列掩码、行数上限）与平台侧的 **DuckDB 只读后端**（`src/genie/backends/duckdb_backend.py`）都是过渡期冻结路径：目标态下身份、授权、数据访问与后端侧审计都归后端，平台只转发、不做权限判定（ADR-007 决策 3、决策 4）。在身份透传与 `metric-duckdb` 两个切片落地前，这两条路径冻结为「不新增指标语义、不作为口径权威、仅服务本地演示」，问数结果只作演示，不计入 60 题评测与试点验收。
 
 **Metric View（语义层后端）。** Rust 实现的语义层后端：接收 Spark metric view 0.1 结构的 YAML 定义、请求内的表结构和 PostgreSQL 风格的消费查询，编译成 DataFusion 类型化逻辑计划，通过 HTTP API（`metric-server`）与命令行客户端 `metric` 提供服务；模型目录、发布与只读执行是可按需启用的受管能力。详见 [docs/backend/README.md](docs/backend/README.md) 与 [docs/PROJECT.md](docs/PROJECT.md)。
 
-引擎现状：后端的规划层是 DataFusion，执行引擎目前是 Doris（硬依赖，feature 化另立切片）；平台层的 SQL 后端是 DuckDB 只读实现。规划层保留 DataFusion、执行层收敛到 DuckDB 的引擎替换是独立切片，不在本次仓库合并范围内。
+引擎现状：后端的规划层是 DataFusion，执行引擎目前是 Doris（硬依赖，feature 化另立切片）；平台层的 SQL 后端是 DuckDB 只读实现，**属过渡期冻结路径**（见上方说明与 ADR-007 决策 4 的退役条件）。规划层保留 DataFusion、执行层收敛到 DuckDB 的引擎替换是独立切片，不在本次仓库合并范围内。
 
 ## 快速开始
 
