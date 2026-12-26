@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 口径定义冻结
-平台侧 SHALL 过渡期按字段整体冻结 `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`（八个字段，`knowledge_store` 四个子字段全部只读）为不新增、不修改；冻结 SHALL 落到所有写入路径（动作层与直接写存储的路由），已有内容保留可读。
+平台侧 SHALL 过渡期按字段整体冻结 `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`（八个字段，`knowledge_store` 四个子字段全部只读）为不新增、不修改；冻结 SHALL 落到所有写入路径（动作层与直接写存储的路由）；删除已冻结字段的条目同样 SHALL 被拒绝（过渡期，删除视同修改），已有内容 SHALL 保留可读。
 
 #### Scenario: 动作层写入被拒
 - **WHEN** 用户或 Genie Code 通过动作新增或修改任一被冻结字段
@@ -12,6 +12,10 @@
 #### Scenario: 整份定义写入被拒
 - **WHEN** 保存整份定义或更新定义时，被冻结字段与已保存的定义不同
 - **THEN** 写入被拒绝；被冻结字段与已保存定义相同时不因冻结被拒
+
+#### Scenario: 删除被冻结字段的条目被拒
+- **WHEN** 用户或 Genie Code 通过动作删除 `example_sql`、`trusted_assets` 或 `benchmarks` 里的条目
+- **THEN** 写入被拒绝，返回明确错误说明该字段已冻结；已有内容保留可读
 
 #### Scenario: 草稿路由写入被拒
 - **WHEN** 直接写草稿的接口收到被冻结字段的变更

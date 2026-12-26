@@ -10,7 +10,7 @@
 - 后端已有 metric view YAML（Spark metric view 0.1 结构：维度、度量、来源、filter）、编译、版本、发布与血缘；后端**没有**「读已发布模型口径结构的只读端点」（任务输入已核实；若数据架构师确认现有只读入口已能提供口径结构，该需求降为「对平台开放」）。
 - 后端名称限小写 ASCII 1—63 字节（`crates/metric-compiler/src/definition.rs` 的 `MAX_NAME_BYTES`、`crates/metric-catalog/src/lib.rs` 的名称长度校验）；平台侧用中文名。
 - 平台侧 `agents/*/agent.yaml` 的 `knowledge_store.sql_expressions`、`instructions` 里的口径规则、`trusted_assets` 事实上参与了口径定义（`src/genie/semantic/context.py` 把 `sql_expressions` 渲染为「指标定义」）。
-- 平台侧能写这些字段的路径不止一条：`agent.set_knowledge`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save`（接收完整定义）（`src/genie/actions/agents.py`）、以及直接写存储的草稿路由 `PUT /api/v1/agent-definitions/{agent_id}/draft`（`src/genie/api/routers/agents.py`）；前端编辑在 `web/src/features/agents/knowledge-section.tsx` 与 `definition-form.tsx`。项目经理裁定的「`agent.set_knowledge` 与前端该字段编辑禁用」不足以覆盖全部写路径，本设计按「所有写入路径」写。
+- 平台侧能写这些字段的路径不止一条：`agent.set_knowledge`、`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark`、`agent.update_definition`、`agent.save`（接收完整定义）（`src/genie/actions/agents.py`）、以及直接写存储的草稿路由 `PUT /api/v1/agent-definitions/{agent_id}/draft`（`src/genie/api/routers/agents.py`）；前端编辑在 `web/src/features/agents/knowledge-section.tsx` 与 `definition-form.tsx`。项目经理裁定的「`agent.set_knowledge` 与前端该字段编辑禁用」不足以覆盖全部写路径，本设计按「所有写入路径」写。删除视同修改冻结字段：三条删除动作（`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark`）分别会改 `example_sql`、`trusted_assets`、`benchmarks`，过渡期纳入冻结（O18 已裁决）。
 - 依据：[ADR-007](../../../docs/decisions/007-process-and-mode-boundaries.md)（决策 3 身份透传、决策 4 过渡期条款、决策 5 口径权威与元数据边界；决策 5 按分支 `jimmylu/docs-action-ownership-adr` 的提交 4a3a121 修订、第九轮提交 87f6819 补全冻结清单，未合入）、ADR-008（动作归属与「动作不得直连数据库」，同一分支，未合入）、`docs/PROJECT.md`（产品布局、产品约束、过渡期约束、目标边界）。
 
 已定且本设计不再讨论的：目录只保留两类资产；metric_view 定位等同 genie ontology；口径定义、版本与裁决唯一在后端；装配与提示词注入可在智能体与平台层；平台不得另建口径定义、不得把后端资产复制成权威——metric_view 定位已由 owner 裁定（2026-12-26）；Genie One 视图零 SQL；已确认的语义差异必须可见；后端不开任意多表临时 SQL，智能体路径只给受管查询工具，自由 SQL 留在 SQL 工作区由人写；身份透传切片同时交付策略模型，`end_user` 与 `actor` 分离。
@@ -102,7 +102,7 @@
 - **冻结按字段执行，口径归属按内容判定**（来源：ADR-007 决策 5 修订，提交 4a3a121，未合入；冻结清单按第九轮提交 87f6819 补全）。过渡期按字段整体冻结为不新增、不修改的字段：`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`（八个）；不等口径归属裁决。口径归属、冲突检测、提示方式、名称映射与版本协商由 ADR-009 裁定。
 - 是否构成指标语义按内容判定、不按字段名：决定「一个数字怎么算出来」的内容（度量、聚合、派生口径、时间口径、来源与过滤口径）是指标语义，权威在后端已发布模型；术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序属说明性上下文。同一字段可以同时含两类内容。
 - 收敛为引用而非删除：已有内容保留、可读，不批量删除；不得新增或修改。
-- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions`、`synonyms`、`joins`、`column_values`，`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。
+- 冻结落到**所有**写入路径：动作层（`agent.set_knowledge` 的 `sql_expressions`、`synonyms`、`joins`、`column_values`，`agent.add_example`、`agent.add_trusted_asset`、`agent.add_benchmark`、`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark`、`agent.update_definition`、`agent.save`）与直接写存储的草稿路由；被拒绝的写入返回明确错误并进审计。前端对应字段编辑禁用并说明原因。删除视同修改冻结字段：三条删除动作过渡期同样被拒，已有内容保留可读（O18 已裁决）。
 - Agent 定义新增对 metric_view 的引用（后端限定名 + 版本），引用在目录里可跳转；引用字段的具体形态由平台层实现切片定。
 - `instructions` 是自由文本，「哪些条目是口径规则」机器不可判定：O7 的产品侧结论（整字段只读）与 ADR-007 决策 5 的修订一致，修订把同样的按字段冻结扩到 `synonyms`、`joins`、`column_values`、`example_sql`、`benchmarks`。解冻顺序由 ADR-009 或迁移计划写明，解冻由产品负责人确认。
 - O17 已裁决：`knowledge_store.joins` 与 `knowledge_store.column_values` 过渡期按字段整体冻结（来源：ADR-007 决策 5 第 3 条，提交 87f6819；产品负责人已会签）。至此 `knowledge_store` 四个子字段全部冻结，过渡期知识库不再有可编辑的子字段。
@@ -162,6 +162,7 @@
 | O15 | Genie One 答案里的自然语言口径说明由谁提供；后端只给表达式时的呈现 | 产品负责人（已裁决）+ 数据架构师会签 | 产品侧已裁决，待会签 | 答案呈现；不阻塞目录 |
 | O16 | Genie One 用户点击口径来源后，metric_view 详情在哪里展示：跨视图进入 Analytics and AI 视图的目录详情，还是在 Genie One 视图内提供不含表达式的口径详情 | 产品负责人 | 产品侧已裁决 | 答案里的跳转；不阻塞目录 |
 | O17 | `knowledge_store.joins` 与 `knowledge_store.column_values` 是否也按字段整体冻结 | 数据架构师（已裁决）+ 产品负责人会签 | 已裁决：过渡期按字段整体冻结（来源 ADR-007 决策 5 第 3 条，提交 87f6819） | 不阻塞本变更；S1 按八个字段实现 |
+| O18 | `agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark` 三条删除动作是否纳入冻结 | 产品负责人 | 已裁决：纳入（删除视同修改冻结字段） | 不阻塞本变更；S1 的 2.1 按删除动作被拒实现 |
 
 ### 产品侧结论（2026-12-26）
 
@@ -176,4 +177,5 @@
 - **O15 Genie One 答案里自然语言口径说明的来源**（待数据架构师会签）：自然语言口径说明由后端在口径结构里提供（把 C2 扩成「维度、度量、来源、filter 及各自的自然语言口径说明，说明允许为空」）；平台不得把表达式转述成自然语言，模型也不得生成口径说明。后端只给表达式时，Genie One 答案显示「口径说明未提供」+ metric_view 名与版本 + 跳转入口，不展示表达式。
 - **O16 Genie One 用户点击口径来源后详情在哪里展示**：在 Genie One 视图内提供「口径卡片」——自然语言说明、维度与度量名称列表、版本、语义差异提示，不含表达式；不跨视图跳转。卡片上提供「查看完整口径」入口，有权限的用户跳到 Analytics and AI 视图的目录详情。
 - **O17 `knowledge_store.joins` 与 `knowledge_store.column_values` 冻结**（已裁决，产品负责人已会签）：过渡期按字段整体冻结为不新增、不修改，来源 ADR-007 决策 5 第 3 条（分支 `jimmylu/docs-action-ownership-adr` 的提交 87f6819）。冻结字段由六个扩到八个，`knowledge_store` 四个子字段全部只读；S1 的写入路径拒绝与前端禁用按八个字段实现。
+- **O18 三条删除动作纳入冻结**（已裁决）：`agent.remove_example`、`agent.remove_trusted_asset`、`agent.remove_benchmark` 过渡期同样被拒。理由：删除即修改冻结字段，且删除基准题会改动 60 题评测基线。例外不走解冻，走 ADR-009 决策 8 的例外登记 `config/freeze/exceptions.json`（尚未实现）：`approval_ref` 指向本 change 目录 `openspec/changes/catalog-metric-view-assets`，范围限被冻结字段（ADR-009 决策 8 写明限 `benchmarks`）且限本 change 目录内，带到期时间。
 - **O5 风险补充**（定位已裁定；扩字段范围待 owner 确认）：若 owner 确认 ontology 扩展纳入术语、同义词、取值字典、示例，则 agent-builder 里「知识库中的说明性内容、业务规则」也要收敛为引用。
