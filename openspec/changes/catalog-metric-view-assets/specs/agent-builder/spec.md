@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 口径定义冻结
-平台侧 SHALL 过渡期按字段整体冻结 `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks` 为不新增、不修改；冻结 SHALL 落到所有写入路径（动作层与直接写存储的路由），已有内容保留可读。
+平台侧 SHALL 过渡期按字段整体冻结 `knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks`（八个字段，`knowledge_store` 四个子字段全部只读）为不新增、不修改；冻结 SHALL 落到所有写入路径（动作层与直接写存储的路由），已有内容保留可读。
 
 #### Scenario: 动作层写入被拒
 - **WHEN** 用户或 Genie Code 通过动作新增或修改任一被冻结字段
@@ -23,11 +23,11 @@
 
 #### Scenario: 已有内容保留可读
 - **WHEN** 用户打开一个已有被冻结字段的 agent 定义
-- **THEN** 六个被冻结字段的原有内容仍然可见，不被删除
+- **THEN** 八个被冻结字段的原有内容仍然可见，不被删除
 
 #### Scenario: 前端编辑禁用
 - **WHEN** 用户打开 Agent 构建页
-- **THEN** 六个被冻结字段显示为只读，并说明口径定义由后端 metric_view 承载
+- **THEN** 八个被冻结字段显示为只读，并说明口径定义由后端 metric_view 承载
 
 #### Scenario: 被拒写入记录审计
 - **WHEN** 一次被冻结字段的写入被拒绝
@@ -59,15 +59,15 @@ Agent 定义 SHALL 能引用后端 metric_view（后端限定名与版本）；�
 ## MODIFIED Requirements
 
 ### Requirement: 配置定义
-过渡期可编辑的只有 agent 的表与知识库中不含口径的说明性内容；`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks` SHALL 过渡期整体只读（不新增、不修改），已有内容 SHALL 保留可读。示例 SQL 与基准题的形态按 O13，O13 的改造要等 ADR-009 裁定后解冻才能落地。
+过渡期可编辑的只有 agent 的名称、描述与表（`name`、`description`、`tables`）；`knowledge_store.sql_expressions`、`knowledge_store.synonyms`、`knowledge_store.joins`、`knowledge_store.column_values`、`instructions`、`example_sql`、`trusted_assets`、`benchmarks` SHALL 过渡期整体只读（不新增、不修改），已有内容 SHALL 保留可读。示例 SQL 与基准题的形态按 O13，O13 的改造要等 ADR-009 裁定后解冻才能落地。
 
 #### Scenario: 编辑知识库
-- **WHEN** 用户增删关联关系或取值字典
-- **THEN** 定义草稿随之更新；`knowledge_store.joins` 与 `knowledge_store.column_values` 是否也冻结见 O17
+- **WHEN** 用户新增或修改关联关系或取值字典
+- **THEN** 写入被拒绝，返回明确错误说明该字段已冻结；`knowledge_store.joins` 与 `knowledge_store.column_values` 按 O17 结论过渡期按字段整体冻结
 
 #### Scenario: 指标定义只读
-- **WHEN** 用户查看知识库里的指标定义或业务词
-- **THEN** `sql_expressions` 与 `synonyms` 显示为只读，不提供新增、修改与删除
+- **WHEN** 用户查看知识库里的指标定义、业务词、关联关系或取值字典
+- **THEN** `sql_expressions`、`synonyms`、`joins` 与 `column_values` 显示为只读，不提供新增、修改与删除
 
 #### Scenario: 编辑示例与可信资产
 - **WHEN** 用户查看示例 SQL
