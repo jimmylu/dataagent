@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-26
+# 主规格（governance 的"组与数据规则"）已写明"删除组时 SHALL 把用户从该组移出"；
+# 本次只让治理页面符合它，没有规格层面的行为变化。
+skip_specs: true
