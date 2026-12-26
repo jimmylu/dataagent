@@ -5,7 +5,7 @@ import pytest
 
 from genie.agents.definition import load_agent
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import seed_demo_db
+from genie.backends.seed import DEMO_AS_OF, seed_demo_db
 from genie.config.settings import Settings
 from genie.policy.store import PolicyStore
 from genie.runtime.services import Services
@@ -16,7 +16,8 @@ from tests.agents_dir import agents_dir_with_sales_only
 def env(tmp_path):
     """A seeded demo database plus the sales agent, the shipped policy and services."""
     path = tmp_path / "demo.duckdb"
-    seed_demo_db(path)
+    # A pinned anchor: the fixture's data must not move with the day a run happens on.
+    seed_demo_db(path, today=DEMO_AS_OF)
     backend = DuckDbBackend(path)
     catalog = backend.tables()
     agents_dir = agents_dir_with_sales_only(tmp_path / "agents")

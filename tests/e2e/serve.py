@@ -28,7 +28,7 @@ import uvicorn
 
 from genie.api.app import create_app
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import seed_demo_db
+from genie.backends.seed import DEMO_AS_OF, seed_demo_db
 from genie.config.settings import Settings
 from genie.policy.store import PolicyStore
 from genie.runtime.services import Services
@@ -46,7 +46,9 @@ def build_app(root: Path, repo: Path = REPO):
 
     root.mkdir(parents=True, exist_ok=True)
     db_path = root / "demo.duckdb"
-    seed_demo_db(db_path)
+    # The same pinned anchor as the Python tests: an end-to-end run must see the
+    # same data whatever day it runs on.
+    seed_demo_db(db_path, today=DEMO_AS_OF)
     # Only the shipped sales agent: what else is in the repository's agents/
     # directory must not change what an end-to-end run sees.
     agents_dir_with_sales_only(root / "agents", repo / "agents" / "sales" / "agent.yaml")

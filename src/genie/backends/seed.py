@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import random
 from datetime import date, timedelta
 from pathlib import Path
@@ -10,14 +11,38 @@ REGIONS = ["east", "west", "north", "south"]
 TIERS = ["A", "B", "C"]
 CATEGORIES = ["饮料", "零食", "日用", "生鲜"]
 
+AS_OF_ENV = "GENIE_SEED_AS_OF"
+#: The anchor the shipped demo data was generated with; tests and end-to-end
+#: runs pin it so that their data does not move with the day they run on.
+DEMO_AS_OF = date(2026, 12, 24)
+
+
+def resolve_as_of(today: date | None = None) -> date:
+    """The date anchor the demo data ends on.
+
+    An explicit ``today`` wins; then the ``GENIE_SEED_AS_OF`` environment
+    variable (YYYY-MM-DD); with neither the anchor is the day of the run, which
+    is what the product has always done.
+    """
+    if today is not None:
+        return today
+    raw = os.environ.get(AS_OF_ENV, "").strip()
+    if not raw:
+        return date.today()
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError(f"{AS_OF_ENV} must be a YYYY-MM-DD date, got {raw!r}") from exc
+
 
 def seed_demo_db(path: Path, today: date | None = None) -> None:
     """Create a small sales dataset.
 
     Deterministic apart from the date anchor, which defaults to today so that
-    questions about "last month" always have data.
+    questions about "last month" always have data. Pass ``today`` (or set
+    ``GENIE_SEED_AS_OF``) to pin it and get the same data on every run.
     """
-    today = today or date.today()
+    today = resolve_as_of(today)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():

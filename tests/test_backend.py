@@ -2,13 +2,13 @@ import duckdb
 import pytest
 
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import seed_demo_db
+from genie.backends.seed import DEMO_AS_OF, seed_demo_db
 
 
 @pytest.fixture
 def backend(tmp_path):
     path = tmp_path / "demo.duckdb"
-    seed_demo_db(path)
+    seed_demo_db(path, today=DEMO_AS_OF)
     return DuckDbBackend(path, timeout_s=5.0)
 
 
