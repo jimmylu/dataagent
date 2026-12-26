@@ -30,6 +30,7 @@
 20. **事实**：Dashboards 列表页（`/sql/dashboards`）的筛选维度有 `Domain`、`Certified`、`Popular`、`Favorited`、`Owned by me`、`Modified this week`；每行有 `Preview` 与 `Summarize`；创建入口支持从文件、Tableau、Power BI 导入。
 21. **事实**：Queries 列表页（`/sql/queries`）与 Dashboards 是同一套列表骨架（搜索、快速筛选开关、排序、视图、行内 `Favorite` / `Preview` / `Summarize`），筛选维度只有 `Owned by me` / `Modified this week` / `Favorited`。
 22. **事实**：Query History（`/sql/history`）按 `User` / 日期范围 / `Compute` / `Duration` / `Status` / `Statement` / `Source` / `Statement ID` 筛选，列 `Query` / `Started at` / `Duration` / `Source` / `Compute` / `User` / `Insights`；**在 Catalog Explorer 浏览资产详情会留下系统生成的 `describe` 查询**，来源标 `Databricks Catalog Explorer`。
+23. **事实**：AI/ML → Agents（`/ml/agents`，Beta）是面向开发者的代码化 agent 框架 Agent Bricks（CLI、本地热重载、自动 tracing、一键部署受治理受监控的 agent，另有 `Agents (Legacy)`），与 Analytics → Genie Agents 的业务问数是两套东西。
 
 ## 1. Genie（Analytics → Genie）
 
@@ -413,7 +414,20 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 
 ## 8. AI/ML
 
-- 事实（入口）：侧栏 `AI/ML` 分组下有 `Playground`、`Agents`、`AI Gateway`、`Experiments`、`Features`、`Models`、`Serving`。
+### 8.1 Agents（事实，2026-12-27 owner 点进页面后读取）
+
+- URL：`/ml/agents?o=<workspaceId>`；标题 `Agents`，带 `Beta` 标记。
+- 动作：`Agents (Legacy)` 按钮（切换到旧版）、`New agent` 下拉。
+- 定位文案：`Agent Bricks allows you to develop custom agents on Databricks infrastructure.` + `Learn more`。
+- `Get started with agents` 引导（可折叠）：三条卖点——`Ship agents as code with a single CLI.`、`Run locally with hot-reload and automatic tracing.`、`Deploy governed, monitored agents in one command.`
+- 引导内容分两个页签：`AI Assistant`（默认）与 `CLI`；`AI Assistant` 页签给一段可复制的提示词（`Copy prompt`），内容是让 AI 助手用 Agent Bricks CLI 安装与部署 agent（`pip install databricks-agentbricks`、`agentbricks login --profile <profile>` 等）。
+- Agent 列表：`Search agents`（占位 `Search by name`）、`Type: All types` 筛选、`Created by me` 开关、`Status` 筛选；空态 `No agents yet.`。
+- 事实：**AI/ML → Agents 是面向开发者的代码化 agent 框架（Agent Bricks，Beta），与 Analytics → Genie Agents（面向业务问数）是两套东西**；前者强调 CLI、本地热重载、自动 tracing、一键部署「受治理、受监控」的 agent。
+- 按只读规则未做：未点 `New agent`、未展开 `Agents (Legacy)`、未复制提示词。
+
+### 8.2 其余入口
+
+- 事实（入口）：侧栏 `AI/ML` 分组下还有 `Playground`、`AI Gateway`、`Experiments`、`Features`、`Models`、`Serving`。
 - 未巡检：各入口页面结构（见第 13 节）。
 
 ## 9. 其余入口
@@ -503,7 +517,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 **未巡检（不是权限不足；原因见第 13 节 A）**
 - SQL Warehouses 的界面结构与动作名称（只看到侧栏入口名；SQL Editor、Queries、Query History 已巡检，见第 6 节）。
 - Dashboards 详情页结构（列表页已巡检，见第 7 节；打开详情会触发数据集查询，按只读规则未做）。
-- AI/ML 各入口页面结构（只看到侧栏入口名）。
+- AI/ML 其余入口（`Playground`、`AI Gateway`、`Experiments`、`Features`、`Models`、`Serving`）的页面结构（只看到侧栏入口名；Agents 已巡检，见第 8 节）。
 - 权限与身份：角色/权限入口的页面内容（只看到 `Verify identity`、`workspace`、用户菜单、`Share` 这些入口名称）。
 - Genie 的 `Add knowledge` 里能否直接选 metric view、以什么形态出现（只看到已加入后的 Knowledge 列表形态）。
 
@@ -528,7 +542,7 @@ URL `/explore/data/<catalog>?o=<workspaceId>`（示例：`lakewatch`）。
 - 第二轮（12-26 19:56 起）：屏幕已解锁，但 Chrome 窗口 147 在另一个 Space（`isOffscreen: true`），页面不渲染；键盘输入与菜单被 `orca computer` 以 `background_unavailable` 拒绝。只补到入口名称与 URL（第 9 节）。
 - 第三轮（12-27 00:56 起）：owner 解锁并授权切到前台后，窗口可读，第 3 节 Metric view、第 5 节 Catalog、第 4 节 Genie Code 巡检完成（见各节）。之后三轮接续 worker 先后因模型额度中断（MiniMax 429；WorkBuddy deepseek 429；OpenCode Zen Free 429），第 6—8、10 节未继续。
 - 第 6—8、10 节未能巡检的直接原因：侧栏分组（Analytics / Lakehouse / AI/ML）里的入口在 accessibility 树里只暴露为一个纯文本容器，没有可点的链接元素；地址栏 `set-value` 写入 `/sql/editor` 后 `Return` 未触发导航（前后台各试一次）。要继续需要 owner 在 Chrome 里点进对应页面，或由能占前台的 worker 操作。
-- 继续条件：owner 把窗口切到 AI/ML 任一入口页面后告知，按 AI/ML → 权限 的顺序读页面结构（SQL Editor、Queries、Query History 与 Dashboards 列表页已于 12-27 读取，见第 6、7 节）。
+- 继续条件：owner 把窗口切到 AI/ML 其余入口或 SQL Warehouses 页面后告知（Agents 已于 12-27 读取，见第 8 节；SQL Editor、Queries、Query History 与 Dashboards 列表页同批读取，见第 6、7 节）。
 
 **B. 看到了但语义未确认（推断）**
 - 字段级 `Format assistance`（推断是日期/数值格式提示）与 `Entity matching`（推断是取值匹配/同义词字典）的确切作用与配置形态。
