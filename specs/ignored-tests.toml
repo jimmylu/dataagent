@@ -5,6 +5,8 @@
 # group 是 .github/workflows/ignored-tests.yml 的采集分组，四个取值由校验脚本固定；
 # slice 是所属切片（specs/<slice>/）；last_verified 是有据可查的最后验证日期（YYYY-MM-DD）；
 # evidence 是证据文件路径。两项都没有可查记录时一律写「未验证」，不得推断或补写。
+# result 是该次验证的结论，取值只有「通过」「失败」「环境阻塞」；last_verified 不是「未验证」时必须给出，
+# result 为「环境阻塞」时禁止填 last_verified（回填只写一行结论：日期 + 命令 + 结果，不贴整份日志）。
 #
 # 分类口径：只有当 evidence.md 里有明确日期、且记录点名该测试的 `--ignored`/`--include-ignored` 运行并给出结果时，
 # 才填 last_verified 与 evidence；只按过滤器批量运行、或文档没有日期的记录不算。
@@ -141,6 +143,7 @@ reason = "temporary-postgresql-and-doris"
 slice = "063-catalog-acceptance"
 last_verified = "2026-12-22"
 evidence = "specs/063-catalog-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/acceptance/isolation.rs"
@@ -150,6 +153,7 @@ reason = "temporary-postgresql-and-doris"
 slice = "063-catalog-acceptance"
 last_verified = "2026-12-22"
 evidence = "specs/063-catalog-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/acceptance/observability.rs"
@@ -159,6 +163,7 @@ reason = "temporary-postgresql-and-doris"
 slice = "063-catalog-acceptance"
 last_verified = "2026-12-22"
 evidence = "specs/063-catalog-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/acceptance/scale.rs"
@@ -168,6 +173,7 @@ reason = "temporary-postgresql-statement-logging"
 slice = "063-catalog-acceptance"
 last_verified = "2026-12-22"
 evidence = "specs/063-catalog-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/acceptance/upgrade.rs"
@@ -177,6 +183,7 @@ reason = "temporary-postgresql-pg-dump-restore"
 slice = "063-catalog-acceptance"
 last_verified = "2026-12-22"
 evidence = "specs/063-catalog-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/governance.rs"
@@ -195,6 +202,7 @@ reason = "temporary-postgresql-loopback-sockets"
 slice = "047a-sql-console"
 last_verified = "2026-12-16"
 evidence = "specs/047a-sql-console/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/catalog/governance.rs"
@@ -402,6 +410,7 @@ reason = "local-postgresql-tools-and-doris"
 slice = "040-managed-publications"
 last_verified = "2026-12-22"
 evidence = "specs/040-managed-publications/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/query.rs"
@@ -429,6 +438,7 @@ reason = "docker-doris-image"
 slice = "032-period-comparison"
 last_verified = "2026-12-14"
 evidence = "specs/032-period-comparison/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/query/business.rs"
@@ -456,6 +466,7 @@ reason = "docker-doris-image"
 slice = "035-ranking-top-n"
 last_verified = "2026-12-15"
 evidence = "specs/043-doris-service-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-cli/tests/query/business.rs"
@@ -501,6 +512,7 @@ reason = "local-docker-apache-doris-all-in-one"
 slice = "014-doris-execution-parity"
 last_verified = "2026-12-15"
 evidence = "specs/043-doris-service-acceptance/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-doris/src/tests.rs"
@@ -510,6 +522,7 @@ reason = "docker-doris-image"
 slice = "030-doris-query-api"
 last_verified = "2026-12-14"
 evidence = "specs/030-doris-query-api/evidence.md"
+result = "通过"
 
 [[ignored_test]]
 file = "crates/metric-doris/src/tests.rs"

@@ -10,12 +10,15 @@ REGISTRY = ROOT / 'specs' / 'ignored-tests.toml'
 UNVERIFIED = '未验证'
 SKIP_DIRS = {'.git', '.artifacts', '.venv', 'def', 'node_modules', 'target'}
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+IGNORE_START = re.compile(r'^\s*#\[ignore\b')
 ATTRIBUTE = re.compile(r'^\s*#\[ignore\b(.*)\]\s*$')
 REASON_TEXT = re.compile(r'^\s*=\s*"([^"]*)"\s*$')
 FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)')
 MODULE = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;')
 PATH_ATTRIBUTE = re.compile(r'^\s*#\[path\s*=\s*"([^"]*)"\]\s*$')
 ENTRY_KEYS = {'file', 'module', 'test', 'reason', 'slice', 'last_verified', 'evidence'}
+OPTIONAL_KEYS = {'result'}
+RESULTS = {'通过', '失败', '环境阻塞'}
 REASON_KEYS = {'id', 'attribute', 'label', 'group'}
 GROUPS = {'postgresql', 'doris', 'postgresql-doris', 'external-images'}
 ATTRIBUTE_LOOKAHEAD = 16
@@ -44,8 +47,12 @@ def scan_ignores():
         lines = path.read_text(encoding='utf-8').splitlines()
         relative = path.relative_to(ROOT).as_posix()
         for index, line in enumerate(lines):
+            if not IGNORE_START.match(line):
+                continue
             attribute = ATTRIBUTE.match(line)
             if not attribute:
+                unresolved.append(f'{relative}:{index + 1}: #[ignore] 属性行无法整行解析'
+                                  f'（行尾注释或多行属性），不允许静默跳过')
                 continue
             reason = REASON_TEXT.match(attribute.group(1))
             name = None
@@ -158,12 +165,22 @@ def main():
     declared = {}
     for entry in registry.get('ignored_test', []):
         label = f'{entry.get("file", "?")}::{entry.get("test", "?")}'
-        if set(entry) != ENTRY_KEYS:
-            errors.append(f'{label}: 字段必须恰为 {sorted(ENTRY_KEYS)}')
+        keys = set(entry)
+        if keys - ENTRY_KEYS - OPTIONAL_KEYS or ENTRY_KEYS - keys:
+            errors.append(f'{label}: 字段必须恰为 {sorted(ENTRY_KEYS)}（可另带 result）')
             continue
         if not all(isinstance(entry[key], str) for key in ENTRY_KEYS):
             errors.append(f'{label}: 字段必须都是字符串')
             continue
+        verified = entry['last_verified']
+        evidence = entry['evidence']
+        result = entry.get('result')
+        if result is not None and result not in RESULTS:
+            errors.append(f'{label}: result 必须是 {sorted(RESULTS)} 之一')
+        if verified != UNVERIFIED and result is None:
+            errors.append(f'{label}: last_verified 不是「{UNVERIFIED}」时必须给出 result')
+        if result == '环境阻塞' and verified != UNVERIFIED:
+            errors.append(f'{label}: result 为环境阻塞时禁止填 last_verified')
         key = (entry['file'], entry['test'])
         if key in declared:
             errors.append(f'{label}: 清单重复登记')
@@ -191,8 +208,6 @@ def main():
             errors.append(f'{label}: 源码属性文本 {source[1]!r} 与分类 {entry["reason"]} 的 {reason["attribute"]!r} 不一致')
         if source[1] is None:
             errors.append(f'{label}: 源码 #[ignore] 缺少原因文本')
-        verified = entry['last_verified']
-        evidence = entry['evidence']
         if verified != UNVERIFIED:
             if not DATE.match(verified):
                 errors.append(f'{label}: 最后验证日期必须是 YYYY-MM-DD 或 {UNVERIFIED}')

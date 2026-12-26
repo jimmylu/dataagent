@@ -2,15 +2,18 @@ name: ignored-tests
 
 # `#[ignore]` 独立采集，**不是门禁**：
 #   - 不监听 pull_request，不 needs quality 的 rust-gate，任何 PR 都不会因为它变红；
-#   - 作业级 continue-on-error，只归档每组结果与耗时，不设任何阈值；
-#   - 环境没准备好时显式标为「环境阻塞」，既不算通过也不算失败，也不能当作兼容通过。
-# 分组与测试名从 specs/ignored-tests.toml 派生，新增 `#[ignore]` 后由
-# scripts/check_ignored_tests.py 保证清单与源码一一对应。
+#   - 采集作业级 continue-on-error，只归档每组结果与耗时，不设任何阈值；
+#   - 环境没准备好时显式标为「环境阻塞」，既不算通过也不算失败，也不能当作兼容通过；
+#   - 清单校验失败单列为「清单校验失败」，不落进「环境阻塞」；
+#   - 预检通过但实际执行数少于清单预期时单列「采集不完整」，写明是过滤器或清单不匹配、不是环境问题，
+#     且该状态不得用于回填。
+# 分组与测试名都从 specs/ignored-tests.toml 派生：matrix 由 `derive` 作业生成，没有第二处硬编码真相；
+# 派生步骤失败即失败，不回退到硬编码 matrix。
 on:
   workflow_dispatch:
   schedule:
-    # 每天 18:23 UTC，约等于北京时间次日 02:23。
-    - cron: '23 18 * * *'
+    # 每周一 18:23 UTC，约等于北京时间周二 02:23。
+    - cron: '23 18 * * 1'
 
 permissions:
   contents: read
@@ -19,20 +22,61 @@ concurrency:
   group: ignored-tests
   cancel-in-progress: false
 
+env:
+  # Doris 镜像按 digest 固定。digest 是 2026-12-26 从两个独立镜像站对同一 tag
+  # `apache/doris:all-in-one-4.1.3` 取到的同一个 OCI image index digest；
+  # runner 上按 digest 拉取，digest 对不上就拉不到，不会静默换成别的镜像。
+  DORIS_IMAGE: apache/doris@sha256:82a5cabc7900ebcd3d080412d636c0cebd6602799fffe2605c652b2ea7d42609
+  # 缓存 key 用纯十六进制，避免 key 里出现 `:` 与 `@`。
+  DORIS_IMAGE_ID: 82a5cabc7900ebcd3d080412d636c0cebd6602799fffe2605c652b2ea7d42609
+  # apt 包版本按 ubuntu-24.04（noble-updates）固定；仓库更新后必须显式改这里，装不上就记为环境阻塞。
+  APT_PIN: postgresql=16+257build1.1 postgresql-contrib=16+257build1.1 postgresql-16=16.16-0ubuntu0.24.04.1 postgresql-client-16=16.16-0ubuntu0.24.04.1
+
 jobs:
+  derive:
+    name: 从清单派生分组
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      groups: ${{ steps.derive.outputs.groups }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # 读取 specs/ignored-tests.toml 需要 tomllib。
+          python-version: '3.12'
+      - name: 从 specs/ignored-tests.toml 派生 matrix
+        id: derive
+        run: |
+          set -euo pipefail
+          groups=$(python3 - <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+
+          registry = tomllib.loads(Path('specs/ignored-tests.toml').read_text(encoding='utf-8'))
+          reasons = registry['reason']
+          if not reasons:
+              raise SystemExit('清单里没有任何 [[reason]]，无法派生分组')
+          groups = sorted({item['group'] for item in reasons})
+          print(json.dumps(groups))
+          PY
+          )
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          echo "从清单派生分组：$groups"
+
   collect:
     name: 采集 ${{ matrix.group }}
+    needs: derive
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        group:
-          - postgresql
-          - doris
-          - postgresql-doris
-          - external-images
+        group: ${{ fromJSON(needs.derive.outputs.groups) }}
     env:
       GROUP: ${{ matrix.group }}
     steps:
@@ -43,9 +87,36 @@ jobs:
         with:
           # 读取 specs/ignored-tests.toml 需要 tomllib。
           python-version: '3.12'
+
+      - name: 清单校验（scripts/check_ignored_tests.py）
+        id: registry
+        continue-on-error: true
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          python3 scripts/check_ignored_tests.py > "results/$GROUP/registry-check.log" 2>&1
+          code=$?
+          cat "results/$GROUP/registry-check.log"
+          exit "$code"
+
+      - name: 反向场景自测（scripts/test_check_ignored_tests.py）
+        id: selftest
+        continue-on-error: true
+        run: |
+          set +e
+          set -uo pipefail
+          mkdir -p "results/$GROUP"
+          python3 scripts/test_check_ignored_tests.py > "results/$GROUP/selftest.log" 2>&1
+          code=$?
+          cat "results/$GROUP/selftest.log"
+          exit "$code"
+
       - name: Toolchain
+        if: steps.registry.outcome == 'success' && steps.selftest.outcome == 'success'
         run: rustup show
       - name: 缓存 target/ 与 cargo 源
+        if: steps.registry.outcome == 'success' && steps.selftest.outcome == 'success'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -57,9 +128,18 @@ jobs:
           restore-keys: |
             ignored-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
             ignored-${{ runner.os }}-
+      - name: 缓存 Doris 镜像
+        if: >-
+          steps.registry.outcome == 'success' && steps.selftest.outcome == 'success' &&
+          (matrix.group == 'doris' || matrix.group == 'postgresql-doris')
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .artifacts/images/doris-image.tar
+          key: doris-image-${{ runner.os }}-${{ env.DORIS_IMAGE_ID }}
 
       - name: 从清单派生本组测试
         id: filters
+        if: steps.registry.outcome == 'success' && steps.selftest.outcome == 'success'
         continue-on-error: true
         run: |
           set +e
@@ -97,20 +177,32 @@ jobs:
 
       - name: 环境预检
         id: preflight
+        if: >-
+          steps.registry.outcome == 'success' && steps.selftest.outcome == 'success' &&
+          steps.filters.outcome == 'success'
         continue-on-error: true
         run: |
           set +e
           set -uo pipefail
           mkdir -p "results/$GROUP"
           : > "results/$GROUP/preflight.log"
+          : > "results/$GROUP/pinned-versions.txt"
           status=0
           log() { echo "$*" | tee -a "results/$GROUP/preflight.log"; }
 
           need_pg_tools() {
             if ! command -v initdb >/dev/null 2>&1; then
-              log "安装 PostgreSQL 工具"
-              sudo apt-get update >> "results/$GROUP/preflight.log" 2>&1 \
-                && sudo apt-get install -y postgresql postgresql-contrib >> "results/$GROUP/preflight.log" 2>&1 || return 1
+              log "安装 PostgreSQL 工具（版本固定：$APT_PIN）"
+              read -r -a apt_packages <<< "$APT_PIN"
+              if ! sudo apt-get update 2>&1 | sudo tee -a "results/$GROUP/preflight.log" >/dev/null; then
+                log "apt-get update 失败"
+                return 1
+              fi
+              if ! sudo apt-get install -y --allow-downgrades "${apt_packages[@]}" 2>&1 \
+                | sudo tee -a "results/$GROUP/preflight.log" >/dev/null; then
+                log "固定版本安装失败（$APT_PIN），需要按 noble-updates 更新 APT_PIN"
+                return 1
+              fi
               # apt 装的二进制在 /usr/lib/postgresql/<版本>/bin，不在 runner 用户的 PATH 上。
               for dir in /usr/lib/postgresql/*/bin; do
                 [ -d "$dir" ] || continue
@@ -123,15 +215,37 @@ jobs:
               command -v "$binary" >/dev/null 2>&1 || { log "缺少 $binary"; return 1; }
             done
             log "PostgreSQL 工具可用：$(command -v initdb)"
+            dpkg-query -W -f='apt_${Package}=${Version}\n' \
+              postgresql postgresql-contrib postgresql-16 postgresql-client-16 2>/dev/null \
+              | tee -a "results/$GROUP/pinned-versions.txt" >> "results/$GROUP/preflight.log"
           }
           need_docker() {
             docker info >> "results/$GROUP/preflight.log" 2>&1 || { log "docker 不可用"; return 1; }
             log "docker 可用"
           }
           need_doris_image() {
-            docker pull apache/doris:all-in-one-4.1.3 >> "results/$GROUP/preflight.log" 2>&1 \
-              || { log "拉取 apache/doris:all-in-one-4.1.3 失败"; return 1; }
-            log "Doris 镜像就绪"
+            mkdir -p .artifacts/images
+            if [ -f .artifacts/images/doris-image.tar ] \
+              && docker load -i .artifacts/images/doris-image.tar >> "results/$GROUP/preflight.log" 2>&1 \
+              && docker image inspect "$DORIS_IMAGE" >> "results/$GROUP/preflight.log" 2>&1; then
+              log "Doris 镜像来自缓存"
+            else
+              log "按 digest 拉取 $DORIS_IMAGE"
+              docker pull "$DORIS_IMAGE" >> "results/$GROUP/preflight.log" 2>&1 \
+                || { log "拉取 $DORIS_IMAGE 失败"; return 1; }
+              docker save -o .artifacts/images/doris-image.tar "$DORIS_IMAGE" \
+                >> "results/$GROUP/preflight.log" 2>&1 \
+                || log "保存镜像缓存失败（不影响本次采集）"
+            fi
+            docker image inspect "$DORIS_IMAGE" >> "results/$GROUP/preflight.log" 2>&1 \
+              || { log "镜像 $DORIS_IMAGE 不可用"; return 1; }
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$DORIS_IMAGE" 2>/dev/null || true)
+            log "Doris 镜像就绪：$DORIS_IMAGE（RepoDigests：${digest:-未取得}）"
+            {
+              echo "image=$DORIS_IMAGE"
+              echo "image_digest=${digest:-未取得}"
+              echo "image_digest_pinned=true"
+            } >> "results/$GROUP/pinned-versions.txt"
           }
 
           case "$GROUP" in
@@ -146,7 +260,10 @@ jobs:
 
       - name: 采集（只记录，不判定）
         id: run
-        if: steps.preflight.outputs.ok == 'true' && steps.filters.outputs.count != '' && steps.filters.outputs.count != '0'
+        if: >-
+          steps.registry.outcome == 'success' && steps.selftest.outcome == 'success' &&
+          steps.preflight.outputs.ok == 'true' &&
+          steps.filters.outputs.count != '' && steps.filters.outputs.count != '0'
         continue-on-error: true
         run: |
           set +e
@@ -155,16 +272,19 @@ jobs:
           mapfile -t filters < "results/$GROUP/filters.txt"
           command="cargo test --workspace --all-features --locked --lib --tests -- --include-ignored --test-threads=1 --exact ${filters[*]}"
           echo "$command" > "results/$GROUP/command.txt"
+          started_at=$(date -u +%FT%TZ)
           start=$(date +%s)
-          echo "started_at=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           cargo test --workspace --all-features --locked --lib --tests -- \
             --include-ignored --test-threads=1 --exact "${filters[@]}" \
             > "results/$GROUP/cargo-test.log" 2>&1
           code=$?
           end=$(date +%s)
-          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
-          echo "duration=$((end - start))" >> "$GITHUB_OUTPUT"
-          echo "finished_at=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          {
+            echo "started_at=$started_at"
+            echo "exit_code=$code"
+            echo "duration=$((end - start))"
+            echo "finished_at=$(date -u +%FT%TZ)"
+          } >> "$GITHUB_OUTPUT"
           tail -n 40 "results/$GROUP/cargo-test.log"
           exit "$code"
 
@@ -176,6 +296,8 @@ jobs:
           mkdir -p "results/$GROUP"
           GROUP="$GROUP" \
           EXPECTED="${{ steps.filters.outputs.count }}" \
+          REGISTRY="${{ steps.registry.outcome }}" \
+          SELFTEST="${{ steps.selftest.outcome }}" \
           PREFLIGHT_OK="${{ steps.preflight.outputs.ok }}" \
           RAN="${{ steps.run.outcome }}" \
           EXIT_CODE="${{ steps.run.outputs.exit_code }}" \
@@ -197,35 +319,70 @@ jobs:
           failed = sum(int(item[1]) for item in results)
           ran = passed + failed
           exit_code = os.environ.get('EXIT_CODE') or ''
+          registry_ok = os.environ.get('REGISTRY') == 'success'
+          selftest_ok = os.environ.get('SELFTEST') == 'success'
           blocked = ''
+          incomplete = ''
           failure = ''
-          if os.environ.get('PREFLIGHT_OK') != 'true':
+          if not registry_ok or not selftest_ok:
+              status = '清单校验失败'
+              incomplete = ('scripts/check_ignored_tests.py 或反向场景自测未通过，见 registry-check.log 与 selftest.log；'
+                            '清单校验失败不是环境阻塞，也不得用于回填。')
+          elif os.environ.get('PREFLIGHT_OK') != 'true':
               status = '环境阻塞'
               blocked = '环境预检未通过，见 preflight.log'
           elif expected == 0:
-              status = '环境阻塞'
-              blocked = '清单里没有该分组的测试，采集不完整'
+              status = '采集不完整'
+              incomplete = '清单里没有该分组的测试（过滤器或清单不匹配，不是环境问题）'
           elif os.environ.get('RAN') != 'success' and not exit_code:
-              status = '环境阻塞'
-              blocked = '采集步骤没有启动，见各步骤日志'
+              status = '采集不完整'
+              incomplete = '采集步骤没有启动（过滤器或清单不匹配，不是环境问题；需人工核对各步骤日志）'
           elif 'error: could not compile' in log or 'error[E' in log:
               status = '失败'
               failure = '编译失败，无法采集'
           elif ran < expected:
-              status = '环境阻塞'
-              blocked = f'只执行了 {ran}/{expected} 项，其余测试没有进入运行'
+              status = '采集不完整'
+              incomplete = f'只执行了 {ran}/{expected} 项（过滤器或清单不匹配，不是环境问题）'
           elif exit_code == '0':
               status = '通过'
           else:
               status = '失败'
               failure = f'{failed} 项用例失败，退出码 {exit_code}'
+
+          pinned = {}
+          pinned_file = base / 'pinned-versions.txt'
+          if pinned_file.is_file():
+              for line in pinned_file.read_text(encoding='utf-8').splitlines():
+                  key, separator, value = line.partition('=')
+                  if separator:
+                      pinned[key.strip()] = value.strip()
+          apt_packages = {key[4:]: value for key, value in pinned.items() if key.startswith('apt_')}
+
+          if status == '通过':
+              backfill_allowed, backfill_result = True, '通过'
+              backfill_note = '可回填一行结论：日期 + 命令 + 结果（result=通过），不贴整份日志。'
+          elif status == '失败':
+              backfill_allowed, backfill_result = True, '失败'
+              backfill_note = '可回填一行结论：日期 + 命令 + 结果（result=失败），不贴整份日志。'
+          elif status == '环境阻塞':
+              backfill_allowed, backfill_result = True, '环境阻塞'
+              backfill_note = '只能写 result=环境阻塞 且禁止填 last_verified；环境阻塞既不算通过也不算失败。'
+          else:
+              backfill_allowed, backfill_result = False, ''
+              backfill_note = '该状态不得用于回填。'
+
           payload = {
               'group': group,
               'status': status,
               'environment_blocked': status == '环境阻塞',
+              'collection_incomplete': status == '采集不完整',
+              'registry_check_failed': status == '清单校验失败',
+              'registry_check': '通过' if registry_ok else '失败',
+              'selftest': '通过' if selftest_ok else '失败',
               'blocked_reason': blocked,
+              'incomplete_reason': incomplete,
               'failure_reason': failure,
-              'reasons': [line.split('\t')[0] for line in (base / 'reasons.txt').read_text(encoding='utf-8').splitlines() if line],
+              'reasons': [line.split('\t')[0] for line in (base / 'reasons.txt').read_text(encoding='utf-8').splitlines() if line] if (base / 'reasons.txt').is_file() else [],
               'expected_tests': expected,
               'executed_tests': ran,
               'passed': passed,
@@ -235,7 +392,14 @@ jobs:
               'started_at': os.environ.get('STARTED') or '',
               'finished_at': os.environ.get('FINISHED') or '',
               'command': (base / 'command.txt').read_text(encoding='utf-8').strip() if (base / 'command.txt').is_file() else '',
-              'note': '只采集结果，不设阈值；环境阻塞不能计为兼容通过。',
+              'image': pinned.get('image', ''),
+              'image_digest': pinned.get('image_digest', ''),
+              'image_digest_pinned': pinned.get('image_digest_pinned') == 'true',
+              'apt_packages': apt_packages,
+              'backfill_allowed': backfill_allowed,
+              'backfill_result': backfill_result,
+              'backfill_note': backfill_note,
+              'note': '只采集结果，不设阈值；环境阻塞不能计为兼容通过；采集不完整与清单校验失败不得用于回填。',
           }
           (base / 'status.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
           summary = Path(os.environ['GITHUB_STEP_SUMMARY'])
@@ -244,10 +408,14 @@ jobs:
               handle.write(f"- 状态：{status}\n")
               if blocked:
                   handle.write(f"- 阻塞原因：{blocked}\n")
+              if incomplete:
+                  handle.write(f"- 不完整原因：{incomplete}\n")
               if failure:
                   handle.write(f"- 失败原因：{failure}\n")
               handle.write(f"- 执行 {ran}/{expected} 项，通过 {passed}，失败 {failed}，退出码 {exit_code or '—'}\n")
               handle.write(f"- 耗时 {payload['duration_seconds']} 秒\n")
+              handle.write(f"- 镜像：{payload['image'] or '未使用'}（digest：{payload['image_digest'] or '未固定 digest'}）\n")
+              handle.write(f"- 回填：{backfill_note}\n")
               handle.write("- 环境阻塞既不算通过也不算失败，不能计为兼容通过。\n")
           print(json.dumps(payload, ensure_ascii=False, indent=2))
           PY
@@ -258,4 +426,5 @@ jobs:
         with:
           name: ignored-tests-${{ matrix.group }}
           path: results/${{ matrix.group }}
-          if-no-files-found: warn
+          # 作业级 continue-on-error 不会因此变红；缺文件必须显式失败，不允许静默变成「没有结果」。
+          if-no-files-found: error
