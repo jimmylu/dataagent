@@ -1,6 +1,6 @@
 # 演示数据快照可复现性核实（只读）
 
-核实日期：2026-12-26 · 核实对象：本工作区 `HEAD` = `fb243e9b3e7c567e84a94be3148c892fcae6dbd6`（= `origin/main`）
+核实日期：2026-12-26 · 核实对象：本工作区 `HEAD` = `fb243e9b3e7c567e84a94be3148c892fcae6dbd6`（核实当时的 `origin/main`；评测集规格 `docs/agent/evals/eval-set-spec.md` 的代码事实核实基线是 `5412fa8`）
 执行环境：duckdb 2.0.1（与 `uv.lock` 一致）、Python 3.14；生成代码取自本工作区 `src/`
 性质：只读核实。未改代码、未提交、未推送、未开 PR、未动 `main`。
 
@@ -25,6 +25,8 @@
 | `tests/test_semantic.py:14` | `tmp_path/demo.duckdb` |
 | `tests/test_session_startup.py:34` | `tmp_path/data/demo.duckdb` |
 | `tests/e2e/serve.py:49` | 临时根目录 `demo.duckdb` |
+
+PR #22（分支 `jimmylu/fix-seed-anchor`）把锚点显式化：`genie seed` 新增 `--as-of`，上表的测试与 e2e 调用点改为显式传 `DEMO_AS_OF = 2026-12-24`。该 PR 合入后，本节「全部不传 `today`」与 §4 风险 1 不再成立，以合入后的代码为准。
 
 ### 1.2 非确定来源逐项
 
@@ -97,6 +99,8 @@ seed_demo_db("/tmp/seedtest2/run2.duckdb", today=date(2026,12,24))
 | 本地已有 `data/demo.duckdb`（锚点 2026-12-24） | `b2a9da3fa81fcd8d28c5f280ed9377bc6b3f3bf2148435fdc6a78019be03a27b` |
 | 默认锚点（`date.today()`=2026-12-26） | `ddf76ebd683ee0356fcc56e30b73891ed4f6c647be00f18cb75cc98d104e850b` |
 
+**本报告的规范化摘要为独立配方，与 PR #22 的 `src/genie/backends/digest.py` 的 `logical_digest` 不可互认，不得用于入库判定。** 入库判定以 `digest.py` 的 `logical_digest` 为准，评测集规格 §7 引用的是该工具的值。
+
 **结论：同一 commit + 固定锚点下逻辑内容完全等价（与本地已有文件也等价）；不固定锚点时 `orders` 逻辑内容改变。**
 
 ### 2.3 差异在哪（字节级）
@@ -144,13 +148,13 @@ seed_demo_db("/tmp/seedtest2/run2.duckdb", today=date(2026,12,24))
 
 - **不需要入库二进制**：只要锚点固定 + 逻辑摘要作身份，同一 commit 重算即可得到相同逻辑内容；入库 1 MB 二进制反而引入"仓库文件与 seed 脚本漂移"的第二份权威。
 - **需要入库受控快照的情形**：① 无法保证锚点固定（例如后端受管查询用真实数据）；② 评测要求的 `expected_result` 依赖 DuckDB 之外的执行面；③ 需要跨 duckdb 版本长期冻结。这三种情形下入库受控快照（例如 `data/snapshots/demo-as-of-2026-12-24.duckdb` + `SHA256SUMS`，走 Git LFS 或发布制品），并在 `.gitignore` 的 `data/*.duckdb` 之外单列白名单。
-- **注意**：任何以"文件 sha256 可重算"为门槛的入库检查今天必然失败（文件头含随机库标识）。必须先改为逻辑摘要/规范导出哈希，或改为入库受控快照。分支 `jimmylu/docs-eval-set-spec` 的 `docs/agent/evals/eval-set-spec.md` 记录的 `data_snapshot.sha256 = 00119692aa849d88f56b854240164a9d7271529474687acd1e244699a7f9756b` 正属于这种情况（该规格不在 `origin/main`）。
+- **注意**：任何以"文件 sha256 可重算"为门槛的入库检查今天必然失败（文件头含随机库标识）。必须先改为逻辑摘要/规范导出哈希，或改为入库受控快照。早期草稿曾把本地 `data/demo.duckdb` 的文件 sha256（`00119692aa849d88f56b854240164a9d7271529474687acd1e244699a7f9756b`）当快照身份，现行规格 `docs/agent/evals/eval-set-spec.md` 已改为逻辑摘要，`file_sha256` 仅记录、不参与判定。
 
 ---
 
 ## 4. 评测与回归对数据路径的依赖
 
-`origin/main` 上**没有** `evals/runner.py`；评测运行器在 `src/genie/evals/runner.py`（另有 `src/genie/evals/service.py`）。以下按实际路径描述。
+评测运行器在 `src/genie/evals/runner.py`（另有 `src/genie/evals/service.py`）。以下按实际路径描述。
 
 | 消费者 | 数据来源 | 是否依赖仓库里的 `data/*.duckdb` |
 |---|---|---|
@@ -159,7 +163,7 @@ seed_demo_db("/tmp/seedtest2/run2.duckdb", today=date(2026,12,24))
 | `tests/e2e/serve.py`（web-e2e 后端） | `build_app()` 在**临时根目录**里 `seed_demo_db(root/"demo.duckdb")`，锚点 = 运行当天；同时复制 `agents/sales/agent.yaml`、`config/users.yaml`，托管 `web/dist` | 否。仓库 `data/` 完全不参与；`web/playwright.config.ts` 的 `webServer` 每次新起后端、`reuseExistingServer: false` |
 | CI `python` 作业 | `uv sync --frozen` → `uv run ruff check .` → `uv run pytest`；数据全部由各测试 fixture 现场 seed 到 `tmp_path` | 否 |
 | CI `web-e2e` 作业 | `uv sync --frozen` + `pnpm --dir web test:e2e` → Playwright 拉起 `uv run python -m tests.e2e.serve`，临时目录现场 seed | 否 |
-| 本地 `genie` CLI / `genie serve` / 评测页面 | `settings.db_path` = `<root>/data/demo.duckdb`；文件不存在时 `src/genie/session/startup.py:29` 报 `database ... not found; run \`genie seed\` first` | 是（但由用户本地 `genie seed` 生成，不是仓库文件） |
+| 本地 `genie` CLI / `genie serve` / 评测页面 | `settings.db_path` = `<root>/data/demo.duckdb`；文件不存在时 `src/genie/session/startup.py:33` 报 `database ... not found; run \`genie seed\` first` | 是（但由用户本地 `genie seed` 生成，不是仓库文件） |
 
 **没有任何 CI 作业假设 `data/demo.duckdb` 已存在**——所有自动化路径都现场 seed。真正的依赖风险在两处：
 
