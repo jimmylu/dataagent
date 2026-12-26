@@ -15,11 +15,15 @@
 
 ## 门禁
 
+Python 解释器：门禁脚本 `scripts/check_specs.py` 需要 `tomllib`，即 **Python 3.11+**。系统自带的 `python3` 若低于 3.11（macOS 自带为 3.9），直接跑会报 `ModuleNotFoundError: No module named 'tomllib'`；`scripts/check.py` 会自己 re-exec 到 3.11+，但单独跑子脚本时请显式写 `python3.11 scripts/check_specs.py`。CI 在 `rust-gate` 作业里用 `actions/setup-python` 固定 3.12。
+
 | 层 | 命令 |
 |---|---|
 | Rust 后端 | `python3 scripts/check.py`（九阶段：test_harness、check_specs、fmt、clippy、test、doc、check_split、check_tls、check_console；日志写 `.artifacts/check.log`） |
 | Python | `uv sync --frozen`、`uv run ruff check .`、`uv run pytest` |
-| 前端 | `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm build`、`pnpm test` |
+| 前端 | `pnpm install --frozen-lockfile`、`pnpm lint`、`pnpm build`、`pnpm test`（均在 `web/` 下执行） |
+
+`uv run ruff check .` 的范围由 `pyproject.toml` 的 `[tool.ruff]` 限定：只查 data_agent 的 `src/` 与 `tests/`；metric_view 的 `scripts/`、`validation/` 是 Rust 仓库的工具脚本与历史探针，由 `scripts/check.py` 覆盖，不纳入 Python lint。
 
 ## Rust 后端约定
 

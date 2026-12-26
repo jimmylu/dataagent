@@ -1,6 +1,7 @@
 ## 对应规格
 
 specs/<编号>/spec.md：
+openspec/changes/<变更名>/（平台与智能体层改动；`src/genie/`、`tests/`、`web/`、`agents/`、`config/`）
 
 ## 变更与验收
 

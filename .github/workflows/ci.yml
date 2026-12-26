@@ -7,21 +7,168 @@ permissions:
 concurrency:
   group: quality-${{ github.ref }}
   cancel-in-progress: true
+
+# 四个门禁作业放在同一个 workflow 里：`web-e2e` 要用 `needs: [python, web]`，
+# 而 `needs` 只能引用同一个 workflow 内的作业。GitHub 的 `paths` 过滤是 workflow 级的，
+# 做不到按作业过滤，所以这里用一个 `changes` 作业按路径算出布尔值，各作业再用 `if` 取用。
+# 过滤口径与原先设想的 `paths` 一致：
+#   rust-gate：crates/**、specs/**、scripts/**、validation/**
+#   python   ：src/**、tests/**、pyproject.toml
+#   web      ：web/**
 jobs:
-  quality:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      python: ${{ steps.filter.outputs.python }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 按改动路径决定各门禁是否运行
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head="${{ github.event.pull_request.head.sha }}"
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            base="${{ github.event.before }}"
+            head="${{ github.sha }}"
+          else
+            # 新分支首推没有可比基线，全部运行。
+            base=""
+            head=""
+          fi
+          if [ -z "$base" ]; then
+            echo "无基线可比：四个门禁全部运行"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "python=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$base" "$head" > changed.txt
+          echo "--- 改动文件 ---"
+          cat changed.txt
+          match() { grep -Eq "$1" changed.txt && echo true || echo false; }
+          echo "rust=$(match '^(crates|specs|scripts|validation|deploy)/|^Cargo\.(toml|lock)$|^rust-toolchain\.toml$|^about\.toml$')" >> "$GITHUB_OUTPUT"
+          echo "python=$(match '^(src|tests|agents|config)/|^pyproject\.toml$|^uv\.lock$')" >> "$GITHUB_OUTPUT"
+          echo "web=$(match '^web/')" >> "$GITHUB_OUTPUT"
+
+  rust-gate:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # scripts/check_specs.py 需要 tomllib（Python 3.11+）；check.py 自身也会 re-exec 到 3.11+。
+          python-version: '3.12'
+      - name: Toolchain
+        run: rustup show
+      - name: 缓存 target/ 与 cargo 源
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'crates/**/*.rs') }}
+          restore-keys: |
+            rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+            rust-${{ runner.os }}-
+      - name: Shared local and CI gate
+        run: python3 scripts/check.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rust-gate-evidence
+          path: .artifacts/check.log
+          if-no-files-found: warn
+
+  python:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.13'
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm test
+
+  web-e2e:
+    needs: [changes, python, web]
+    if: >-
+      needs.changes.outputs.web == 'true' &&
+      needs.python.result == 'success' &&
+      needs.web.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Toolchain
-        run: rustup show
-      - name: Shared local and CI gate
-        run: python3 scripts/check.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          name: quality-evidence
-          path: .artifacts/check.log
-          if-no-files-found: warn
+          python-version-file: .python-version
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.13'
+          enable-cache: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: uv sync --frozen
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web exec playwright install --with-deps chromium
+      # 后端由 Playwright 的 webServer 启动：`uv run python -m tests.e2e.serve`，
+      # 规则式假模型 + 临时数据目录，并托管 web/dist。
+      - run: pnpm --dir web test:e2e
