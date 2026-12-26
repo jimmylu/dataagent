@@ -98,7 +98,7 @@ describe('命令面板', () => {
     await user.keyboard('{Enter}');
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/catalog'));
-    await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument());
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
   it('搜索表并回车跳转到该表', async () => {

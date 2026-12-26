@@ -118,8 +118,8 @@ describe('治理：策略', () => {
       groups: SAMPLE_POLICY.groups,
     });
     expect(backend.policy.users.erin).toEqual({ groups: ['vip'] });
-    await waitFor(() => expect(screen.queryByText('未保存更改')).not.toBeInTheDocument());
-    expect(screen.getByRole('status')).toHaveTextContent('已保存');
+    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
+    expect(screen.queryByText('未保存更改')).not.toBeInTheDocument();
     // 用户仍然在列表里，输入框已清空。
     expect(userRow('erin')).toBeInTheDocument();
     expect(within(users).getByRole('textbox', { name: '用户名' })).toHaveValue('');
@@ -191,10 +191,8 @@ describe('治理：策略', () => {
       }),
     );
 
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '删除用户 carol' })).not.toBeInTheDocument(),
-    );
-    expect(screen.getByText('未保存更改')).toBeInTheDocument();
+    expect(await screen.findByText('未保存更改')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '删除用户 carol' })).not.toBeInTheDocument();
     expect(putCount(backend.stub.requests)).toBe(0);
 
     await user.click(screen.getByRole('button', { name: '保存策略' }));
@@ -238,9 +236,8 @@ describe('治理：策略', () => {
     const dialog = await screen.findByRole('dialog', { name: '删除组 sales_east' });
     await user.click(within(dialog).getByRole('button', { name: '确认删除' }));
 
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: '组 sales_east' })).not.toBeInTheDocument(),
-    );
+    expect(await screen.findByText('未保存更改')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '组 sales_east' })).not.toBeInTheDocument();
     // 成员不再属于已删除的组：他们的所属组里不再有这个组，其余的组不受影响。
     for (const userId of ['bob', 'carol']) {
       expect(
@@ -264,7 +261,7 @@ describe('治理：策略', () => {
     expect(backend.policy.users.bob).toEqual({ groups: [] });
     expect(backend.policy.users.carol).toEqual({ groups: ['vip'] });
     expect(backend.policy.users.alice).toEqual({ groups: ['sales_all'] });
-    await waitFor(() => expect(screen.queryByText('未保存更改')).not.toBeInTheDocument());
+    expect(screen.queryByText('未保存更改')).not.toBeInTheDocument();
   });
 
   it('删除组的确认框：说明成员会同时被移出该组，并列出受影响的用户', async () => {
@@ -326,7 +323,8 @@ describe('治理：策略', () => {
     await user.click(screen.getByRole('button', { name: '保存策略' }));
 
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(2));
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(backend.policy.users.bob.groups).not.toContain('legacy');
     expect(backend.policy.users.bob.groups).toEqual(
       expect.arrayContaining(['sales_east', 'sales_all']),
@@ -460,9 +458,8 @@ describe('治理：策略', () => {
     await user.clear(sql);
     await user.type(sql, "region = 'west'");
 
-    await waitFor(() =>
-      expect(within(east).queryByText('行过滤必须是合法的 SQL 表达式')).not.toBeInTheDocument(),
-    );
+    expect(sql).toHaveValue("region = 'west'");
+    expect(within(east).queryByText('行过滤必须是合法的 SQL 表达式')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('未保存更改')).toBeInTheDocument();
   });
@@ -537,7 +534,8 @@ describe('治理：策略', () => {
     await user.click(screen.getByRole('button', { name: '保存策略' }));
 
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(2));
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText(NAME_MESSAGE)).not.toBeInTheDocument();
     expect(screen.queryByText('表不存在：sales.unknown')).not.toBeInTheDocument();
     expect(screen.queryByText('列不存在：sales.customers.nope')).not.toBeInTheDocument();
