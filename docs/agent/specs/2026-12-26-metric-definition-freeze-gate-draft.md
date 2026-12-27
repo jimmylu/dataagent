@@ -502,7 +502,12 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 3. 新增直连数据库；
 4. 平台新增策略语义或口径定义。
 
-**例外不得覆盖「冻结期不得新增含 A 档字段的 agent」（数据架构师裁决 4）**：`config/freeze/exceptions.json` 只能豁免**已存在 agent 的具体字段/条目**，**不得**豁免「新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent」这条规则——该规则没有例外路径，只能走基线变更双签（§3.4）。（第 4 类「平台新增策略语义或口径定义」不允许例外，本条是它在 agent 粒度上的显式化。）
+**口径门禁两条不可例外（ADR-009 决策 8「不可例外清单」；本节按「(b) 类以 ADR-009 决策 8 为准」同步）**：
+
+1. **不得新增含 A 档字段的 agent**（数据架构师裁决 4）：`config/freeze/exceptions.json` 只能豁免**已存在 agent 的具体字段/条目**，**不得**豁免「新增含 A 档字段（`sql_expressions`/`synonyms`/`instructions`）的 agent」这条规则——该规则没有例外路径，只能走基线变更双签（§3.4）。（第 4 类「平台新增策略语义或口径定义」不允许例外，本条是它在 agent 粒度上的显式化。）
+2. **不得减少口径相关校验覆盖**（**本轮补入**；原草案只写了四类不允许例外与上面第 1 条，缺这一条）：**例外登记不得减少口径相关校验的覆盖**——例如不得通过例外删掉或放宽 `validate_agent` 对 `knowledge_store.joins` 引用的表与列的校验（PR #33 已合入 main `852d37d`）、不得减少 `sql_expressions` / `synonyms` / `instructions` 的既有校验项、不得把某类校验降级为告警。**校验覆盖的减少只能走基线变更双签（§3.4），没有例外路径。**
+
+**门禁可更严（本节自有条款，不引 ADR-009）**：ADR-009 决策 8 的不可例外清单是**下限**，门禁侧可以更严——例如本节已有的「**例外登记不得引用 `tests/fixtures/` 下的任何路径或 agent id**」与「夹具模式写死单层 `tests/fixtures/agents/eval-fixture-*/agent.yaml`、排除只按路径不按 `x-eval-fixture` 标记」（§3.4 第 10、11 条）都比 ADR-009 决策 8 更严，**不因 ADR-009 未写而放宽**。
 
 **例外同样覆盖删除（第七轮裁决）**：删除已冻结条目**视同修改**，因此**例外登记的适用范围同时覆盖删除动作**（`agent.remove_example` / `agent.remove_trusted_asset` / `agent.remove_benchmark`，以及删除整条 `instructions` 行、删除 `knowledge_store` 条目、删除整个 agent）；**范围与到期要求不变**（范围必填、到期必填且过期即门禁失败）；**例外仍不得覆盖「冻结期不得新增含 A 档字段的 agent」**。
 
@@ -541,7 +546,7 @@ FAILED tests/test_metric_definition_freeze.py::test_no_new_metric_definitions
 | 条件 | 硬条件 | 机器判定 |
 |---|---|---|
 | (a) | **owner 裁决记录进 change 目录** | change 目录内必须有 `owner-decision.md`：**逐字引用** owner 裁决原文 + **Orca item 编号** + **日期**；会签记录的 `ref` **必须正好是 `<approval_ref>/owner-decision.md`**——**文字引用按「引用必须可解析」不合格**。**与 §3.4 的对应关系（第十五轮定稿）**：**`approval_ref` 一律是 change 目录**（§3.4 第 1—3 条目录断言不动）；`ref` 这类**目录内路径引用由 §3.4 机器断言第 9 条「目录内路径引用」管**（repo 相对路径正则、文件真实存在且不是目录、必须在 `<approval_ref>/approvals/` 下或正好是 `<approval_ref>/owner-decision.md`、内容非空、(b) 类另加 `owner-decision.md` 必须存在）——**本条与目录断言不互斥，硬校验不削弱** |
-| (b) | **「仅删除」机器判定** | 每条例外声明 `(path, field, entry)`；门禁核对四条：① **变更后条目集合 = 变更前 − 声明条目**；② **其余条目哈希与基线一致**；③ **同一变更里其它字段与其它文件无差异**；④ **声明条目变更后不存在**。**任一不满足即失败**。**判定范围待明确（登记方已提出）**：③ 的「其它文件无差异」按声明的 `path` 范围解释，**登记文件本身（`config/freeze/exceptions.json` 与 change 目录）是否计入**须在门禁落地时写明；**在写明前不得放宽对 agent 定义文件的核对** |
+| (b) | **「仅删除」机器判定** | 每条例外声明 `(path, field, entry)`；门禁核对四条：① **变更后条目集合 = 变更前 − 声明条目**；② **其余条目哈希与基线一致**；③ **同一变更里其它字段与其它文件无差异**；④ **声明条目变更后不存在**。**任一不满足即失败**。**③ 的判定范围已由 ADR-009 决策 8 回答（本轮更新，原「判定范围待明确」标注作废）**：核对范围＝**同一变更里该文件的其它字段无差异、其它 `agents/*.yaml` 无差异**；**登记文件本身（`config/freeze/exceptions.json` 与 change 目录）不在该核对范围内**（它们是登记与审批载体，随 PR 一并评审）。**对 agent 定义文件的核对不因本条而放宽**——四条判定对 `agents/*.yaml` 全部生效 |
 | (c) | **到期** | 按本节到期口径：`expires_at` 必填；`expires_when` 只能取封闭谓词集且必须同时带 `expires_at` 最迟到期日、两者取先到者；**到期即门禁失败** |
 | (d) | **范围不变** | **一条例外只覆盖它声明的那一条**；**`instructions:27` 的删除另立一条例外，不并进 synonyms 那条** |
 
