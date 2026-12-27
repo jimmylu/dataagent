@@ -116,7 +116,8 @@ impl Registration {
 impl Session {
     pub fn authorize_registration(&self, deployment: &Deployment) -> Result<(), Error> {
         if !self.in_workspace(deployment) {
-            return Err(Error::NotFound);
+            // 跨工作区访问对外仍按 404 返回，审计里必须记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         if !self.principal.managed.register || !self.directory.registry {
             return Err(Error::Forbidden);

@@ -28,7 +28,7 @@ fn object_grants() -> Result<(), Error> {
     let directory = Directory::new(&config.to_string(), "secret")?;
     assert_eq!(
         directory.authenticate(TOKEN)?.model("sales"),
-        Err(Error::NotFound)
+        Err(Error::NotAuthorized)
     );
     Ok(())
 }
@@ -118,7 +118,11 @@ fn model_access() -> Result<(), Error> {
     let actor = directory.authenticate(TOKEN)?;
     assert_eq!(actor.model("sales_metrics"), Ok(()));
     assert_eq!(actor.definition("sales_metrics"), Err(Error::Forbidden));
-    assert_eq!(actor.model("other"), Err(Error::NotFound));
+    assert_eq!(actor.model("other"), Err(Error::NotAuthorized));
+    // 新端点专用 helper：不可见模型转成内部可区分信号，现有路径不变。
+    assert_eq!(actor.hidden_model("other"), Err(Error::HiddenNotFound));
+    assert_eq!(actor.hidden_model("sales_metrics"), Ok(()));
+    assert_eq!(actor.definition("sales_metrics"), Err(Error::Forbidden));
     assert!(
         !actor.managed.cancel_others
             && !actor.managed.recover
@@ -167,7 +171,10 @@ fn temporary_sql_access() -> Result<(), Error> {
         Err(Error::Invalid)
     ));
     for (body, error) in [
-        (json!({"sql":"SELECT region FROM unknown"}), Error::NotFound),
+        (
+            json!({"sql":"SELECT region FROM unknown"}),
+            Error::NotAuthorized,
+        ),
         (
             json!({"sql":"SELECT region FROM lab.table_name"}),
             Error::InvalidSql,
@@ -347,4 +354,137 @@ fn restricts_access() -> Result<(), Error> {
         Err(Error::Invalid)
     ));
     Ok(())
+}
+
+#[test]
+fn audit_reason_mapping() {
+    let cases = [
+        (
+            Reason::InvalidRequest,
+            "rejected",
+            "validation",
+            "invalid_request",
+        ),
+        (
+            Reason::SemanticInvalid,
+            "rejected",
+            "validation",
+            "semantic_invalid",
+        ),
+        (
+            Reason::RequestTooLarge,
+            "rejected",
+            "validation",
+            "request_too_large",
+        ),
+        (
+            Reason::CredentialInvalid,
+            "unauthenticated",
+            "authn",
+            "credential_invalid",
+        ),
+        (Reason::Forbidden, "denied", "authz", "forbidden"),
+        (Reason::NotAuthorized, "denied", "authz", "not_authorized"),
+        (
+            Reason::PolicyBlocked,
+            "rejected",
+            "validation",
+            "policy_blocked",
+        ),
+        (
+            Reason::PolicyInvalidRequest,
+            "rejected",
+            "validation",
+            "policy_invalid_request",
+        ),
+        (
+            Reason::PolicyRejected(metric_compiler::backend::Reason::ReadBlocked),
+            "rejected",
+            "validation",
+            "ReadBlocked",
+        ),
+        (
+            Reason::PolicySchema,
+            "rejected",
+            "validation",
+            "policy_schema",
+        ),
+        (
+            Reason::LifecycleBlocked,
+            "rejected",
+            "state",
+            "lifecycle_blocked",
+        ),
+        (Reason::NotFound, "rejected", "state", "not_found"),
+        (Reason::InvalidState, "rejected", "state", "invalid_state"),
+        (Reason::Conflict, "rejected", "state", "conflict"),
+        (
+            Reason::ReaderRowLimit,
+            "failed",
+            "execution",
+            "reader_row_limit",
+        ),
+        (
+            Reason::ReaderByteLimit,
+            "failed",
+            "execution",
+            "reader_byte_limit",
+        ),
+        (
+            Reason::ResponseByteLimit,
+            "rejected",
+            "validation",
+            "response_byte_limit",
+        ),
+        (
+            Reason::BackendFailed,
+            "failed",
+            "execution",
+            "backend_failed",
+        ),
+        (
+            Reason::CatalogUnavailable,
+            "failed",
+            "execution",
+            "catalog_unavailable",
+        ),
+        (Reason::Timeout, "timeout", "execution", "timeout"),
+        (Reason::Cancelled, "cancelled", "execution", "cancelled"),
+    ];
+    for (reason, outcome, class, label) in cases {
+        assert_eq!(reason.outcome(), outcome, "{reason:?}");
+        assert_eq!(reason.error_class(), class, "{reason:?}");
+        assert_eq!(reason.label(), label, "{reason:?}");
+        assert_eq!(
+            reason.audit("CODE"),
+            format!("{outcome}:{class}:{label}:CODE"),
+            "{reason:?}"
+        );
+    }
+    assert_eq!(
+        Reason::NotAuthorized.audit("NOT_FOUND"),
+        "denied:authz:not_authorized:NOT_FOUND"
+    );
+    assert_eq!(
+        Reason::NotFound.audit("NOT_FOUND"),
+        "rejected:state:not_found:NOT_FOUND"
+    );
+    assert_eq!(
+        Reason::InvalidState.audit("NOT_FOUND"),
+        "rejected:state:invalid_state:NOT_FOUND"
+    );
+    for (error, reason) in [
+        (Error::NotAuthorized, Reason::NotAuthorized),
+        (Error::HiddenNotFound, Reason::NotAuthorized),
+        (Error::Retired, Reason::InvalidState),
+        (Error::Policy(Reason::PolicyBlocked), Reason::PolicyBlocked),
+        (
+            Error::Policy(Reason::PolicyRejected(
+                metric_compiler::backend::Reason::ReadBlocked,
+            )),
+            Reason::PolicyRejected(metric_compiler::backend::Reason::ReadBlocked),
+        ),
+    ] {
+        assert_eq!(error.reason(), reason);
+    }
 }

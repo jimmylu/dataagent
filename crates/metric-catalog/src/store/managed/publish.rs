@@ -8,6 +8,7 @@ use super::{
     CompileRequest, Deployment, Error, Publication, SELECT, Session, Snapshot, SourceBinding,
     parse, valid_name,
 };
+use crate::Reason;
 use crate::store::valid_key;
 
 #[derive(Deserialize, Serialize)]
@@ -271,7 +272,7 @@ impl Session {
         };
         let (source, hash) = deployment.verify(&snapshot, version, stored.as_deref())?;
         if snapshot.queries.is_empty() {
-            return Err(Error::Policy);
+            return Err(Error::Policy(Reason::PolicyBlocked));
         }
         let (snapshot, removed) = match current {
             Some(previous) => {

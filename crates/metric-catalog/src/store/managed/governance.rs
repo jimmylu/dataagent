@@ -6,6 +6,7 @@ use serde_json::Value;
 use tokio_postgres::{Client, GenericClient, Transaction};
 
 use super::{Deployment, Directory, Error, Session, parse};
+use crate::Reason;
 
 pub struct Lease {
     client: Client,
@@ -390,24 +391,42 @@ impl Session {
             }).collect()
     }
 
+    /// 失败与拒绝事件：除错误码外落判定原因，以及路径里的查询 ID 与模型名。
     pub async fn record_failure(
         &self,
         action: &'static str,
         code: &'static str,
+        reason: Reason,
+        query_id: Option<&str>,
+        name: Option<&str>,
         duration_ms: i64,
     ) -> Result<(), Error> {
+        // 格式 5 的 metric.events 要求 name 与 object_id 同空同非空（registry-history.sql）。
+        // 未知模型的 name 会被 BEFORE INSERT 触发器解析成空 object_id 而违反约束，
+        // 所以登记目录可用时只写能解析到对象的模型名，避免整条失败事件写不进去。
+        let insert = if self.directory.registry {
+            "INSERT INTO metric.events(workspace,actor,action,outcome,duration_ms,query_id,name,reason)
+            VALUES($1,$2,$3,$4,$5,$6,
+                (SELECT legacy_key FROM metric.objects WHERE workspace=$1 AND kind='METRIC_VIEW' AND legacy_key=$7),
+                $8)"
+        } else {
+            "INSERT INTO metric.events(workspace,actor,action,outcome,duration_ms,query_id,name,reason)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8)"
+        };
         self.directory
             .connect()
             .await?
             .execute(
-                "INSERT INTO metric.events(workspace,actor,action,outcome,duration_ms)
-            VALUES($1,$2,$3,$4,$5)",
+                insert,
                 &[
                     &self.principal.workspace,
                     &self.principal.actor,
                     &action,
                     &code,
                     &duration_ms,
+                    &query_id,
+                    &name,
+                    &reason.audit(code),
                 ],
             )
             .await?;

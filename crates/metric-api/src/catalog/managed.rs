@@ -8,8 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use metric_catalog::{
-    Deployment, Directory, Error, Lease, Outcome, Publication, QueryStatus, RegisteredSource,
-    Session, Ticket,
+    Deployment, Directory, Error, Lease, Outcome, Publication, QueryStatus, Reason,
+    RegisteredSource, Session, Ticket,
 };
 use metric_compiler::contract::MAX_REQUEST_BYTES;
 use metric_doris::{BoundReader, Control, Error as DorisError, control};
@@ -151,11 +151,30 @@ pub async fn managed_with_discovery(
 
 fn classify(error: DorisError) -> Error {
     match error {
-        DorisError::InvalidRequest | DorisError::Rejected(_) | DorisError::Schema => Error::Policy,
+        DorisError::InvalidRequest => Error::Policy(Reason::PolicyInvalidRequest),
+        DorisError::Rejected(reason) => Error::Policy(Reason::PolicyRejected(reason)),
+        DorisError::Schema => Error::Policy(Reason::PolicySchema),
         DorisError::Timeout => Error::Timeout,
         DorisError::Cancelled => Error::Cancelled,
-        DorisError::RowLimit | DorisError::ByteLimit => Error::TooLarge,
+        DorisError::RowLimit => Error::ReaderRowLimit,
+        DorisError::ByteLimit => Error::ReaderByteLimit,
         _ => Error::Backend,
+    }
+}
+
+/// 执行阶段的失败来源：读取器返回的 Doris 错误，或成功响应体超过请求上限。
+enum Execution {
+    Reader(DorisError),
+    ResponseByteLimit,
+}
+
+impl Execution {
+    /// 供作业注册表与终态判定使用的读取器错误；响应体超限按字节超限处理。
+    fn reader(self) -> DorisError {
+        match self {
+            Self::Reader(error) => error,
+            Self::ResponseByteLimit => DorisError::ByteLimit,
+        }
     }
 }
 
@@ -377,15 +396,17 @@ impl Managed {
                 }
             };
             let dispatch = session.begin_execution(&managed.deployment, &raw).await;
-            let result =
+            let executed =
                 if dispatch.is_ok() && !managed.lease.blocked() && !managed.jobs()?.blocked() {
                     let executor = Arc::clone(&managed);
                     tokio::task::spawn_blocking(move || executor.execute(id, ticket, control))
                         .await
                         .ok()
                 } else {
-                    Some(Err(DorisError::Configuration))
+                    Some(Err(Execution::Reader(DorisError::Configuration)))
                 };
+            let response_limit = matches!(executed, Some(Err(Execution::ResponseByteLimit)));
+            let result = executed.map(|item| item.map_err(Execution::reader));
             let outcome = match &result {
                 None | Some(Err(DorisError::CancelUnconfirmed)) => Outcome::Unconfirmed,
                 Some(Ok(_)) => Outcome::Success,
@@ -405,6 +426,19 @@ impl Managed {
             }
             dispatch?;
             result.map_err(|error| match error {
+                DorisError::ByteLimit if response_limit => Error::ResponseByteLimit,
+                // 拆分前编译语法拒绝走 `InvalidRequest`：受管 SQL 提交仍为 422 INVALID_QUERY。
+                DorisError::Rejected(metric_compiler::backend::Reason::UnsupportedSyntax)
+                    if sql =>
+                {
+                    Error::InvalidQuery
+                }
+                // 拆分前多表目录与表名不符同为 `Rejected(ReadBlocked)`：仍为 422 POLICY_BLOCKED，
+                // 审计原因改为新变体名。
+                DorisError::Rejected(
+                    reason @ (metric_compiler::backend::Reason::MultiSourceUnsupported
+                    | metric_compiler::backend::Reason::SourceMismatch),
+                ) => Error::Policy(Reason::PolicyRejected(reason)),
                 DorisError::InvalidRequest if sql => Error::InvalidQuery,
                 other => classify(other),
             })
@@ -413,7 +447,7 @@ impl Managed {
         .map_err(|_| Error::Unavailable)?
     }
 
-    fn execute(&self, id: Uuid, ticket: Ticket, control: Control) -> Result<Response, DorisError> {
+    fn execute(&self, id: Uuid, ticket: Ticket, control: Control) -> Result<Response, Execution> {
         let publication = ticket.publication;
         let reader = self
             .readers
@@ -422,15 +456,16 @@ impl Managed {
                 publication.source_version,
                 publication.binding_version,
             ))
-            .ok_or(DorisError::Configuration)?;
+            .ok_or(Execution::Reader(DorisError::Configuration))?;
         let result = if reader.is_registered() {
-            reader.execute_registered_controlled(&ticket.request, &ticket.registered, control)?
+            reader.execute_registered_controlled(&ticket.request, &ticket.registered, control)
         } else if ticket.dynamic_sql {
-            reader.execute_dynamic_controlled(&ticket.request, control)?
+            reader.execute_dynamic_controlled(&ticket.request, control)
         } else {
-            reader.execute_controlled(&ticket.request, control)?
-        };
-        let rows = result.text_rows()?;
+            reader.execute_controlled(&ticket.request, control)
+        }
+        .map_err(Execution::Reader)?;
+        let rows = result.text_rows().map_err(Execution::Reader)?;
         let mut body = json!({
             "query_id":id.to_string(),"model":publication.model,
             "publication":publication.publication,"revision":publication.revision,
@@ -439,9 +474,10 @@ impl Managed {
         if let Some(name) = ticket.name {
             body["query_name"] = json!(name);
         }
-        let bytes = serde_json::to_vec(&body).map_err(|_| DorisError::Value)?;
+        let bytes = serde_json::to_vec(&body).map_err(|_| Execution::Reader(DorisError::Value))?;
         if bytes.len() > MAX_REQUEST_BYTES {
-            return Err(DorisError::ByteLimit);
+            // 成功响应体超限与读取器字节超限对外同为 413，审计里必须可区分。
+            return Err(Execution::ResponseByteLimit);
         }
         Ok((
             [(axum::http::header::CONTENT_TYPE, "application/json")],
@@ -459,14 +495,100 @@ mod tests {
     /// H4004：受管路径的读取器行数、字节超限返回 413 `RESOURCE_LIMIT`，不归为 502 后端失败。
     #[test]
     fn reader_limits_map_to_resource_limit() {
-        for error in [DorisError::RowLimit, DorisError::ByteLimit] {
-            assert_eq!(classify(error), Error::TooLarge);
+        for (error, expected) in [
+            (DorisError::RowLimit, Error::ReaderRowLimit),
+            (DorisError::ByteLimit, Error::ReaderByteLimit),
+        ] {
+            assert_eq!(classify(error), expected);
+            assert_eq!(
+                crate::catalog::classification(expected),
+                (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT")
+            );
         }
+        // 成功响应体超限与读取器字节超限对外同为 413，判定原因必须可区分。
         assert_eq!(
-            crate::catalog::classification(Error::TooLarge),
+            crate::catalog::classification(Error::ResponseByteLimit),
             (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT")
         );
+        for (error, reason) in [
+            (Error::ReaderRowLimit, Reason::ReaderRowLimit),
+            (Error::ReaderByteLimit, Reason::ReaderByteLimit),
+            (Error::ResponseByteLimit, Reason::ResponseByteLimit),
+        ] {
+            assert_eq!(error.reason(), reason);
+        }
         // 真正的后端失败仍是 502。
         assert_eq!(classify(DorisError::Connection), Error::Backend);
+    }
+
+    /// 拆分后的策略与授权/状态变体对外仍沿用原状态码与码串。
+    #[test]
+    fn audit_reason_keeps_external_classification() {
+        for (error, expected) in [
+            (
+                Error::Policy(Reason::PolicyBlocked),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+            ),
+            (
+                Error::Policy(Reason::PolicyInvalidRequest),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+            ),
+            (
+                Error::Policy(Reason::PolicySchema),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+            ),
+            (
+                Error::Policy(Reason::PolicyRejected(
+                    metric_compiler::backend::Reason::ReadBlocked,
+                )),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+            ),
+            (Error::NotAuthorized, (StatusCode::NOT_FOUND, "NOT_FOUND")),
+            (Error::HiddenNotFound, (StatusCode::NOT_FOUND, "NOT_FOUND")),
+            (Error::Retired, (StatusCode::NOT_FOUND, "NOT_FOUND")),
+            (
+                Error::TooLarge,
+                (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT"),
+            ),
+        ] {
+            assert_eq!(crate::catalog::classification(error), expected);
+        }
+        assert_eq!(
+            Error::NotAuthorized.reason().audit("NOT_FOUND"),
+            "denied:authz:not_authorized:NOT_FOUND"
+        );
+        assert_eq!(
+            Error::HiddenNotFound.reason().audit("NOT_FOUND"),
+            "denied:authz:not_authorized:NOT_FOUND"
+        );
+        assert_eq!(
+            Error::Retired.reason().audit("NOT_FOUND"),
+            "rejected:state:invalid_state:NOT_FOUND"
+        );
+        // 读取器的新判定原因：受管路径对外码串不变，审计原因可区分。
+        for (reason, code) in [
+            (
+                metric_compiler::backend::Reason::MultiSourceUnsupported,
+                "POLICY_BLOCKED",
+            ),
+            (
+                metric_compiler::backend::Reason::SourceMismatch,
+                "POLICY_BLOCKED",
+            ),
+            (
+                metric_compiler::backend::Reason::UnsupportedSyntax,
+                "POLICY_BLOCKED",
+            ),
+        ] {
+            let error = Error::Policy(Reason::PolicyRejected(reason));
+            assert_eq!(
+                crate::catalog::classification(error),
+                (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED")
+            );
+            assert_eq!(
+                error.reason().audit(code),
+                format!("rejected:validation:{reason:?}:POLICY_BLOCKED")
+            );
+        }
     }
 }

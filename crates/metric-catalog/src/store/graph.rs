@@ -107,7 +107,7 @@ impl Session {
                 .read(client, &target.model, target.revision)
                 .await
                 .map_err(|error| match error {
-                    Error::NotFound => Error::Model,
+                    Error::NotFound | Error::NotAuthorized => Error::Model,
                     other => other,
                 })?;
             if !parent

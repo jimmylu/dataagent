@@ -259,6 +259,8 @@ fn dependents_visibility() -> TestResult {
     }
     // 跨工作区、指标视图目标、不存在的版本和对象。
     rejected(dependents(&server, OTHER, &[&table])?, 2, "NOT_FOUND")?;
+    // 以 404 掩盖的模型授权拒绝仍落审计，事件带原因与路径里的模型名。
+    read(&server, TOKEN, "assets/published/hidden_metrics", 404)?;
     for args in [
         vec![view.as_str()],
         vec!["inventory_metrics"],
@@ -342,7 +344,13 @@ fn dependents_visibility() -> TestResult {
     verify(&fixture, "(SELECT count(*)=2 FROM metric.object_versions JOIN metric.objects USING(workspace,object_id)
             WHERE workspace='shop' AND objects.kind='TABLE')
         AND (SELECT count(*)=3 FROM metric.publications)
-        AND EXISTS(SELECT FROM metric.events WHERE action='read' AND outcome='RESOURCE_LIMIT' AND actor='bulk')")?;
+        AND EXISTS(SELECT FROM metric.events WHERE action='read' AND outcome='RESOURCE_LIMIT' AND actor='bulk'
+            AND reason='rejected:validation:request_too_large:RESOURCE_LIMIT')
+        AND EXISTS(SELECT FROM metric.events WHERE workspace='other' AND action='read' AND outcome='NOT_FOUND'
+            AND reason='denied:authz:not_authorized:NOT_FOUND')
+        AND EXISTS(SELECT FROM metric.events WHERE workspace='shop' AND actor='owner' AND action='read'
+            AND outcome='NOT_FOUND' AND name='hidden_metrics'
+            AND reason='denied:authz:not_authorized:NOT_FOUND')")?;
     drop(server);
 
     // 撤掉 describe 后同一张表按不存在处理。

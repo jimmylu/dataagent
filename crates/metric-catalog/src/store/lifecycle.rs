@@ -83,7 +83,7 @@ impl Session {
             .read(&client, name, head)
             .await
             .map_err(|error| match error {
-                Error::NotFound => Error::Conflict,
+                Error::NotFound | Error::NotAuthorized => Error::Conflict,
                 other => other,
             })?;
         self.verify_links(&client, &current.snapshot).await?;

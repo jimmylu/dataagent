@@ -327,7 +327,8 @@ impl Session {
 
     fn authorize_managed(&self, deployment: &Deployment) -> Result<(), Error> {
         if self.principal.workspace != deployment.workspace {
-            return Err(Error::NotFound);
+            // 跨工作区访问对外仍按 404 返回，审计里必须记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         if !deployment
             .sources()

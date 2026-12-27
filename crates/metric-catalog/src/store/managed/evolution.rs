@@ -319,7 +319,8 @@ impl Session {
         };
         match loaded.await {
             Ok(snapshot) => Ok(Some(snapshot)),
-            Err(Error::NotFound | Error::Forbidden) => Ok(None),
+            // 依赖模型无权读取或不可见时按现状省略；这里不写审计事件（已知缺口）。
+            Err(Error::NotFound | Error::NotAuthorized | Error::Forbidden) => Ok(None),
             Err(Error::Model) => Err(Error::Unavailable),
             Err(error) => Err(error),
         }
@@ -330,8 +331,12 @@ impl Session {
         deployment: &Deployment,
         request: Dependents<'_>,
     ) -> Result<Value, Error> {
-        if !self.directory.registry || !self.in_workspace(deployment) {
+        if !self.directory.registry {
             return Err(Error::NotFound);
+        }
+        if !self.in_workspace(deployment) {
+            // 跨工作区访问对外仍按 404 返回，审计里必须记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         let Dependents {
             target,

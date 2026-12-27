@@ -183,7 +183,8 @@ impl Session {
             return Err(Error::Forbidden);
         }
         if query.model.workspace() != self.principal.workspace {
-            return Err(Error::NotFound);
+            // 跨工作区访问对外仍按 404 返回，审计里必须记为 denied + authz。
+            return Err(Error::NotAuthorized);
         }
         let mut client = self.directory.connect().await?;
         client
@@ -205,7 +206,8 @@ impl Session {
         let model = storage_name.as_deref().unwrap_or(query.model.local_name());
         self.principal.model(model)?;
         if self.retired(&transaction, &[model]).await? {
-            return Err(Error::NotFound);
+            // 资源确实存在但已退役：对外仍 404，审计里记为 invalid_state。
+            return Err(Error::Retired);
         }
         let current = self
             .publication(&transaction, model, None)

@@ -220,7 +220,7 @@ async fn legacy_query_names() -> Result<(), Error> {
     let (other, target) = session("other", false)?;
     assert!(matches!(
         other.admit(&target, "unused", sql).await,
-        Err(Error::NotFound)
+        Err(Error::NotAuthorized)
     ));
     Ok(())
 }

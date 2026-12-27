@@ -104,12 +104,17 @@ fn classification(error: Error) -> (StatusCode, &'static str) {
         Error::RetirementBlocked { .. } => (StatusCode::CONFLICT, "RETIREMENT_BLOCKED"),
         Error::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
         Error::Forbidden => (StatusCode::FORBIDDEN, "FORBIDDEN"),
-        Error::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+        Error::NotFound | Error::NotAuthorized | Error::HiddenNotFound | Error::Retired => {
+            (StatusCode::NOT_FOUND, "NOT_FOUND")
+        }
         Error::Conflict => (StatusCode::CONFLICT, "CONFLICT"),
         Error::Cancelled => (StatusCode::CONFLICT, "CANCELLED"),
-        Error::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT"),
+        Error::TooLarge
+        | Error::ReaderRowLimit
+        | Error::ReaderByteLimit
+        | Error::ResponseByteLimit => (StatusCode::PAYLOAD_TOO_LARGE, "RESOURCE_LIMIT"),
         Error::Model => (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_MODEL"),
-        Error::Policy => (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
+        Error::Policy(_) => (StatusCode::UNPROCESSABLE_ENTITY, "POLICY_BLOCKED"),
         Error::Binding => (StatusCode::UNPROCESSABLE_ENTITY, "BINDING_MISMATCH"),
         Error::Breaking => (StatusCode::UNPROCESSABLE_ENTITY, "BREAKING_CHANGE"),
         Error::Review => (StatusCode::UNPROCESSABLE_ENTITY, "REVIEW_REQUIRED"),
@@ -264,6 +269,11 @@ async fn handle(
         (&Method::POST, _) => "query",
         (_, "audit") => "audit",
         _ => "read",
+    };
+    // 失败分支拿不到 path（下一行开始消费），先取出路径里的查询 ID 与模型名供审计使用。
+    let (path_id, path_name) = match &path {
+        Ok(Path(params)) => (params.get("id").cloned(), params.get("name").cloned()),
+        Err(_) => (None, None),
     };
     let operation = async {
         let Path(path) = path.map_err(|_| Error::Invalid)?;
@@ -446,7 +456,14 @@ async fn handle(
                 if !matches!(
                     timeout(
                         budget,
-                        session.record_failure(action, code, elapsed.as_millis() as i64)
+                        session.record_failure(
+                            action,
+                            code,
+                            error.reason(),
+                            path_id.as_deref(),
+                            path_name.as_deref(),
+                            elapsed.as_millis() as i64
+                        )
                     )
                     .await,
                     Ok(Ok(()))
