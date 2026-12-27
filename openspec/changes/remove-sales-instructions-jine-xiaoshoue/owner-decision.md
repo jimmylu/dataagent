@@ -44,9 +44,9 @@ ADR-009 `docs/decisions/009-conflict-detection-and-version-negotiation.md`（草
 
 - **不删除第 27 行**。删除动作等本目录 `approvals/` 双签齐备后由项目经理 / owner 放行。
 
-## 指纹口径补录（数据架构师 2026-12-27 裁定；本条目双签时一并确认）
+## 指纹口径补录（数据架构师 2026-12-27 裁定；已于本条目双签时确认，两条口径独立复算与登记值一致）
 
-本条目的两个指纹按下列口径计算，**双签时需一并确认这两条**（本目录 `approvals/` 两条记录已双签齐备：产品负责人与数据架构师，均 2026-12-27，`conclusion: approved`；本条目为**只登记、不执行删除**，`execution_state = not-executed`、`change_ref` 为 null，删除动作在另行放行后执行，执行时由门禁按 `delete_only_machine_check` 与指纹校验）：
+本条目的两个指纹按下列口径计算，**双签时已确认这两条**（产品负责人与数据架构师 2026-12-27 的会签记录均注明两条口径已独立复算、与登记值一致）（本目录 `approvals/` 两条记录已双签齐备：产品负责人与数据架构师，均 2026-12-27，`conclusion: approved`；本条目为**只登记、不执行删除**，`execution_state = not-executed`、`change_ref` 为 null，删除动作在另行放行后执行，执行时由门禁按 `delete_only_machine_check` 与指纹校验）：
 
 1. **`sequence_sha256` 的拼接分隔符**（数据架构师 2026-12-27 裁定）：输入＝按原顺序的规范化行序列
    （行尾先统一为 `\n` 再拆行、条目内不含换行、不含空行、重复行不去重）；**条目间用单个 `\n`（U+000A）拼接**，
