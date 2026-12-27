@@ -1,3 +1,5 @@
+from datetime import date, datetime
+
 from genie.agents.definition import AgentDefinition
 
 CHAT_RULES = """
@@ -18,6 +20,26 @@ AGENT_MODE_RULES = """
 """
 
 
-def system_prompt(agent: AgentDefinition, mode: str, context_block: str) -> str:
+def _as_of_text(as_of: date | str | None) -> str | None:
+    if as_of is None:
+        return None
+    if isinstance(as_of, datetime):
+        return as_of.date().isoformat()
+    if isinstance(as_of, date):
+        return as_of.isoformat()
+    text = str(as_of).strip()
+    return text or None
+
+
+def system_prompt(
+    agent: AgentDefinition,
+    mode: str,
+    context_block: str,
+    as_of: date | str | None = None,
+) -> str:
     rules = AGENT_MODE_RULES if mode == "agent" else CHAT_RULES
+    anchor = _as_of_text(as_of)
+    if anchor:
+        separator = "" if rules.endswith("\n") else "\n"
+        rules = f"{rules}{separator}当前日期：{anchor}。数据截至该日，相对时间以它为准。"
     return f"你是「{agent.name}」。{agent.description}\n\n{rules}\n\n{context_block}"

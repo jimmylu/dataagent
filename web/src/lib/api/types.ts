@@ -297,6 +297,7 @@ export interface EvaluationSummary {
   passed: number;
   accuracy: number;
   error: string | null;
+  as_of?: string | null;
   started_at: string;
   finished_at: string | null;
 }

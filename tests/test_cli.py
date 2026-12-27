@@ -338,3 +338,42 @@ def test_session_entry_reports_a_missing_api_key(project, monkeypatch):
     result = runner.invoke(app, ["one"])
     assert result.exit_code == 1
     assert "MINIMAX_API_KEY" in result.output
+
+
+def test_evaluate_takes_an_as_of_anchor(project, monkeypatch):
+    seeded(project)
+    wrong = "SELECT COUNT(*) AS n FROM sales.orders"
+    replies = []
+    for _ in range(8):
+        replies += [run_sql_call(wrong), AIMessage(content="done")]
+    model = use_model(monkeypatch, replies)
+    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "2026-12-24"])
+    assert result.exit_code == 0
+    assert "accuracy:" in result.stdout
+    assert model.seen_system_prompts
+    assert all(
+        "当前日期：2026-12-24。数据截至该日，相对时间以它为准。" in prompt
+        for prompt in model.seen_system_prompts
+    )
+
+
+def test_evaluate_refuses_when_the_data_anchor_differs(project, monkeypatch):
+    seeded(project)
+
+    def must_not_build(settings):
+        raise AssertionError("the model must not be built before the anchor check")
+
+    monkeypatch.setattr(cli, "build_model", must_not_build)
+    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "2026-12-25"])
+    assert result.exit_code == 1
+    assert "2026-12-24" in result.output
+    assert "genie seed --as-of 2026-12-25" in result.output
+    assert "Traceback" not in result.output
+
+
+def test_evaluate_rejects_a_malformed_as_of(project):
+    seeded(project)
+    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "24/12/2026"])
+    assert result.exit_code == 1
+    assert "YYYY-MM-DD" in result.output
+    assert "Traceback" not in result.output
