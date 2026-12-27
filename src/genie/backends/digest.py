@@ -65,7 +65,7 @@ def logical_digest(db_path: Path | str) -> str:
     con = duckdb.connect(str(db_path), read_only=True)
     try:
         con.execute("SET TimeZone='UTC'")
-        digest = hashlib.sha256(b"genie-logical-digest-v1\n")
+        digest = hashlib.sha256(b"genie-logical-digest-v2\n")
         tables = con.execute(
             "SELECT schema_name, table_name, comment FROM duckdb_tables() ORDER BY 1, 2"
         ).fetchall()
@@ -147,7 +147,7 @@ def _export_digest(db_path: Path, directory: Path) -> str:
         con.execute(f"EXPORT DATABASE '{sql_path}' (FORMAT CSV)")
     finally:
         con.close()
-    digest = hashlib.sha256(b"genie-export-digest-v1\n")
+    digest = hashlib.sha256(b"genie-export-digest-v2\n")
     load_paths = {
         directory.as_posix(),
         directory.as_posix().replace("'", "''"),
