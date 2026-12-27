@@ -30,7 +30,7 @@
   1. 既有路由的路径、请求体、响应体与错误码一律不变；切片 001—063 的合同、验收与证据不重写。
   2. 该路由是决策 1「路由集合保持不变」的显式例外，仅限只读、仅限已发布范围、仅限本 ADR 列出的这一条；任何其它新增路由仍须另立 ADR。
   3. 授权复用既有定义许可位 `access.read`，不新增许可位；范围限定复用既有 publication + revision 判定，不新写范围逻辑。
-  4. 读取成功须写审计事件，使用新增 action `read_published_model`（不复用既有 `read`；原建议值 `read_published_definition` 会撞 H6305 的子串黑名单，黑名单含 `definition` 且审计报告里每个事件都带 action），`metric.events` 的 `action` 为自由文本，无需 DDL；事件类别 `data.metadata.read`（data 类、后端唯一权威），可靠性按『先落盘再返回』，审计 sink 不可用时该端点 fail-closed。
+  4. 读取成功须写审计事件，使用新增 action `read_published_model`（已定名，不复用既有 `read`），`metric.events` 的 `action` 为自由文本，无需 DDL；事件类别 `data.metadata.read`（data 类、后端唯一权威），可靠性按「先落盘再返回」——审计 sink 不可用时该端点 fail-closed（这是对只读元数据浏览档的显式收窄，其余只读元数据浏览保持原档）。
   5. 该路由不落入决策 1 的平台模式承载清单：口径是授权相关资产，读取必须经 catalog 的主体与许可位，不得由平台模式或 gateway 以服务身份代读。平台模式仍只承载非流式平台 API。
   6. 响应形状的版本化方式：先按 `/v1/` 路径前缀承载，不引入版本 header；跨层合同 v0.1 §4 定稿后本条同步改为采用显式版本 header（请求声明、响应回显；破坏性变更走新路径前缀；不做静默兼容）。
   7. 须新立后端 specs 切片并单独验收（`check_specs.py` 要求 `spec.md` / `plan.md` / `tasks.md` / `evidence.md` / `spec.toml` 与 H 编号一一对应）。
