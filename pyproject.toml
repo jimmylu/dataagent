@@ -7,7 +7,7 @@ dependencies = [
     "deepagents==0.7.56",
     "langchain-openai>=1.8",
     "langgraph>=1.3",
-    "duckdb==2.0.1",
+    "duckdb>=2.0",
     "sqlglot>=30",
     "fastapi>=0.168",
     "uvicorn>=0.40",
@@ -33,16 +33,3 @@ packages = ["src/genie"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-# Python lint 只覆盖 data_agent 的智能体平台：`src/`（genie 包）与 `tests/`。
-# 合并进来的 metric_view 是 Rust 语义层仓库，它的 `scripts/`（门禁与打包脚本）和
-# `validation/`（历史探针）不是平台代码，改由 `python3 scripts/check.py` 的九阶段门禁
-# （test_harness、check_specs、fmt、clippy、test、doc、check_split、check_tls、check_console）
-# 覆盖；把它们纳入 ruff 只会产生与 Rust 门禁重复且无人维护的噪音。
-[tool.ruff]
-extend-exclude = ["scripts", "validation"]
-
-[tool.ruff.lint.flake8-bugbear]
-# FastAPI 的依赖注入就是靠参数默认值里的函数调用实现的（Depends/Body），
-# 逐处 noqa 会淹没真实问题；声明为不可变调用后 B008 仍对其他调用生效。
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Body"]

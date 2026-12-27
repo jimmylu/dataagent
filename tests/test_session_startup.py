@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 from rich.console import Console
 
 from genie.agents.definition import load_agent
-from genie.backends.seed import DEMO_AS_OF, seed_demo_db
+from genie.backends.seed import seed_demo_db
 from genie.session.loop import Session, run_turn
 from genie.session.render import Renderer
 from genie.session.startup import DEFAULT_USER, StartupError, prepare_services
@@ -31,7 +31,7 @@ def project(tmp_path, monkeypatch):
 
 def seeded(project: Path) -> Path:
     path = project / "data" / "demo.duckdb"
-    seed_demo_db(path, today=DEMO_AS_OF)
+    seed_demo_db(path)
     return path
 
 

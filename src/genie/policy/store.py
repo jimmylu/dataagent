@@ -31,7 +31,7 @@ class PolicyStore:
         self._groups = data.get("groups", {})
 
     @classmethod
-    def from_file(cls, path: Path) -> PolicyStore:
+    def from_file(cls, path: Path) -> "PolicyStore":
         return cls(yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
 
     def replace(self, data: dict) -> None:

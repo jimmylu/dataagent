@@ -1,19 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import date
-from typing import Any
+from typing import Any, Callable
 
 from deepagents import create_deep_agent
-from langchain.agents.middleware import (
-    ModelCallLimitMiddleware,
-    ToolCallLimitMiddleware,
-)
-from langchain.agents.middleware.types import (
-    AgentMiddleware,
-    ModelRequest,
-    ModelResponse,
-)
+from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware.types import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.language_models import BaseChatModel
 
 from genie.agents.definition import AgentDefinition
@@ -22,7 +13,6 @@ from genie.runtime.prompts import system_prompt
 from genie.runtime.services import Services
 from genie.semantic.context import select_context
 from genie.tools.sql_tools import build_tools
-
 
 class RestrictTools(AgentMiddleware):
     """Let the model see only the named tools.
@@ -48,7 +38,6 @@ def build_agent(
     services: Services,
     model: BaseChatModel,
     checkpointer: Any = None,
-    as_of: date | str | None = None,
 ):
     """Compile one Genie Agent for Chat mode or Agent mode.
 
@@ -68,9 +57,7 @@ def build_agent(
         settings.chat_model_call_limit if chat else settings.agent_mode_model_call_limit
     )
     # Compiled without a question, so every table up to the cap is in context.
-    prompt = system_prompt(
-        agent, mode, select_context(agent, services.catalog, question=""), as_of=as_of
-    )
+    prompt = system_prompt(agent, mode, select_context(agent, services.catalog, question=""))
     tools = build_tools(
         agent, services.catalog, services.backend, services.policy, settings.max_rows
     )

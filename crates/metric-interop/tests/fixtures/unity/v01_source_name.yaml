@@ -1,8 +1,0 @@
-version: 0.1
-source: Main.Shop.Orders
-dimensions:
-  - name: region
-    expr: region
-measures:
-  - name: revenue
-    expr: SUM(amount)

@@ -1,8 +1,0 @@
-version: 0.1
-source: main.shop.orders
-dimensions:
-  - name: line
-    expr: price * qty
-measures:
-  - name: squared
-    expr: SUM(price * price)

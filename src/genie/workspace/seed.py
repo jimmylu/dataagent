@@ -106,8 +106,7 @@ SAMPLE_QUERIES: list[tuple[str, str, str]] = [
         "近 30 天订单",
         (
             "SELECT id, customer_id, amount, order_date FROM sales.orders "
-            "WHERE order_date >= (SELECT MAX(order_date) FROM sales.orders) - INTERVAL 30 DAY "
-            "ORDER BY order_date DESC, id DESC"
+            "WHERE order_date >= CURRENT_DATE - INTERVAL 30 DAY ORDER BY order_date DESC, id DESC"
         ),
     ),
     (

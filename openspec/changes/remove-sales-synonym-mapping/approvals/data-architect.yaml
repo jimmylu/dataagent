@@ -1,8 +1,0 @@
-# 会签记录：数据架构师。2026-12-27 由数据架构师本人签署（signer = 数据架构师 / bot），ref 指向本目录 owner-decision.md。
-exception_id: freeze-exception-2026-12-26-sales-synonyms-xiaoshoue
-scope: agents/sales/agent.yaml 的 knowledge_store.synonyms.销售额（删除）
-role: 数据架构师
-signer: "数据架构师 / bot"
-date: "2026-12-27"
-conclusion: approved
-ref: "openspec/changes/remove-sales-synonym-mapping/owner-decision.md"

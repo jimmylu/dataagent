@@ -1,8 +1,0 @@
-version: 0.1
-source: SELECT region, amount AS revenue FROM main.shop.orders
-dimensions:
-  - name: region
-    expr: region
-measures:
-  - name: total
-    expr: SUM(revenue)

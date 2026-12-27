@@ -283,7 +283,7 @@ describe('Genie Code：资源失效', () => {
     const code = backend();
     const { queryClient } = renderApp({ initialEntries: ['/dashboards'] });
     await screen.findAllByText('销售总览');
-    const before = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0;
+    const before = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt;
     await openPanel(user);
     await send(user, '加一个组件');
     await waitFor(() => expect(sentMessages(code.stub.requests)).toHaveLength(1));
@@ -294,9 +294,7 @@ describe('Genie Code：资源失效', () => {
     });
 
     await waitFor(() =>
-      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0).toBeGreaterThan(
-        before,
-      ),
+      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt).not.toBe(before),
     );
     code.finish('completed');
   });
@@ -326,29 +324,23 @@ describe('Genie Code：资源失效', () => {
     });
     const { queryClient } = renderApp({ initialEntries: ['/dashboards'] });
     await screen.findAllByText('销售总览');
-    const initial = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0;
+    const initial = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt;
     const opened = await openPanel(user);
 
     await user.click(await within(opened).findByRole('button', { name: '确认' }));
 
     await waitFor(() =>
-      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0).toBeGreaterThan(
-        initial,
-      ),
+      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt).not.toBe(initial),
     );
     await waitFor(() => expect(within(opened).getByText('已完成')).toBeInTheDocument());
-    expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt).not.toBe(initial);
 
-    const afterConfirm = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0;
+    const afterConfirm = queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt;
     await user.click(within(opened).getByRole('button', { name: '撤销' }));
 
     await waitFor(() =>
-      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt ?? 0).toBeGreaterThan(
-        afterConfirm,
-      ),
+      expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt).not.toBe(afterConfirm),
     );
     await waitFor(() => expect(within(opened).getByText('已撤销')).toBeInTheDocument());
-    expect(queryClient.getQueryState(queryKeys.dashboards)?.dataUpdatedAt).not.toBe(afterConfirm);
   });
 });
 

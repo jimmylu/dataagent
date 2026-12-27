@@ -12,7 +12,6 @@ from langchain_core.messages import AIMessage
 
 from genie.agents.definition import load_agent
 from genie.api.app import create_app
-from genie.backends.seed import AS_OF_ENV, DEMO_AS_OF
 from tests.agents_dir import agents_dir_with_sales_only
 from tests.fake_model import ScriptedChatModel
 from tests.test_runtime import run_sql_call
@@ -475,82 +474,3 @@ def test_an_interrupted_evaluation_is_settled_when_it_is_read(builder):
     assert read.status_code == 200
     assert read.json()["evaluation"]["status"] == "failed"
     assert read.json()["evaluation"]["error"]
-
-
-def test_an_evaluation_records_the_data_anchor(builder, monkeypatch):
-    monkeypatch.setenv(AS_OF_ENV, DEMO_AS_OF.isoformat())
-    create_support(builder)
-    builder.models.append(ScriptedChatModel(replies=replies_for(COUNT, WRONG)))
-    started = builder.client.post("/api/v1/agent-definitions/support/evaluations", headers=ALICE)
-    assert started.status_code == 202
-    assert started.json()["evaluation"]["as_of"] == "2026-12-24"
-    evaluation = wait_for(
-        builder.client,
-        f"/api/v1/agent-definitions/support/evaluations/{started.json()['evaluation']['id']}",
-    )
-    assert evaluation["as_of"] == "2026-12-24"
-    assert [check["pinned"] for check in evaluation["as_of_checks"]] == [True, True]
-    history = builder.client.get(
-        "/api/v1/agent-definitions/support/evaluations", headers=ALICE
-    ).json()["evaluations"]
-    assert history[0]["as_of"] == "2026-12-24"
-
-
-def test_an_evaluation_records_a_model_query_with_current_date(builder, monkeypatch):
-    monkeypatch.setenv(AS_OF_ENV, DEMO_AS_OF.isoformat())
-    relative = (
-        "SELECT COUNT(*) AS n FROM sales.orders "
-        "WHERE order_date >= current_date - INTERVAL 30 DAY"
-    )
-    definition = agent_with(
-        id="relative",
-        tables=["sales.orders"],
-        example_sql=[],
-        trusted_assets=[],
-        benchmarks=[{"question": "最近 30 天订单数", "expected_sql": relative}],
-    )
-    assert (
-        builder.client.post("/api/v1/agent-definitions", json=definition, headers=ALICE).status_code
-        == 201
-    )
-    builder.models.append(
-        ScriptedChatModel(replies=[run_sql_call(relative), AIMessage(content="完成")])
-    )
-    started = builder.client.post("/api/v1/agent-definitions/relative/evaluations", headers=ALICE)
-    evaluation = wait_for(
-        builder.client,
-        f"/api/v1/agent-definitions/relative/evaluations/{started.json()['evaluation']['id']}",
-    )
-    assert "current_date_in_model_sql" in evaluation["results"][0]["detail"]
-    check = evaluation["as_of_checks"][0]
-    assert check["pinned"] is False
-    assert "current_date_in_model_sql" in check["reasons"]
-
-
-def test_an_old_evaluation_without_as_of_summarizes_as_null(builder):
-    builder.platform.store.put(
-        "evaluations",
-        "old1",
-        {
-            "agent_id": "sales",
-            "user_id": "alice",
-            "status": "completed",
-            "total": 2,
-            "completed": 2,
-            "passed": 1,
-            "accuracy": 0.5,
-            "results": [],
-            "started_at": "2026-12-25T00:00:00.000000Z",
-            "finished_at": "2026-12-25T00:01:00.000000Z",
-        },
-    )
-    history = builder.client.get(
-        "/api/v1/agent-definitions/sales/evaluations", headers=ALICE
-    ).json()["evaluations"]
-    assert history[0]["as_of"] is None
-    detail = builder.client.get(
-        "/api/v1/agent-definitions/sales/evaluations/old1", headers=ALICE
-    ).json()["evaluation"]
-    assert detail["as_of"] is None
-    # Reading an old record must not write an as_of back into it.
-    assert "as_of" not in builder.platform.store.get("evaluations", "old1")

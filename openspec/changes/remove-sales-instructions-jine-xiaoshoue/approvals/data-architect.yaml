@@ -1,8 +1,0 @@
-# 会签记录：数据架构师。本文件由执行方创建为待签状态；2026-12-27 由数据架构师本人签署。owner-decision.md「指纹口径补录」两条（sequence_sha256 拼接分隔符、条目文本保留 `- ` 前缀）已独立复算，与登记值一致。
-exception_id: freeze-exception-2026-12-27-sales-instructions-jine-xiaoshoue
-scope: agents/sales/agent.yaml 的 instructions 第 27 行（仅删除；本次只登记、未执行删除）
-role: 数据架构师
-signer: "数据架构师 / bot"
-date: "2026-12-27"
-conclusion: approved
-ref: "openspec/changes/remove-sales-instructions-jine-xiaoshoue/owner-decision.md"

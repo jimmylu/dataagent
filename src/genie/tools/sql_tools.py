@@ -46,7 +46,7 @@ def _run(guard: SqlGuard, backend: SqlBackend, sql: str, context: GenieContext) 
         result = backend.execute(rewritten)
     except TimeoutError as exc:
         return f"ERROR: {exc}"
-    except Exception as exc:  # noqa: BLE001 - 报错文本回给模型，让它自己改 SQL
+    except Exception as exc:  # shown to the model so it can fix the SQL
         return f"ERROR: database rejected the query: {exc}"
     rows = [dict(zip(result.columns, row)) for row in result.rows]
     context.artifacts.append(SqlArtifact(sql=rewritten, columns=result.columns, rows=rows))

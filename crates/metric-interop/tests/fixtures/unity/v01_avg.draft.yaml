@@ -1,8 +1,0 @@
-version: 0.1
-source: "main.shop.orders"
-dimensions:
-  - name: region
-    expr: "region"
-measures:
-  - name: average
-    expr: "AVG(amount)"

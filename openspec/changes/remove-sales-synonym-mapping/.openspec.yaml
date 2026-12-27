@@ -1,5 +1,0 @@
-schema: spec-driven
-created: 2026-12-26
-# 本次只删除 agents/sales/agent.yaml 里 knowledge_store.synonyms 的一条条目，
-# 并为这次删除登记一条冻结例外；不改任何规格层面的行为，故跳过 specs。
-skip_specs: true

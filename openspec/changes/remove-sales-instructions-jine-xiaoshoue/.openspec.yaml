@@ -1,5 +1,0 @@
-schema: spec-driven
-created: 2026-12-27
-# 本次只为 agents/sales/agent.yaml 的 instructions 第 27 行登记一条 (b) 类冻结例外，
-# 只登记、不执行删除；不改任何规格层面的行为，故跳过 specs。
-skip_specs: true

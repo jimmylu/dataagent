@@ -11,7 +11,7 @@ class AgentRegistry:
         self._agents = agents
 
     @classmethod
-    def load(cls, agents_dir: Path, catalog: dict[str, TableMeta] | None = None) -> AgentRegistry:
+    def load(cls, agents_dir: Path, catalog: dict[str, TableMeta] | None = None) -> "AgentRegistry":
         """Load every agents/<id>/agent.yaml. Pass a catalog to validate tables and SQL."""
         agents = {}
         for path in sorted(Path(agents_dir).glob("*/agent.yaml")):
