@@ -91,7 +91,7 @@
 
 ### 8. 冻结例外与解冻顺序
 
-- **不整体解冻 B 档。** P0 草案的基准题改造走例外登记，不走解冻：冻结门禁草案拟定的 `config/freeze/exceptions.json`（尚未实现），`approval_ref` 用 P0 草案的 change 目录 `openspec/changes/catalog-metric-view-assets`（尚未创建；例外登记生效前该目录必须先创建，否则门禁「引用必须可解析」的断言会失败），范围限定为 `benchmarks` 字段且仅限该 change 目录内的题，带到期时间。例外不得覆盖「冻结期不得新增含 A 档字段的 agent」。
+- **不整体解冻 B 档。** P0 草案的基准题改造走例外登记，不走解冻：冻结门禁草案拟定的 `config/freeze/exceptions.json`（尚未实现），`approval_ref` 用 P0 草案的 change 目录 `openspec/changes/catalog-metric-view-assets`（该 change 目录已在 PR #24 分支存在、尚未合入 main；因此引用它的 `approval_ref` 在 PR #24 合入 main 之前在 main 上不可解析，门禁的「引用必须可解析」硬断言会失败，PR #24 合入后即可解析；同目录的 `benchmark-exceptions.json` 同样已在 PR #24 分支存在、尚未合入 main），范围限定为 `benchmarks` 字段且仅限该 change 目录内的题，带到期时间。例外不得覆盖「冻结期不得新增含 A 档字段的 agent」。
 - **顺序**（任一步未完成不得进入下一步）：1) metric_view 作为一类资产进目录（后端侧已大体满足：055 已实现 `GET /v1/catalog/objects?kind=METRIC_VIEW`；缺的是平台侧目录产品面，见决策 7）；2) A 档口径条目逐条迁为 metric view（其中 60 题涉及的度量必须全部迁为已发布 metric view）；3) 基准题的期望改为『期望口径来源（metric view 名 + `revision` + `publication`）+ 期望结果』，不再以自由 SQL 作为期望（智能体路径只用受管查询工具；见 P0 草案 O13）；4) A/B 档整体解冻（退役判据）。
 - **过渡期约束**：改造后的基准题必须标注「期望口径来源：平台侧（过渡期）」；评测不得以平台侧 `sql_expressions` 作为口径依据。
 - **仓库外的评测集**：冻结门禁只覆盖仓库内 `agents/*/agent.yaml`。60 题评测集当前不在仓库内，既不受门禁约束也不受基线保护；入库时每题必须带口径来源标注（metric view 名 + `revision`，或「过渡期平台侧口径」），否则入库即成为第二份无版本口径权威。
