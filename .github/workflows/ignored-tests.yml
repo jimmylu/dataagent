@@ -464,13 +464,40 @@ jobs:
           )
 
           def find_space_pattern(text):
-              lowered = text.lower()
-              for pattern in space_patterns:
-                  if pattern in lowered:
-                      return pattern
+              # 只认编译器 / 链接器 / 打包工具行（项目经理 2026-12-27 裁定）：命中行必须同时含
+              # rustc / collect2 / ld / zstd / cargo 之一（按词边界匹配，避免 'ld' 命中 'should' 之类）。
+              # 否则某条 ignored 测试的输出、fixture 或断言消息里出现 'no space left on device'
+              # （例如测试磁盘满处理路径）又同时因别的原因失败时，真实回归会被改判成环境阻塞吞掉。
+              for line in text.splitlines():
+                  lowered = line.lower()
+                  hit = next((pattern for pattern in space_patterns if pattern in lowered), '')
+                  if not hit:
+                      continue
+                  if re.search(r'\b(?:rustc|collect2|ld|zstd|cargo)\b', lowered):
+                      return hit
               return ''
 
           space_signal = find_space_pattern(log) or find_space_pattern(preflight_log)
+          # 命中空间信号时仍判环境阻塞，但把同日志里的失败证据留痕（项目经理 2026-12-27 裁定），
+          # 供人工复核「环境阻塞掩盖了真实回归」的情形；不影响 status 与 backfill_allowed。
+          failure_markers = (
+              'error: could not compile',
+              'error[e',
+              'test result: failed',
+              'panicked',
+          )
+          failure_evidence = ''
+          if space_signal:
+              evidence = []
+              for line in log.splitlines():
+                  lowered = line.lower()
+                  marker = next((item for item in failure_markers if item in lowered), '')
+                  if marker:
+                      evidence.append(f'{marker} | {line.strip()[:200]}')
+                  if len(evidence) >= 5:
+                      break
+              if evidence:
+                  failure_evidence = '；'.join(evidence)
           disk_free_values = [int(item) for item in re.findall(r'^disk_free_bytes=(\d+)$', disk_log, re.MULTILINE)]
           min_disk_values = [int(item) for item in re.findall(r'^min_disk_free_bytes=(\d+)$', disk_log, re.MULTILINE)]
           disk_free_bytes = disk_free_values[-1] if disk_free_values else None
@@ -608,6 +635,7 @@ jobs:
               'backfill_allowed': backfill_allowed,
               'backfill_result': backfill_result,
               'backfill_note': backfill_note,
+              'failure_evidence': failure_evidence,
               'note': note,
           }
           (base / 'status.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -630,6 +658,8 @@ jobs:
               handle.write(f"- 耗时 {payload['duration_seconds']} 秒\n")
               handle.write(f"- 镜像：{payload['image'] or '未使用'}（digest：{payload['image_digest'] or '未固定 digest'}）\n")
               handle.write(f"- 回填：{backfill_note}\n")
+              if failure_evidence:
+                  handle.write(f"- 失败证据（空间信号命中时仍判环境阻塞，此处仅留痕供人工复核）：{failure_evidence}\n")
               handle.write("- 环境阻塞既不算通过也不算失败，不能计为兼容通过。\n")
           print(json.dumps(payload, ensure_ascii=False, indent=2))
           PY
