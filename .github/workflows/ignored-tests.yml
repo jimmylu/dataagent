@@ -463,6 +463,13 @@ jobs:
               'rustc-llvm error: io failure on output stream',
           )
 
+          # 未命中上下文 token 的空间模式行：既不改 status、也不改 backfill，但必须留痕
+          # （PR 评审 2026-12-27 的中风险：否则「真实环境阻塞被无声记成代码失败」——例如 rustc 的
+          # '= note: No space left on device (os error 28)'、docker/registry 的
+          # 'failed to copy: no space left on device'、apt/镜像构建期的 No space left on device、
+          # '##[warning]' 注解行，这些行不含工具 token，按 (a) 之后不会命中）。
+          space_signal_unmatched = []
+
           def find_space_pattern(text):
               # 只认编译器 / 链接器 / 打包工具行，或 runner 自己发出的 Actions 注解行
               # （项目经理 2026-12-27 裁定）：命中行必须同时满足下列之一——
@@ -483,9 +490,14 @@ jobs:
                   if re.search(r'\b(?:rustc|collect2|ld|zstd|cargo|actions-runner)\b', lowered) \
                           or lowered.lstrip().startswith('##[error]'):
                       return hit
+                  if len(space_signal_unmatched) < 5:
+                      space_signal_unmatched.append(f'{hit} | {line.strip()[:200]}')
               return ''
 
-          space_signal = find_space_pattern(log) or find_space_pattern(preflight_log)
+          # 两个日志都扫（不短路）：未命中 token 的行要全部留痕，不能因为其中一个日志已命中就漏掉另一个。
+          log_signal = find_space_pattern(log)
+          preflight_signal = find_space_pattern(preflight_log)
+          space_signal = log_signal or preflight_signal
           # 命中空间信号时仍判环境阻塞，但把同日志里的失败证据留痕（项目经理 2026-12-27 裁定），
           # 供人工复核「环境阻塞掩盖了真实回归」的情形；不影响 status 与 backfill_allowed。
           failure_markers = (
@@ -497,11 +509,15 @@ jobs:
           failure_evidence = ''
           if space_signal:
               evidence = []
-              for line in log.splitlines():
-                  lowered = line.lower()
-                  marker = next((item for item in failure_markers if item in lowered), '')
-                  if marker:
-                      evidence.append(f'{marker} | {line.strip()[:200]}')
+              # 两个日志都扫（PR 评审低风险建议）：空间信号来自 preflight.log 时，cargo-test.log 可能没有证据。
+              for source in (log, preflight_log):
+                  for line in source.splitlines():
+                      lowered = line.lower()
+                      marker = next((item for item in failure_markers if item in lowered), '')
+                      if marker:
+                          evidence.append(f'{marker} | {line.strip()[:200]}')
+                      if len(evidence) >= 5:
+                          break
                   if len(evidence) >= 5:
                       break
               if evidence:
@@ -644,6 +660,7 @@ jobs:
               'backfill_result': backfill_result,
               'backfill_note': backfill_note,
               'failure_evidence': failure_evidence,
+              'space_signal_unmatched': space_signal_unmatched,
               'note': note,
           }
           (base / 'status.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -668,6 +685,10 @@ jobs:
               handle.write(f"- 回填：{backfill_note}\n")
               if failure_evidence:
                   handle.write(f"- 失败证据（空间信号命中时仍判环境阻塞，此处仅留痕供人工复核）：{failure_evidence}\n")
+              if space_signal_unmatched:
+                  handle.write("- 未命中上下文 token 的空间模式行（未据此改判，仅留痕供人工复核）：\n")
+                  for item in space_signal_unmatched:
+                      handle.write(f"  - {item}\n")
               handle.write("- 环境阻塞既不算通过也不算失败，不能计为兼容通过。\n")
           print(json.dumps(payload, ensure_ascii=False, indent=2))
           PY
