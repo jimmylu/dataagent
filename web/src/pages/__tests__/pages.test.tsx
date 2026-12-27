@@ -72,7 +72,7 @@ describe('占位页的数据区域', () => {
     await user.click(within(region).getByRole('button', { name: '重试' }));
 
     expect(await within(region).findByText('销售总览')).toBeInTheDocument();
-    await waitFor(() => expect(within(region).queryByRole('alert')).not.toBeInTheDocument());
+    expect(within(region).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('身份不存在：显示身份无效的说明，并可从错误区域切换身份', async () => {

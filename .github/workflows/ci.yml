@@ -154,7 +154,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # maxWorkers: 2 后单轮变慢，外推 7.5–11.5 分钟已逼近上限；调超时只留余量，不改变检查内容。
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web

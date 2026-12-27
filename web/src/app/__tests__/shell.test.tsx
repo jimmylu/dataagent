@@ -163,10 +163,14 @@ describe('Genie Code 面板', () => {
 
     await user.keyboard('{Meta>}j{/Meta}');
     await waitFor(() =>
-      expect(
-        screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
-      ).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: 'Genie Code' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      ),
     );
+    expect(
+      screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
+    ).not.toBeInTheDocument();
   });
 
   it('Ctrl+J 同样生效', async () => {

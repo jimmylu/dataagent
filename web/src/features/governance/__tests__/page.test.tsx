@@ -67,7 +67,7 @@ describe('治理：页面骨架', () => {
     await user.click(screen.getByRole('button', { name: '重试' }));
 
     expect(await screen.findByRole('region', { name: '用户' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('策略为空：两个区域显示空状态，仍可添加', async () => {

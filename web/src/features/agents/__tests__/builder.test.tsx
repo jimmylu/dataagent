@@ -292,9 +292,8 @@ describe('Agent 构建器：新建与删除', () => {
     );
 
     const table = await screen.findByRole('table', { name: '已注册的 Agent' });
-    await waitFor(() =>
-      expect(within(table).queryByRole('button', { name: '销售分析' })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(2));
+    expect(within(table).queryByRole('button', { name: '销售分析' })).not.toBeInTheDocument();
     expect(stub.count(isDelete(DEFINITION_PATH))).toBe(1);
     expect(within(table).getByRole('button', { name: '退货分析' })).toBeInTheDocument();
     await waitFor(() =>
@@ -557,7 +556,8 @@ describe('Agent 构建器：保存前校验', () => {
 
     const table = await screen.findByRole('table', { name: '已注册的 Agent' });
     expect(await within(table).findByRole('button', { name: '销售分析 v2' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('有未保存的修改')).not.toBeInTheDocument());
+    expect(await screen.findByText('已保存')).toBeInTheDocument();
+    expect(screen.queryByText('有未保存的修改')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '放弃草稿' })).not.toBeInTheDocument();
   });
 

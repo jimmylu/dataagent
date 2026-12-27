@@ -457,8 +457,9 @@ describe('仪表盘：刷新', () => {
       waitForData: () => (++requests === 1 ? Promise.resolve() : gate.wait()),
     });
     renderApp({ initialEntries: ['/dashboards?id=overview'] });
-    await screen.findByRole('region', { name: '订单数' });
-    await waitFor(() => expect(screen.queryByText('刷新中')).not.toBeInTheDocument());
+    const metric = await screen.findByRole('region', { name: '订单数' });
+    expect(await within(metric).findByText('52')).toBeInTheDocument();
+    expect(screen.queryByText('刷新中')).not.toBeInTheDocument();
     const before = backend.dataRequests.length;
 
     await user.click(screen.getByRole('button', { name: '刷新' }));
@@ -466,6 +467,8 @@ describe('仪表盘：刷新', () => {
     expect(await screen.findByText('刷新中')).toBeInTheDocument();
     await waitFor(() => expect(backend.dataRequests.length).toBe(before + 1));
     gate.release();
+    // 刷新结束后数值可能与刷新前相同，没有稳定的正向文本可等；这里等的是「刷新结束」这一
+    // 正向状态迁移，不是「不该发生的事」，所以保留 waitFor（与本文件另两处移出的写法不同）。
     await waitFor(() => expect(screen.queryByText('刷新中')).not.toBeInTheDocument());
   });
 
@@ -494,8 +497,9 @@ describe('仪表盘：刷新', () => {
     }) as typeof clearInterval);
 
     renderApp({ initialEntries: ['/dashboards?id=overview'] });
-    await screen.findByRole('region', { name: '订单数' });
-    await waitFor(() => expect(screen.queryByText('刷新中')).not.toBeInTheDocument());
+    const metric = await screen.findByRole('region', { name: '订单数' });
+    expect(await within(metric).findByText('52')).toBeInTheDocument();
+    expect(screen.queryByText('刷新中')).not.toBeInTheDocument();
     const before = backend.dataRequests.length;
 
     await user.selectOptions(screen.getByLabelText('自动刷新'), '30000');

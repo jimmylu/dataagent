@@ -92,10 +92,10 @@ describe('仪表盘：新建、重命名与删除', () => {
     await user.click(screen.getByRole('button', { name: '确认删除' }));
 
     const list = await screen.findByRole('list', { name: '仪表盘' });
-    await waitFor(() => expect(within(list).queryByText('经营总览')).not.toBeInTheDocument());
+    expect(await screen.findByText('选择一个仪表盘')).toBeInTheDocument();
+    expect(within(list).queryByText('经营总览')).not.toBeInTheDocument();
     expect(within(list).getByText('渠道分析')).toBeInTheDocument();
     // 被删的仪表盘不再打开。
-    expect(await screen.findByText('选择一个仪表盘')).toBeInTheDocument();
   });
 });
 
@@ -147,7 +147,7 @@ describe('仪表盘：编辑组件', () => {
       sql: 'SELECT region, COUNT(*) AS n FROM sales.customers GROUP BY 1',
       mapping: { x: 'region', y: 'n' },
     });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('字段映射不完整：提示缺少的字段，不保存', async () => {
@@ -304,9 +304,8 @@ describe('仪表盘：编辑组件', () => {
     await user.click(screen.getByRole('button', { name: '删除组件 订单数' }));
     await user.click(screen.getByRole('button', { name: '确认删除' }));
 
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: '订单数' })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: '订单数' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: '各区客户数' })).toBeInTheDocument();
     expect(backend.stub.find((request) => request.method === 'DELETE')?.path).toBe(
       '/api/v1/dashboards/overview/widgets/w-metric',
@@ -487,6 +486,7 @@ describe('仪表盘：筛选器编辑', () => {
     await user.selectOptions(within(dialog).getByLabelText('类型 2'), 'number');
     await user.click(within(dialog).getByRole('button', { name: '保存筛选' }));
 
+    expect(await screen.findByLabelText('最小金额')).toHaveAttribute('type', 'number');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(
       backend.stub.find(
@@ -505,7 +505,6 @@ describe('仪表盘：筛选器编辑', () => {
         { name: 'min_amount', label: '最小金额', type: 'number', options: null, default: null },
       ],
     });
-    expect(await screen.findByLabelText('最小金额')).toHaveAttribute('type', 'number');
   });
 
   it('筛选定义不合法：显示后端给出的原因，不保存', async () => {
@@ -541,7 +540,8 @@ describe('仪表盘：筛选器编辑', () => {
     await user.click(within(dialog).getByRole('button', { name: '删除筛选 1' }));
     await user.click(within(dialog).getByRole('button', { name: '保存筛选' }));
 
-    await waitFor(() => expect(screen.queryByLabelText('大区')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByLabelText('大区')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: '筛选' })).not.toBeInTheDocument();
   });
 });

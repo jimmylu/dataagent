@@ -13,7 +13,8 @@ import { catalogBackend } from '../test-backend';
 /** 表列表区域；等它的加载占位消失后再返回。 */
 async function tableList(): Promise<HTMLElement> {
   const region = await screen.findByRole('region', { name: '数据表' });
-  await waitFor(() => expect(within(region).queryByRole('status')).not.toBeInTheDocument());
+  await within(region).findByText(/^\d+ 张$/);
+  expect(within(region).queryByRole('status')).not.toBeInTheDocument();
   return region;
 }
 
@@ -23,7 +24,7 @@ async function tableDetail(): Promise<HTMLElement> {
   await waitFor(() =>
     expect(
       within(panel).queryByRole('table', { name: '列' }) ?? within(panel).queryByRole('alert'),
-    ).not.toBeNull(),
+    ).toBeInTheDocument(),
   );
   return panel;
 }
@@ -74,9 +75,8 @@ describe('数据目录：浏览与检索', () => {
 
     await user.type(searchBox(), 'orders');
 
-    await waitFor(() =>
-      expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(within(tables).getAllByRole('listitem')).toHaveLength(1));
+    expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument();
     expect(within(tables).getByText('sales.orders')).toBeInTheDocument();
     expect(within(tables).queryByText('ops.events')).not.toBeInTheDocument();
     expect(
@@ -94,15 +94,14 @@ describe('数据目录：浏览与检索', () => {
     const tables = await tableList();
 
     await user.type(searchBox(), 'phone');
-    await waitFor(() => expect(within(tables).queryByText('sales.orders')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(tables).getAllByRole('listitem')).toHaveLength(1));
+    expect(within(tables).queryByText('sales.orders')).not.toBeInTheDocument();
     expect(within(tables).getByText('sales.customers')).toBeInTheDocument();
 
     await user.clear(searchBox());
     await user.type(searchBox(), '系统事件');
-    await waitFor(() =>
-      expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument(),
-    );
-    expect(within(tables).getByText('ops.events')).toBeInTheDocument();
+    expect(await within(tables).findByText('ops.events')).toBeInTheDocument();
+    expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument();
   });
 
   it('检索词没有匹配：显示没有匹配的提示', async () => {
@@ -399,9 +398,8 @@ describe('数据目录：页面上下文', () => {
     await tableDetail();
 
     await user.type(searchBox(), 'orders');
-    await waitFor(() =>
-      expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(within(tables).getAllByRole('listitem')).toHaveLength(1));
+    expect(within(tables).queryByText('sales.customers')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Genie Code' }));
     const panel = await screen.findByRole('complementary', { name: 'Genie Code 面板' });
     await user.type(within(panel).getByRole('textbox', { name: 'Genie Code 消息' }), '看看{Enter}');
