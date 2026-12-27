@@ -105,6 +105,75 @@ jobs:
         with:
           # scripts/check_specs.py 需要 tomllib（Python 3.11+）；check.py 自身也会 re-exec 到 3.11+。
           python-version: '3.12'
+      - name: 释放 rust-gate 不需要的 runner 空间
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! mkdir -p .artifacts; then
+            echo "::error title=环境阻塞（非门禁判定）::无法创建 .artifacts 目录，磁盘证据无法记录。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+          free_bytes() {
+            df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }'
+          }
+          if ! before=$(free_bytes) || ! [[ "${before}" =~ ^[0-9]+$ ]]; then
+            echo "::error title=环境阻塞（非门禁判定）::无法测量清理前的可用磁盘（df 失败或输出无法解析为字节数）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+          if ! echo "disk_free_bytes_before_cleanup=${before}" | tee .artifacts/disk-preflight.txt; then
+            echo "::error title=环境阻塞（非门禁判定）::无法写入 .artifacts/disk-preflight.txt（证据文件不可写）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+
+          cleanup_path() {
+            local path="$1"
+            local reason="$2"
+            if [ ! -e "$path" ]; then
+              echo "跳过 ${path}：runner 镜像中不存在"
+              return
+            fi
+            echo "清理 ${path}：${reason}"
+            if ! sudo rm -rf -- "$path"; then
+              echo "::warning title=环境清理未完成::无法删除 ${path}；磁盘预检仍会执行"
+            fi
+          }
+
+          # 路径按 actions/runner-images 的 ubuntu24 安装脚本核对（镜像 20261129.29.1）：
+          #   /usr/share/dotnet            install-dotnetcore-sdk.sh（11 个 SDK）
+          #   /usr/local/.ghcup            install-haskell.sh（GHCUP_INSTALL_BASE_PREFIX=/usr/local）
+          #   /opt/hostedtoolcache/CodeQL  install-codeql-bundle.sh（$AGENT_TOOLSDIRECTORY/CodeQL）
+          #   /usr/local/lib/android       install-android-sdk.sh（SDK 与 3 个 NDK）
+          #   /usr/share/swift             install-swift.sh
+          # rust-gate 只跑 actions/checkout、actions/setup-python、rustup/cargo 与 scripts/check.py；
+          # check.py 用到 Python、cargo/rustc/rustdoc、openssl 与系统基础工具，不碰上面任何一项。
+          # 保留 /opt/hostedtoolcache/Python（setup-python 使用）以及 ~/.rustup、~/.cargo。
+          cleanup_path /usr/share/dotnet '.NET SDK，门禁不使用 .NET'
+          cleanup_path /usr/local/.ghcup 'GHCup（GHC/Cabal/Stack），门禁不使用 Haskell'
+          cleanup_path /opt/hostedtoolcache/CodeQL 'CodeQL 分析包，本 workflow 不执行 CodeQL'
+          cleanup_path /usr/local/lib/android 'Android SDK 与 NDK，门禁不构建 Android'
+          cleanup_path /usr/share/swift 'Swift 工具链，门禁不构建 Swift'
+
+          # apt 的已下载包与索引只是安装缓存；rust-gate 不调用 apt-get install，删除后不影响后续检查。
+          if ! sudo apt-get clean; then
+            echo "::warning title=环境清理未完成::apt-get clean 失败；磁盘预检仍会执行"
+          fi
+          if [ -d /var/lib/apt/lists ]; then
+            if ! sudo find /var/lib/apt/lists -mindepth 1 -delete; then
+              echo "::warning title=环境清理未完成::无法清空 /var/lib/apt/lists；磁盘预检仍会执行"
+            fi
+          fi
+
+          if ! after=$(free_bytes) || ! [[ "${after}" =~ ^[0-9]+$ ]]; then
+            echo "::error title=环境阻塞（非门禁判定）::无法测量清理后的可用磁盘（df 失败或输出无法解析为字节数）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
+          if ! {
+            echo "disk_free_bytes_after_cleanup=${after}"
+            echo "disk_reclaimed_bytes=$((after - before))"
+          } | tee -a .artifacts/disk-preflight.txt; then
+            echo "::error title=环境阻塞（非门禁判定）::无法把清理后的磁盘读数写入 .artifacts/disk-preflight.txt。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。" >&2
+            exit 1
+          fi
       - name: Toolchain
         run: rustup show
       - name: 缓存 target/ 与 cargo 源
@@ -119,13 +188,58 @@ jobs:
           restore-keys: |
             rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
             rust-${{ runner.os }}-
+      - name: 磁盘预检（环境阻塞，不判代码）
+        shell: bash
+        env:
+          # 量化依据（ubuntu-24.04，镜像 20261129.29.1，取自 rust-gate 作业日志的 disk_free_bytes）：
+          #   无缓存冷跑：起始 12.41 GB → clippy 后 11.58 GB → cargo test 后 3.51 GB，
+          #     即 clippy 约 0.83 GB、cargo test 约 8.07 GB，整轮门禁峰值约 8.9 GB（8.29 GiB）。
+          #   恢复 target/ 与 cargo 源缓存（压缩 1.317 GB）后起始只剩 3.73 GB；缓存键未完全命中时
+          #     cargo test 要重建工作区测试产物，3.73 GB 不够，磁盘跌到 4 MB–217 MB 后 rustc/ld 报
+          #     No space left on device。缓存键完全命中时整轮只消耗约 0.31 GB。
+          #   阈值取 8 GiB：高于全部观测到的耗尽点（3.73 GB），并贴近冷跑峰值 8.29 GiB——低于它
+          #     就不可能完成一次完整的工作区测试构建，继续跑只会把环境故障伪装成代码门禁失败。
+          #   本步骤在缓存恢复之后执行；清理步骤回收不足（需 ≥ 4.9 GB）时这里会以环境阻塞失败。
+          MIN_DISK_FREE_BYTES: '8589934592'
+        run: |
+          set -euo pipefail
+          block() {
+            local message="$1"
+            echo "::error title=环境阻塞（非门禁判定）::${message}" >&2
+            {
+              echo "## rust-gate 环境阻塞（非门禁判定）"
+              echo ""
+              echo "${message}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          if ! free_bytes=$(df -B1 --output=avail "$GITHUB_WORKSPACE" | awk 'NR == 2 { gsub(/[[:space:]]/, ""); print }'); then
+            block "无法测量 rust-gate 构建前的可用磁盘（df 失败）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if ! [[ "${free_bytes}" =~ ^[0-9]+$ ]]; then
+            block "无法测量 rust-gate 构建前的可用磁盘（df 输出无法解析为字节数：'${free_bytes}'）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if ! {
+            echo "disk_free_bytes=${free_bytes}"
+            echo "rust_gate_min_disk_free_bytes=${MIN_DISK_FREE_BYTES}"
+          } | tee -a .artifacts/disk-preflight.txt; then
+            block "无法把构建前的磁盘读数写入 .artifacts/disk-preflight.txt（证据文件不可写）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。"
+          fi
+          if (( free_bytes < MIN_DISK_FREE_BYTES )); then
+            message="rust-gate 构建前可用磁盘 ${free_bytes} bytes，低于最低阈值 ${MIN_DISK_FREE_BYTES} bytes（8 GiB）。scripts/check.py 未执行，本次作业失败属于环境阻塞，不是代码门禁结论：既不能当作门禁通过，也不能当作门禁失败。请在磁盘更充足的 runner 上重跑，并先看本作业日志里清理步骤记录的 disk_reclaimed_bytes。"
+            block "${message}"
+          fi
       - name: Shared local and CI gate
         run: python3 scripts/check.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: rust-gate-evidence
-          path: .artifacts/check.log
+          # 预检失败时 scripts/check.py 未执行、check.log 不存在；disk-preflight.txt 是唯一证据
+          # （disk_free_bytes / disk_reclaimed_bytes / 阈值），必须一起上传，否则复盘只能靠 gh api 拉作业日志。
+          path: |
+            .artifacts/check.log
+            .artifacts/disk-preflight.txt
           if-no-files-found: warn
 
   python:
