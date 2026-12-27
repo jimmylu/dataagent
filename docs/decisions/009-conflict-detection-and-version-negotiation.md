@@ -1,6 +1,6 @@
 # ADR-009 口径冲突检测、提示方式、名称映射与版本协商
 
-草案 · 2026-12-26 · 数据架构师主笔 · 待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签 · 背景：ADR-007 决策 5 把「冲突检测、提示方式与版本协商」另立 ADR（[007-process-and-mode-boundaries.md](007-process-and-mode-boundaries.md) 决策 5『口径权威来源与合并规则』末条；main 文本原句为「冲突检测、提示方式与版本协商的具体裁定**另立 ADR**」，PR #13 文本为「冲突检测、提示方式、名称映射与版本协商的具体裁定见 ADR-009」）；本 ADR 同时修订 ADR-007 决策 5『口径权威来源与合并规则』整节（main 文本「平台 knowledge store 只能补充**说明性上下文**，不得覆盖上述权威定义」一条及其三条子条目与末条）
+草案 · 2026-12-26 · 数据架构师主笔 · 待产品负责人、安全与治理工程师、评测与质量工程师、Rust 平台后端工程师会签 · 背景：ADR-007 决策 5 把「冲突检测、提示方式与版本协商」另立 ADR（[007-process-and-mode-boundaries.md](007-process-and-mode-boundaries.md) 决策 5『口径权威来源与合并规则』末条；修订前文本（PR #13 合入前的 main 文本）原句为「冲突检测、提示方式与版本协商的具体裁定**另立 ADR**」，PR #13 文本为「冲突检测、提示方式、名称映射与版本协商的具体裁定见 ADR-009」）；本 ADR 同时修订 ADR-007 决策 5『口径权威来源与合并规则』整节（修订前文本（PR #13 合入前的 main 文本）「平台 knowledge store 只能补充**说明性上下文**，不得覆盖上述权威定义」一条及其三条子条目与末条）
 
 ## 背景
 
@@ -17,7 +17,7 @@
 - 凡是决定「一个数字怎么算出来」的内容——度量、聚合、派生口径、时间口径、来源与过滤口径——是指标语义，权威在后端已发布模型。
 - 其余（术语同义词、关联提示、取值提示、示例写法、纯参数化过滤与排序）属说明性上下文。
 - 同一字段可以同时含两类内容；字段级清单只用于冻结（可机器判定），不用于口径归属。
-- 本判据修订 ADR-007 决策 5『口径权威来源与合并规则』中把 `sql_expressions` 归入「示例写法」的表述（main 文本「`src/genie/agents/definition.py` 的 `KnowledgeStore`（`synonyms`、`joins`、`sql_expressions`、`column_values`）只提供术语同义词、关联提示、示例写法与取值提示」一条），与仓库事实相反，已删除；PR #13 该节第 3 条「是否构成指标语义**按内容判定，不按字段名判定**」即本判据。
+- 本判据修订 ADR-007 决策 5『口径权威来源与合并规则』中把 `sql_expressions` 归入「示例写法」的表述（修订前文本（PR #13 合入前的 main 文本）「`src/genie/agents/definition.py` 的 `KnowledgeStore`（`synonyms`、`joins`、`sql_expressions`、`column_values`）只提供术语同义词、关联提示、示例写法与取值提示」一条），与仓库事实相反，已删除；PR #13 该节第 3 条「是否构成指标语义**按内容判定，不按字段名判定**」即本判据。
 - **不同指标名默认不同口径、不做隐式等同**（owner 裁定 2026-12-26）：`销售额`（毛销售额）与 `净销售额` 是两个不同口径、两者并存；`金额` 也不隐式等同到 `净销售额`。
 
 ### 2. 权威与冲突检测的对象
@@ -113,7 +113,7 @@
 
 ## 影响
 
-- **ADR-007 决策 5『口径权威来源与合并规则』由本 ADR 修订**：删除其中把 `sql_expressions` 定性为示例写法的条目（main 文本「`src/genie/agents/definition.py` 的 `KnowledgeStore`（`synonyms`、`joins`、`sql_expressions`、`column_values`）只提供术语同义词、关联提示、示例写法与取值提示」）；main 文本的「平台 knowledge store 只能补充**说明性上下文**，不得覆盖上述权威定义」一条与「与后端 YAML 冲突时一律以后端 YAML 为准」一条替换为四条（不得覆盖、按内容判定是否指标语义、冻结按字段执行而口径归属按内容判定、冲突以后端为准且不得静默降级）；末条「冲突检测、提示方式与版本协商的具体裁定**另立 ADR**」改为指向本 ADR。该修订按双签口径（产品负责人 + 数据架构师）会签，并记入 ADR-007 的修订记录。
+- **ADR-007 决策 5『口径权威来源与合并规则』由本 ADR 修订**：删除其中把 `sql_expressions` 定性为示例写法的条目（修订前文本（PR #13 合入前的 main 文本）「`src/genie/agents/definition.py` 的 `KnowledgeStore`（`synonyms`、`joins`、`sql_expressions`、`column_values`）只提供术语同义词、关联提示、示例写法与取值提示」）；修订前文本（PR #13 合入前的 main 文本）的「平台 knowledge store 只能补充**说明性上下文**，不得覆盖上述权威定义」一条与「与后端 YAML 冲突时一律以后端 YAML 为准」一条替换为四条（不得覆盖、按内容判定是否指标语义、冻结按字段执行而口径归属按内容判定、冲突以后端为准且不得静默降级）；末条「冲突检测、提示方式与版本协商的具体裁定**另立 ADR**」改为指向本 ADR。该修订按双签口径（产品负责人 + 数据架构师）会签，并记入 ADR-007 的修订记录。
 - 平台侧自检可在过渡期内独立落地，不依赖后端。
 - 需要后端新增：metric view 显示名字段（视图级与维度、度量级）及维度、度量级自然语言口径说明字段；口径只读端点（返回口径结构与上述说明，属跨层合同 v0.1）。
 - **后端改造面与迁移风险（后端核实）**：(1) 后端今天没有任何 display name / comment / label 概念，YAML 顶层只有 `version`/`source`/`filter`/`dimensions`/`measures`，未知键直接报错（`crates/metric-compiler/src/metric_view.rs:147-149,209-233`），加 `display_name` 必须改解析白名单；(2) 快照里 `Snapshot.metric_view` 是 `MetricViewInput`，其 `definition` 是不透明文本（`MetricViewInput` 定义在 `crates/metric-compiler/src/contract.rs:92-95`；`Snapshot` 与其 `metric_view` 字段在 `crates/metric-catalog/src/snapshot.rs:72,79`），加字段不改快照 JSON 形状，`FORMAT` 与 checksum 不需要变；(3) `COMPILER = concat!("metric-compiler/", version, "/038")`（`crates/metric-catalog/src/snapshot.rs:11-12`）且 `check_size` 校验该常量，任何编译器版本 bump 会让全部既有快照失效 → `Error::Unavailable(503)`；(4) YAML `version` 只接受 `"0.1"`（`metric_view.rs:20,216-218`），已裁定：在 `0.1` 上扩键、不升 `0.2`，前提是 `COMPILER` 常量与 crate 版本解耦（item 95，见决策 4「YAML 版本与扩键顺序」）（迁移脚本先例 `upgrade-039.sql`、`upgrade-042.sql`，registry 格式已到 5）。
