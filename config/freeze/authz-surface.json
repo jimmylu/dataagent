@@ -1,0 +1,154 @@
+{
+  "gate": "authz-surface",
+  "generated_from": "5412fa8a21b80c8a9f6cdfb4dc4ed93bbbd2f6eb",
+  "policy_module": {
+    "path": "src/genie/policy",
+    "files": [
+      "src/genie/policy/__init__.py",
+      "src/genie/policy/identity.py",
+      "src/genie/policy/service.py",
+      "src/genie/policy/sql_guard.py",
+      "src/genie/policy/store.py"
+    ],
+    "exports": {
+      "__init__": [],
+      "identity": [
+        "ACTOR_KINDS",
+        "Actor",
+        "GENIE_CODE",
+        "IdentityResolver",
+        "USER",
+        "UnknownUser",
+        "User"
+      ],
+      "service": [
+        "ENVELOPE_KEYS",
+        "GROUP_KEYS",
+        "HEADER",
+        "NAME",
+        "NAME_MESSAGE",
+        "PolicyFiles",
+        "PolicyInvalid",
+        "PolicyService",
+        "UnknownTable",
+        "api_error",
+        "validate_policy"
+      ],
+      "sql_guard": [
+        "DIALECT",
+        "SqlGuard",
+        "SqlGuardError"
+      ],
+      "store": [
+        "Permissions",
+        "PolicyStore"
+      ]
+    }
+  },
+  "call_sites": [
+    {
+      "file": "src/genie/agents/definition.py",
+      "symbol": "validate_agent",
+      "callee": "SqlGuard"
+    },
+    {
+      "file": "src/genie/agents/definition.py",
+      "symbol": "validate_agent.check",
+      "callee": "rewrite"
+    },
+    {
+      "file": "src/genie/api/queries.py",
+      "symbol": "check_query",
+      "callee": "guard_for"
+    },
+    {
+      "file": "src/genie/api/queries.py",
+      "symbol": "check_query",
+      "callee": "rewrite"
+    },
+    {
+      "file": "src/genie/api/queries.py",
+      "symbol": "run_query",
+      "callee": "backend.execute"
+    },
+    {
+      "file": "src/genie/cli.py",
+      "symbol": "_services",
+      "callee": "DuckDBBackend"
+    },
+    {
+      "file": "src/genie/evals/runner.py",
+      "symbol": "benchmark_runner",
+      "callee": "build_guard"
+    },
+    {
+      "file": "src/genie/evals/runner.py",
+      "symbol": "benchmark_runner.run",
+      "callee": "backend.execute"
+    },
+    {
+      "file": "src/genie/evals/runner.py",
+      "symbol": "benchmark_runner.run",
+      "callee": "rewrite"
+    },
+    {
+      "file": "src/genie/runtime/query.py",
+      "symbol": "guard_for",
+      "callee": "SqlGuard"
+    },
+    {
+      "file": "src/genie/session/startup.py",
+      "symbol": "prepare_services",
+      "callee": "DuckDBBackend"
+    },
+    {
+      "file": "src/genie/tools/sql_tools.py",
+      "symbol": "_run",
+      "callee": "backend.execute"
+    },
+    {
+      "file": "src/genie/tools/sql_tools.py",
+      "symbol": "_run",
+      "callee": "rewrite"
+    },
+    {
+      "file": "src/genie/tools/sql_tools.py",
+      "symbol": "build_guard",
+      "callee": "SqlGuard"
+    },
+    {
+      "file": "src/genie/tools/sql_tools.py",
+      "symbol": "build_tools.run_sql",
+      "callee": "build_guard"
+    },
+    {
+      "file": "src/genie/tools/sql_tools.py",
+      "symbol": "build_tools.run_trusted_asset",
+      "callee": "build_guard"
+    }
+  ],
+  "direct_connection_imports": {
+    "src": [
+      {
+        "file": "src/genie/backends/duckdb_backend.py",
+        "module": "duckdb"
+      },
+      {
+        "file": "src/genie/backends/seed.py",
+        "module": "duckdb"
+      }
+    ],
+    "web": []
+  },
+  "policy_keys": [
+    "users",
+    "groups",
+    "tables",
+    "row_filters",
+    "column_masks"
+  ],
+  "max_rows": {
+    "settings": 1000,
+    "sql_tools": 1000
+  }
+}

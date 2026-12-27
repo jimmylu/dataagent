@@ -1,0 +1,311 @@
+{
+  "vocabulary_version": "1",
+  "revision": 7,
+  "owner": "安全与治理工程师",
+  "outcome": [
+    "success",
+    "denied",
+    "unauthenticated",
+    "rejected",
+    "failed",
+    "cancelled",
+    "timeout"
+  ],
+  "error_class": {
+    "authz": [
+      "not_authorized",
+      "not_available",
+      "forbidden"
+    ],
+    "authn": [
+      "missing_identity",
+      "unknown_identity",
+      "credential_invalid"
+    ],
+    "validation": [
+      "parse_error",
+      "multiple_statements",
+      "not_readonly",
+      "unknown_table",
+      "invalid_request",
+      "invalid_query_id",
+      "semantic_invalid",
+      "request_too_large",
+      "lossy_code",
+      "plan_not_licensed"
+    ],
+    "execution": [
+      "backend_failed",
+      "resource_limit_rows",
+      "resource_limit_bytes",
+      "catalog_unavailable",
+      "internal_error",
+      "cancelled_by_user",
+      "timeout"
+    ],
+    "state": [
+      "not_found",
+      "conflict",
+      "invalid_state",
+      "unsupported_operation",
+      "quota_exceeded"
+    ],
+    "unclassified": [
+      "unclassified"
+    ]
+  },
+  "event_type": {
+    "data": [
+      "data.query.completed",
+      "data.query.denied",
+      "data.query.failed",
+      "data.query.cancelled",
+      "data.metadata.read",
+      "data.export"
+    ],
+    "product": [
+      "product.action.invoked",
+      "product.resource.created",
+      "product.resource.updated",
+      "product.resource.deleted",
+      "product.resource.read",
+      "product.undo",
+      "product.genie_code.step",
+      "product.identity.switched",
+      "product.policy.changed",
+      "product.history.cleared",
+      "product.audit.read",
+      "product.audit.exported",
+      "product.freeze.exception_changed"
+    ],
+    "auth": [
+      "auth.authentication.failed"
+    ],
+    "system": [
+      "system.audit.degraded"
+    ]
+  },
+  "invariants": [
+    {
+      "id": "INV-01",
+      "statement": "outcome = denied ⇔ error_class = authz；同一请求同时满足多个失败条件时，授权拒绝优先于其余失败。",
+      "kind": "outcome_iff_error_class",
+      "outcomes": [
+        "denied"
+      ],
+      "error_class": "authz",
+      "precedence": "authz_first"
+    },
+    {
+      "id": "INV-02",
+      "statement": "outcome = unauthenticated ⇔ error_class = authn。",
+      "kind": "outcome_iff_error_class",
+      "outcomes": [
+        "unauthenticated"
+      ],
+      "error_class": "authn"
+    },
+    {
+      "id": "INV-03",
+      "statement": "outcome = rejected ⇔ error_class ∈ {validation, state}。",
+      "kind": "outcome_iff_error_class",
+      "outcomes": [
+        "rejected"
+      ],
+      "error_class": [
+        "validation",
+        "state"
+      ]
+    },
+    {
+      "id": "INV-04",
+      "statement": "outcome ∈ {failed, timeout, cancelled} ⇔ error_class = execution。",
+      "kind": "outcome_iff_error_class",
+      "outcomes": [
+        "failed",
+        "timeout",
+        "cancelled"
+      ],
+      "error_class": "execution"
+    },
+    {
+      "id": "INV-05",
+      "statement": "outcome = success ⇒ error_class 为空（同时 error_code 为空）。",
+      "kind": "success_implies_empty",
+      "outcome": "success",
+      "fields": [
+        "error_class",
+        "error_code"
+      ]
+    },
+    {
+      "id": "INV-06",
+      "statement": "error_class = unclassified ⇒ outcome 属于 allowed_outcomes（非 success），且每条必须计入 events_unclassified_total；此时豁免 INV-01—INV-04 的「outcome ⇒ error_class」方向（无码错误面按来源判 outcome）。",
+      "kind": "error_class_never_success",
+      "error_class": "unclassified",
+      "counter": "events_unclassified_total",
+      "allowed_outcomes": [
+        "denied",
+        "unauthenticated",
+        "rejected",
+        "failed",
+        "cancelled",
+        "timeout"
+      ],
+      "exempts": {
+        "invariants": [
+          "INV-01",
+          "INV-02",
+          "INV-03",
+          "INV-04"
+        ],
+        "direction": "outcome_implies_error_class"
+      }
+    },
+    {
+      "id": "INV-07",
+      "statement": "end_user.id 非空 ⇔ end_user_source != absent。",
+      "kind": "field_non_empty_iff_field_not_equals",
+      "left": "end_user.id",
+      "right": "end_user_source",
+      "right_not_equals": "absent"
+    },
+    {
+      "id": "INV-08",
+      "statement": "actor.kind = service 时 end_user.id != actor.principal。",
+      "kind": "field_differs_when",
+      "when": {
+        "field": "actor.kind",
+        "equals": "service"
+      },
+      "left": "end_user.id",
+      "right": "actor.principal"
+    },
+    {
+      "id": "INV-09",
+      "statement": "任何事件只要 metric_source 以 platform_ 开头，authoritative 必须为 false（不限于数据访问类）。",
+      "kind": "implies_field_equals",
+      "when": {
+        "field": "metric_source",
+        "prefix": "platform_"
+      },
+      "then": {
+        "field": "authoritative",
+        "equals": false
+      }
+    },
+    {
+      "id": "INV-10",
+      "statement": "任何字段值不得包含 forbidden_substrings 中的任一子串（大小写不敏感）。",
+      "kind": "no_forbidden_substring",
+      "applies_to": "event_field_values",
+      "case_sensitive": false
+    },
+    {
+      "id": "INV-11",
+      "statement": "outcome = rejected 且 error_class = not_found 只用于「资源确实不存在」；归属校验失败（资源存在但调用者不是归属人）必须记 denied + authz，即使对外响应仍返回 404。",
+      "kind": "not_found_requires_absence",
+      "outcome": "rejected",
+      "error_class": "state",
+      "error_code": "not_found",
+      "ownership_failure": {
+        "outcome": "denied",
+        "error_class": "authz",
+        "even_if_response_status": 404
+      }
+    },
+    {
+      "id": "INV-12",
+      "statement": "error_class = unclassified 只允许出现在 code-mapping.md 的「无码错误面」清单里，且必须带 error_code 原文或 summary 引用；清单清空的过程就是补码的过程。",
+      "kind": "unclassified_only_in_nocode_list",
+      "error_class": "unclassified",
+      "allowed_in": "config/audit/code-mapping.md#无码错误面",
+      "requires": [
+        "error_code_raw",
+        "summary_ref"
+      ]
+    },
+    {
+      "id": "INV-13",
+      "statement": "authoritative = true ⇒ metric_source = backend_published_model 且 version_source = backend；权威性按 metric_source 判，不按产生方判。",
+      "kind": "implies_fields_equal",
+      "when": {
+        "field": "authoritative",
+        "equals": true
+      },
+      "then": {
+        "metric_source": "backend_published_model",
+        "version_source": "backend"
+      }
+    },
+    {
+      "id": "INV-14",
+      "statement": "error_class = lossy_code 只允许出现在 code-mapping.md 的「有码但原因被折叠或丢弃」清单里，每行必须带 error_code 原文；补齐审计的 reason 列后必须清零，计数 events_lossy_code_total；对「不可见与不存在混装」的发出点，清零条件是发出点能区分两者（独立 Reason 变体或判定字段），只补 reason 列不够。",
+      "kind": "lossy_code_only_in_lossy_list",
+      "error_class": "validation",
+      "error_code": "lossy_code",
+      "allowed_in": "config/audit/code-mapping.md#有码但原因被折叠或丢弃",
+      "requires": [
+        "error_code_raw"
+      ],
+      "counter": "events_lossy_code_total",
+      "must_be_zero_after": "reason 列补齐"
+    },
+    {
+      "id": "INV-15",
+      "statement": "error_class = authz 只用于主体授权判定（调用者是否有权访问该资源）；许可闸门、流程 / 评审闸门、状态闸门、部署模式约束、配置缺失不得记 denied + authz，即使对外响应是 403。",
+      "kind": "authz_only_subject_authorization",
+      "error_class": "authz"
+    }
+  ],
+  "changelog": [
+    {
+      "revision": 2,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "新增 state 组与 authz / validation 的补充码；INV-03 改为 rejected ⇔ {validation, state}；新增 INV-11（not_found 只用于资源确实不存在，归属校验失败记 denied + authz）与 INV-12（unclassified 只允许出现在无码错误面清单）；event_type.product 增加 product.resource.read。"
+    },
+    {
+      "revision": 3,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "INV-09 去掉 event_category = data 的限制，改为对所有类别生效；新增 INV-13（authoritative = true ⇒ metric_source = backend_published_model 且 version_source = backend）；event_type.product 增加 product.freeze.exception_changed。"
+    },
+    {
+      "revision": 4,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "INV-06 澄清：unclassified 可与任一非 success 的 outcome 并存（allowed_outcomes），此时豁免 INV-01—INV-04 的 outcome ⇒ error_class 方向；编号不变。"
+    },
+    {
+      "revision": 5,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "纠正前提：后端 POLICY_BLOCKED 的三处发出点都不是主体授权判定，撤掉 authz 映射，改记 validation 组的 lossy_code；validation 增加 lossy_code（码已发出但判定原因被折叠或丢弃）与 plan_not_licensed（计划 / 物理合同 / 读路径不获许可，是许可闸门不是主体授权，与 denied + authz 严格区分）；新增 INV-14（lossy_code 只允许出现在「有码但原因被折叠或丢弃」清单里，每行带 error_code 原文，补 reason 列后清零）。"
+    },
+    {
+      "revision": 6,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "裁决原则 P1—P6：denied + authz 只留给主体授权判定（调用者是否有权访问该资源）；显式调用者谓词记授权隐藏，一次查询或结果判空记 lossy_code，功能 / 服务未启用或未配置记 unsupported_operation，请求本身不合法记 invalid_request，同一语义条件在不同码下同映射。逐类改动：授权隐藏 4 行（objects.rs:265,307、managed.rs:330、registration.rs:119）；混装有损 7 行（governance.rs:178、objects.rs:279,363、evolution.rs:334、sync.rs:275,304,398,471、external.rs:767,806、registration.rs:122）；模式 6 行（query.rs:151、references.rs:31、ddl.rs:171、catalog.rs 受管服务未配置 8 点、catalog/managed.rs:192,208）；校验 5 行（external.rs:750,791、catalog/external.rs:104、registration.rs:102、query.rs:98、catalog/managed.rs:195）；非授权 FORBIDDEN 8 个发出点（其中 2 个状态闸门记 invalid_state）；另把 §4 分类表 3 行 lifecycle_blocked 与 external.rs:1022 改记 invalid_state。authz 组收敛为 not_authorized / not_available / forbidden（移除 policy_blocked、read_blocked、frozen_by_gate、lifecycle_blocked）；新增 INV-15（authz 只用于主体授权判定）。"
+    },
+    {
+      "revision": 7,
+      "date": "2026-12-26",
+      "author": "安全与治理工程师（词表归属人）",
+      "summary": "P6 / P7 落到 §4.7：前置状态 8 行改 invalid_state（publish.rs:208、lifecycle.rs:66、registry.rs:147,161、external.rs:675、governance.rs:253,358、registration.rs:242），混装 4 行记 lossy_code（objects.rs:288、discovery.rs:124、lifecycle.rs:123、external.rs:570），§4.7 现有 conflict 33 行 / invalid_state 9 行（external.rs:614 同一 run 仍在运行且租约未过期，按 P7 改 invalid_state）；query.rs:93 读码为合取，保持 not_found；词表值不变。"
+    }
+  ],
+  "forbidden_substrings": [
+    "SELECT",
+    "definition",
+    "temporary",
+    "TOKEN",
+    "PEER",
+    "OTHER",
+    "MARKER",
+    "BEARER",
+    "orders",
+    "lab.sales"
+  ]
+}
