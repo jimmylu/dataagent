@@ -29,7 +29,7 @@
 - **新增只读目录路由属于既有集合的显式扩展。** 在 `--enable-catalog [--enable-managed]` 下新增只读路由 `/v1/assets/published/{name}/definition`，用于按 publication + revision 返回已发布模型的结构化口径（维度与度量及其表达式、模型级 filter、来源、由表达式推导的时间口径）。约束：
   1. 既有路由的路径、请求体、响应体与错误码一律不变；切片 001—063 的合同、验收与证据不重写。
   2. 该路由是决策 1「路由集合保持不变」的显式例外，仅限只读、仅限已发布范围、仅限本 ADR 列出的这一条；任何其它新增路由仍须另立 ADR。
-  3. 授权复用既有定义许可位 `access.read`，不新增许可位；范围限定复用既有 publication + revision 判定，不新写范围逻辑。
+  3. 授权复用既有定义许可位 `access.read`，不新增许可位；范围限定复用既有 publication + revision 判定，不新写范围逻辑。 含按显式 revision 读取历史已发布版本（PR #24 C3）；仅曾发布过的 revision 可读，草稿与从未发布的 revision 不可读，被撤销的 revision 不可读；响应须标明该 revision 是否为当前发布版本，历史 revision 不得作为当前权威口径。
   4. 读取成功须写审计事件，使用新增 action `read_published_model`（已定名，不复用既有 `read`），`metric.events` 的 `action` 为自由文本，无需 DDL；事件类别 `data.metadata.read`（data 类、后端唯一权威），可靠性按「先落盘再返回」——审计 sink 不可用时该端点 fail-closed（这是对只读元数据浏览档的显式收窄，其余只读元数据浏览保持原档）。
   5. 该路由不落入决策 1 的平台模式承载清单：口径是授权相关资产，读取必须经 catalog 的主体与许可位，不得由平台模式或 gateway 以服务身份代读。平台模式仍只承载非流式平台 API。
   6. 响应形状的版本化方式：先按 `/v1/` 路径前缀承载，不引入版本 header；跨层合同 v0.1 §4 定稿后本条同步改为采用显式版本 header（请求声明、响应回显；破坏性变更走新路径前缀；不做静默兼容）。
