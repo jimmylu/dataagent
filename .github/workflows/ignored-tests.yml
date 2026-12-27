@@ -464,16 +464,24 @@ jobs:
           )
 
           def find_space_pattern(text):
-              # 只认编译器 / 链接器 / 打包工具行（项目经理 2026-12-27 裁定）：命中行必须同时含
-              # rustc / collect2 / ld / zstd / cargo 之一（按词边界匹配，避免 'ld' 命中 'should' 之类）。
-              # 否则某条 ignored 测试的输出、fixture 或断言消息里出现 'no space left on device'
-              # （例如测试磁盘满处理路径）又同时因别的原因失败时，真实回归会被改判成环境阻塞吞掉。
+              # 只认编译器 / 链接器 / 打包工具行，或 runner 自己发出的 Actions 注解行
+              # （项目经理 2026-12-27 裁定）：命中行必须同时满足下列之一——
+              #   1) 含 rustc / collect2 / ld / zstd / cargo / actions-runner 之一
+              #      （按词边界匹配，避免 'ld' 命中 'should' 之类）；
+              #   2) 以 '##[error]' 开头——这是 GitHub Actions runner 写进日志的注解前缀，
+              #      由 runner 产生、不是测试输出；fixture 或断言消息基本不会以 Actions 注解格式出现。
+              # 工具 token 来自编译器 / 链接器 / 打包工具与 runner 的工作目录路径（run 51991276316 的
+              # external-images 组出现过 '##[error]No space left on device : /home/runner/actions-runner/...'）。
+              # 不加这层限定的话，某条 ignored 测试的输出、fixture 或断言消息里出现
+              # 'no space left on device'（例如测试磁盘满处理路径）又同时因别的原因失败时，
+              # 真实回归会被改判成环境阻塞吞掉。
               for line in text.splitlines():
                   lowered = line.lower()
                   hit = next((pattern for pattern in space_patterns if pattern in lowered), '')
                   if not hit:
                       continue
-                  if re.search(r'\b(?:rustc|collect2|ld|zstd|cargo)\b', lowered):
+                  if re.search(r'\b(?:rustc|collect2|ld|zstd|cargo|actions-runner)\b', lowered) \
+                          or lowered.lstrip().startswith('##[error]'):
                       return hit
               return ''
 
