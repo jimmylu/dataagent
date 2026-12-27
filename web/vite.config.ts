@@ -36,10 +36,7 @@ export default defineConfig({
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     css: false,
     restoreMocks: true,
-    // 45 个测试文件默认各起一个隔离 worker，会把机器压到 CPU 饥饿并击穿下面的时间预算；
-    // 本地与 CI 统一钉在 2 个 worker，不按环境变量分支。
-    maxWorkers: 2,
     // 长表单的交互用例逐字输入、还要等防抖保存，机器忙的时候远超默认的 5 秒。
-    testTimeout: 30_000,
+    testTimeout: 15_000,
   },
 });

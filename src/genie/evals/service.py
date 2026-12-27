@@ -6,8 +6,7 @@ from typing import Any
 
 from genie.agents.definition import AgentDefinition
 from genie.api.errors import ApiError
-from genie.backends.seed import resolve_as_of
-from genie.evals.runner import BenchmarkResult, audit_current_dates, benchmark_runner
+from genie.evals.runner import BenchmarkResult, benchmark_runner
 from genie.policy.identity import Actor
 from genie.workspace.store import InvalidResourceId, stamp, utcnow
 
@@ -55,8 +54,6 @@ class EvaluationService:
                     "accuracy": 0.0,
                     "results": [],
                     "error": None,
-                    "as_of": resolve_as_of().isoformat(),
-                    "as_of_checks": [],
                     "started_at": stamp(utcnow()),
                     "finished_at": None,
                 },
@@ -78,9 +75,8 @@ class EvaluationService:
 
     def get(self, agent_id: str, evaluation_id: str) -> dict[str, Any]:
         with self._lock:
-            doc = self._settled(self._load(agent_id, evaluation_id))
-            # Old records predate as_of: expose it as null without rewriting the record.
-            return doc if "as_of" in doc else {**doc, "as_of": None}
+            doc = self._load(agent_id, evaluation_id)
+            return self._settled(doc)
 
     # --- internals ---------------------------------------------------------
 
@@ -121,7 +117,6 @@ class EvaluationService:
             "passed",
             "accuracy",
             "error",
-            "as_of",
             "started_at",
             "finished_at",
         )
@@ -132,14 +127,9 @@ class EvaluationService:
         status, error = "completed", None
         try:
             run_one = benchmark_runner(
-                agent,
-                platform.services,
-                platform.make_model(platform.services.settings),
-                user_id,
-                as_of=doc.get("as_of"),
+                agent, platform.services, platform.make_model(platform.services.settings), user_id
             )
             results: list[dict[str, Any]] = []
-            checks = list(doc.get("as_of_checks", []))
             for index, benchmark in enumerate(agent.benchmarks):
                 try:
                     result = run_one(index, benchmark)
@@ -148,17 +138,6 @@ class EvaluationService:
                         benchmark.question, False, None, f"error: {exc}", error=str(exc)
                     )
                 results.append(result.as_dict())
-                findings = audit_current_dates(
-                    benchmark.expected_sql, result.generated_sql, doc.get("as_of")
-                )
-                checks.append(
-                    {
-                        "question": benchmark.question,
-                        "pinned": not findings,
-                        "reasons": sorted({str(finding["reason"]) for finding in findings}),
-                        "findings": findings,
-                    }
-                )
                 passed = sum(r["passed"] for r in results)
                 doc = platform.store.put(
                     "evaluations",
@@ -169,7 +148,6 @@ class EvaluationService:
                         "completed": len(results),
                         "passed": passed,
                         "accuracy": passed / len(agent.benchmarks),
-                        "as_of_checks": checks,
                     },
                 )
         except Exception as exc:  # noqa: BLE001 - a run that cannot start is a failed run

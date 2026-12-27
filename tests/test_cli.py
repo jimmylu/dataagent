@@ -1,14 +1,11 @@
 import shutil
-from datetime import date
 from pathlib import Path
 
-import duckdb
 import pytest
 from langchain_core.messages import AIMessage
 from typer.testing import CliRunner
 
 from genie import cli
-from genie.backends.seed import AS_OF_ENV, DEMO_AS_OF
 from genie.cli import app
 from tests.agents_dir import agents_dir_with_sales_only
 from tests.fake_model import ScriptedChatModel
@@ -33,8 +30,6 @@ def project(tmp_path, monkeypatch):
     """An isolated project directory with the real agent and policy files."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MINIMAX_API_KEY", "k")
-    # Pin the data anchor so a CLI test never sees a different day's orders.
-    monkeypatch.setenv(AS_OF_ENV, DEMO_AS_OF.isoformat())
     agents_dir_with_sales_only(tmp_path / "agents")
     shutil.copytree(ROOT / "config", tmp_path / "config")
     return tmp_path
@@ -48,49 +43,6 @@ def test_seed_then_agents(project):
     result = runner.invoke(app, ["agents"])
     assert result.exit_code == 0
     assert "sales" in result.stdout
-
-
-def test_seed_takes_an_explicit_anchor(project):
-    result = runner.invoke(app, ["seed", "--as-of", "2026-12-24"])
-    assert result.exit_code == 0
-    assert "as of 2026-12-24" in result.stdout
-
-    con = duckdb.connect(str(project / "data" / "demo.duckdb"), read_only=True)
-    try:
-        row = con.execute("SELECT MAX(order_date) FROM sales.orders").fetchone()
-        assert row[0] == date(2026, 12, 24)
-    finally:
-        con.close()
-
-
-def test_seed_reads_the_anchor_from_the_environment(project, monkeypatch):
-    monkeypatch.setenv(AS_OF_ENV, "2026-12-25")
-    result = runner.invoke(app, ["seed"])
-    assert result.exit_code == 0
-    assert "as of 2026-12-25" in result.stdout
-
-    con = duckdb.connect(str(project / "data" / "demo.duckdb"), read_only=True)
-    try:
-        row = con.execute("SELECT MAX(order_date) FROM sales.orders").fetchone()
-        assert row[0] == date(2026, 12, 25)
-    finally:
-        con.close()
-
-
-def test_seed_rejects_a_malformed_anchor(project):
-    result = runner.invoke(app, ["seed", "--as-of", "24/12/2026"])
-    assert result.exit_code == 1
-    assert "Traceback" not in result.output
-    assert not (project / "data" / "demo.duckdb").exists()
-
-
-@pytest.mark.parametrize("raw", ["20261224", "2026-W52-4"])
-def test_seed_rejects_iso_forms_that_are_not_yyyy_mm_dd(project, raw):
-    result = runner.invoke(app, ["seed", "--as-of", raw])
-    assert result.exit_code == 1
-    assert "YYYY-MM-DD" in result.output
-    assert "Traceback" not in result.output
-    assert not (project / "data" / "demo.duckdb").exists()
 
 
 def test_commands_fail_clearly_without_a_database(project):
@@ -338,42 +290,3 @@ def test_session_entry_reports_a_missing_api_key(project, monkeypatch):
     result = runner.invoke(app, ["one"])
     assert result.exit_code == 1
     assert "MINIMAX_API_KEY" in result.output
-
-
-def test_evaluate_takes_an_as_of_anchor(project, monkeypatch):
-    seeded(project)
-    wrong = "SELECT COUNT(*) AS n FROM sales.orders"
-    replies = []
-    for _ in range(8):
-        replies += [run_sql_call(wrong), AIMessage(content="done")]
-    model = use_model(monkeypatch, replies)
-    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "2026-12-24"])
-    assert result.exit_code == 0
-    assert "accuracy:" in result.stdout
-    assert model.seen_system_prompts
-    assert all(
-        "当前日期：2026-12-24。数据截至该日，相对时间以它为准。" in prompt
-        for prompt in model.seen_system_prompts
-    )
-
-
-def test_evaluate_refuses_when_the_data_anchor_differs(project, monkeypatch):
-    seeded(project)
-
-    def must_not_build(settings):
-        raise AssertionError("the model must not be built before the anchor check")
-
-    monkeypatch.setattr(cli, "build_model", must_not_build)
-    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "2026-12-25"])
-    assert result.exit_code == 1
-    assert "2026-12-24" in result.output
-    assert "genie seed --as-of 2026-12-25" in result.output
-    assert "Traceback" not in result.output
-
-
-def test_evaluate_rejects_a_malformed_as_of(project):
-    seeded(project)
-    result = runner.invoke(app, ["evaluate", "sales", "--as-of", "24/12/2026"])
-    assert result.exit_code == 1
-    assert "YYYY-MM-DD" in result.output
-    assert "Traceback" not in result.output

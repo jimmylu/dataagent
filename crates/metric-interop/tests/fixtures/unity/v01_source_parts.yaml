@@ -1,8 +1,0 @@
-version: 0.1
-source: lake.main.shop.orders
-dimensions:
-  - name: region
-    expr: region
-measures:
-  - name: revenue
-    expr: SUM(amount)

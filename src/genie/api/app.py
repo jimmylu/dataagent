@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from collections.abc import Callable
 from pathlib import Path
+from typing import Callable
 
 from fastapi import Depends, FastAPI, Header
 from fastapi.responses import StreamingResponse
@@ -186,7 +186,7 @@ def create_app(
                     columns=artifact.columns if artifact else [],
                     rows=artifact.rows if artifact else [],
                 )
-            except Exception as exc:  # noqa: BLE001 - 后台任务必须把任何失败落到消息状态上
+            except Exception as exc:
                 messages[message_id].update(status="FAILED", error=str(exc))
 
         task = asyncio.create_task(run())
@@ -262,7 +262,7 @@ def create_app(
                             "sql_result",
                             {"sql": artifact.sql, "columns": artifact.columns, "rows": artifact.rows},
                         )
-            except Exception as exc:  # noqa: BLE001 - 流式响应必须以 error 事件收尾，不能断流
+            except Exception as exc:
                 yield _sse("error", {"message": str(exc)})
             yield _sse("done", {})
 

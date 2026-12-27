@@ -52,7 +52,6 @@ class Benchmark(BaseModel):
 
 AGENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 AGENT_ID_MESSAGE = "标识只能由小写字母、数字、下划线与连字符组成，以字母或数字开头，最长 64 个字符"
-JOIN_SIDE = re.compile(r"[^\s.]+(?:\.[^\s.]+){0,2}")
 
 
 class AgentDefinition(BaseModel):
@@ -76,10 +75,9 @@ def validate_agent(
 ) -> AgentDefinition:
     """The checks every definition passes, whether it is loaded from disk or saved from the builder.
 
-    With a catalog, tables must exist, every side of a join must be one of the
-    agent's own tables or a column of one, and every stored SQL statement must
-    be a single read-only query over the agent's own tables, so a broken
-    definition fails at startup rather than in the middle of a conversation.
+    With a catalog, tables must exist and every stored SQL statement must be a
+    single read-only query over the agent's own tables, so a broken definition
+    fails at startup rather than in the middle of a conversation.
     """
     try:
         agent = AgentDefinition.model_validate(data)
@@ -96,27 +94,10 @@ def validate_agent(
     if errors:
         raise AgentInvalid(errors)
 
-    columns = {name: [c.name for c in meta.columns] for name, meta in catalog.items()}
-    own = set(agent.tables)
-    for index, join in enumerate(agent.knowledge_store.joins):
-        for side_name, side in (("left", join.left), ("right", join.right)):
-            loc = ["knowledge_store", "joins", index, side_name]
-            if side in own:
-                continue  # a whole table
-            if not JOIN_SIDE.fullmatch(side):
-                errors.append(field_error(loc, f"关联关系格式不对：{side}（应为 <表> 或 <表>.<列>）"))
-                continue
-            table, _, column = side.rpartition(".")
-            table = table or side  # a bare name: it can only be a table, and not one of the agent's
-            if table not in own:
-                errors.append(field_error(loc, f"关联关系引用了 agent 之外的表：{table}"))
-            elif column not in columns[table]:
-                errors.append(field_error(loc, f"列不存在：{table}.{column}"))
-
     guard = SqlGuard(
-        catalog=columns,
+        catalog={name: [c.name for c in meta.columns] for name, meta in catalog.items()},
         permissions=Permissions(tables=frozenset({"*"})),
-        allowed_tables=own,
+        allowed_tables=set(agent.tables),
     )
 
     def check(sql: str, loc: list[Any], what: str) -> None:

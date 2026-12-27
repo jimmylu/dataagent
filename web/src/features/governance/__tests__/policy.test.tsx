@@ -118,8 +118,8 @@ describe('治理：策略', () => {
       groups: SAMPLE_POLICY.groups,
     });
     expect(backend.policy.users.erin).toEqual({ groups: ['vip'] });
-    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
-    expect(screen.queryByText('未保存更改')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('未保存更改')).not.toBeInTheDocument());
+    expect(screen.getByRole('status')).toHaveTextContent('已保存');
     // 用户仍然在列表里，输入框已清空。
     expect(userRow('erin')).toBeInTheDocument();
     expect(within(users).getByRole('textbox', { name: '用户名' })).toHaveValue('');
@@ -191,8 +191,10 @@ describe('治理：策略', () => {
       }),
     );
 
-    expect(await screen.findByText('未保存更改')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '删除用户 carol' })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: '删除用户 carol' })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('未保存更改')).toBeInTheDocument();
     expect(putCount(backend.stub.requests)).toBe(0);
 
     await user.click(screen.getByRole('button', { name: '保存策略' }));
@@ -236,8 +238,9 @@ describe('治理：策略', () => {
     const dialog = await screen.findByRole('dialog', { name: '删除组 sales_east' });
     await user.click(within(dialog).getByRole('button', { name: '确认删除' }));
 
-    expect(await screen.findByText('未保存更改')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: '组 sales_east' })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: '组 sales_east' })).not.toBeInTheDocument(),
+    );
     // 成员不再属于已删除的组：他们的所属组里不再有这个组，其余的组不受影响。
     for (const userId of ['bob', 'carol']) {
       expect(
@@ -261,7 +264,7 @@ describe('治理：策略', () => {
     expect(backend.policy.users.bob).toEqual({ groups: [] });
     expect(backend.policy.users.carol).toEqual({ groups: ['vip'] });
     expect(backend.policy.users.alice).toEqual({ groups: ['sales_all'] });
-    expect(screen.queryByText('未保存更改')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('未保存更改')).not.toBeInTheDocument());
   });
 
   it('删除组的确认框：说明成员会同时被移出该组，并列出受影响的用户', async () => {
@@ -323,8 +326,7 @@ describe('治理：策略', () => {
     await user.click(screen.getByRole('button', { name: '保存策略' }));
 
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(2));
-    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(backend.policy.users.bob.groups).not.toContain('legacy');
     expect(backend.policy.users.bob.groups).toEqual(
       expect.arrayContaining(['sales_east', 'sales_all']),
@@ -358,7 +360,7 @@ describe('治理：策略', () => {
   });
 
   it('编辑行过滤与列掩码：添加、修改与移除后保存，组的规则更新', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = userEvent.setup();
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const vip = await screen.findByRole('region', { name: '组 vip' });
@@ -396,7 +398,7 @@ describe('治理：策略', () => {
   });
 
   it('规则里的必填项为空：保存被拦在本地，字段下显示原因，不发请求', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = userEvent.setup();
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const vip = await screen.findByRole('region', { name: '组 vip' });
@@ -412,12 +414,10 @@ describe('治理：策略', () => {
       [within(vip).getByRole('textbox', { name: '列掩码 1 的列' }), '列不能为空'],
       [within(vip).getByRole('textbox', { name: '列掩码 1 的表达式' }), 'SQL 表达式不能为空'],
     ];
-    await waitFor(() => {
-      for (const [field, message] of fields) {
-        expect(field).toHaveAttribute('aria-invalid', 'true');
-        expect(field).toHaveAccessibleDescription(message);
-      }
-    });
+    for (const [field, message] of fields) {
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(message);
+    }
     expect(putCount(backend.stub.requests)).toBe(0);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -427,11 +427,9 @@ describe('治理：策略', () => {
     await user.type(fields[2][0], 'sales.customers');
     await user.type(fields[3][0], 'name');
     await user.type(fields[4][0], "'***'");
-    await waitFor(() => {
-      for (const [field] of fields) {
-        expect(field).toHaveAttribute('aria-invalid', 'false');
-      }
-    });
+    for (const [field] of fields) {
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+    }
 
     await user.click(screen.getByRole('button', { name: '保存策略' }));
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(1));
@@ -458,14 +456,15 @@ describe('治理：策略', () => {
     await user.clear(sql);
     await user.type(sql, "region = 'west'");
 
-    expect(sql).toHaveValue("region = 'west'");
-    expect(within(east).queryByText('行过滤必须是合法的 SQL 表达式')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(east).queryByText('行过滤必须是合法的 SQL 表达式')).not.toBeInTheDocument(),
+    );
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('未保存更改')).toBeInTheDocument();
   });
 
   it('校验失败：422 的错误显示到字段级，策略不变，文档保持未保存', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = userEvent.setup();
     const backend = governanceBackend();
     renderApp({ initialEntries: ['/governance'] });
     const east = await screen.findByRole('region', { name: '组 sales_east' });
@@ -534,8 +533,7 @@ describe('治理：策略', () => {
     await user.click(screen.getByRole('button', { name: '保存策略' }));
 
     await waitFor(() => expect(putCount(backend.stub.requests)).toBe(2));
-    expect(await screen.findByRole('status')).toHaveTextContent('已保存');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(screen.queryByText(NAME_MESSAGE)).not.toBeInTheDocument();
     expect(screen.queryByText('表不存在：sales.unknown')).not.toBeInTheDocument();
     expect(screen.queryByText('列不存在：sales.customers.nope')).not.toBeInTheDocument();

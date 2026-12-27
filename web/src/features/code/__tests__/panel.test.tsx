@@ -132,14 +132,10 @@ describe('Genie Code：面板', () => {
     await user.click(within(opened).getByRole('button', { name: '关闭 Genie Code' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Genie Code' })).toHaveAttribute(
-        'aria-pressed',
-        'false',
-      ),
+      expect(
+        screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
+      ).not.toBeInTheDocument(),
     );
-    expect(
-      screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
-    ).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '仪表盘' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^销售总览/ })).toBeInTheDocument();
   });
@@ -530,14 +526,10 @@ describe('Genie Code：面板', () => {
     expect(await within(opened).findByText(/重命名为 新名字/)).toBeInTheDocument();
     await user.click(within(opened).getByRole('button', { name: '关闭 Genie Code' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Genie Code' })).toHaveAttribute(
-        'aria-pressed',
-        'false',
-      ),
+      expect(
+        screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
+      ).not.toBeInTheDocument(),
     );
-    expect(
-      screen.queryByRole('complementary', { name: 'Genie Code 面板' }),
-    ).not.toBeInTheDocument();
 
     const reopened = await openPanel(user);
     expect(await within(reopened).findByText('好的')).toBeInTheDocument();

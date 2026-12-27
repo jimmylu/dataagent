@@ -10,6 +10,7 @@ knowledge_store:
   synonyms:
     华东: "sales.customers.region = 'east'"
     大客户: "sales.customers.tier = 'A'"
+    销售额: 净销售额，即 sales.orders.amount - sales.orders.discount
   joins:
     - {left: sales.orders.customer_id, right: sales.customers.id}
     - {left: sales.orders.product_id, right: sales.products.id}

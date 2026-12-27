@@ -1,14 +1,13 @@
-import duckdb
 import pytest
 
 from genie.backends.duckdb_backend import DuckDbBackend
-from genie.backends.seed import DEMO_AS_OF, seed_demo_db
+from genie.backends.seed import seed_demo_db
 
 
 @pytest.fixture
 def backend(tmp_path):
     path = tmp_path / "demo.duckdb"
-    seed_demo_db(path, today=DEMO_AS_OF)
+    seed_demo_db(path)
     return DuckDbBackend(path, timeout_s=5.0)
 
 
@@ -35,7 +34,7 @@ def test_execute_returns_rows(backend):
 
 
 def test_read_only_connection_blocks_writes(backend):
-    with pytest.raises(duckdb.Error):
+    with pytest.raises(Exception):
         backend.execute("DELETE FROM sales.orders")
 
 

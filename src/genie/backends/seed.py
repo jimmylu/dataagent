@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import os
 import random
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -11,51 +10,14 @@ REGIONS = ["east", "west", "north", "south"]
 TIERS = ["A", "B", "C"]
 CATEGORIES = ["饮料", "零食", "日用", "生鲜"]
 
-AS_OF_ENV = "GENIE_SEED_AS_OF"
-#: The anchor the shipped demo data was generated with; tests and end-to-end
-#: runs pin it so that their data does not move with the day they run on.
-DEMO_AS_OF = date(2026, 12, 24)
-
-
-def parse_as_of(raw: str) -> date:
-    """Parse an anchor in strict ``YYYY-MM-DD`` form.
-
-    ``date.fromisoformat`` accepts compact and week dates (``20261224``,
-    ``2026-W52-4``) on Python 3.11+, which contradicts the error message; so
-    both the CLI option and the environment variable go through ``strptime``.
-    """
-    try:
-        return datetime.strptime(raw, "%Y-%m-%d").date()
-    except ValueError as exc:
-        raise ValueError(f"must be a YYYY-MM-DD date, got {raw!r}") from exc
-
-
-def resolve_as_of(today: date | None = None) -> date:
-    """The date anchor the demo data ends on.
-
-    An explicit ``today`` wins; then the ``GENIE_SEED_AS_OF`` environment
-    variable (YYYY-MM-DD); with neither the anchor is the day of the run, which
-    is what the product has always done.
-    """
-    if today is not None:
-        return today
-    raw = os.environ.get(AS_OF_ENV, "").strip()
-    if not raw:
-        return date.today()
-    try:
-        return parse_as_of(raw)
-    except ValueError as exc:
-        raise ValueError(f"{AS_OF_ENV} {exc}") from exc
-
 
 def seed_demo_db(path: Path, today: date | None = None) -> None:
     """Create a small sales dataset.
 
     Deterministic apart from the date anchor, which defaults to today so that
-    questions about "last month" always have data. Pass ``today`` (or set
-    ``GENIE_SEED_AS_OF``) to pin it and get the same data on every run.
+    questions about "last month" always have data.
     """
-    today = resolve_as_of(today)
+    today = today or date.today()
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():

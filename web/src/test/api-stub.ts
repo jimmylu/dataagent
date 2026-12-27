@@ -14,8 +14,6 @@ export interface RecordedRequest {
   userId: string | null;
   /** 请求是否要求在页面离开后继续发出（`keepalive`）。 */
   keepalive: boolean;
-  /** 桩处理器返回的响应状态码；处理器抛错时为空。 */
-  responseStatus?: number;
 }
 
 export type FetchHandler = (request: RecordedRequest) => Response | Promise<Response>;
@@ -114,9 +112,7 @@ export function installFetch(handler: FetchHandler): FetchStub {
       keepalive: init?.keepalive === true,
     };
     requests.push(request);
-    const response = await handler(request);
-    request.responseStatus = response.status;
-    return response;
+    return handler(request);
   });
   vi.stubGlobal('fetch', fetchImpl);
   return {

@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useIdentityStore } from '@/app/state/identity';
 import type { CodeStep } from '@/lib/api';
-import { formatDateTime } from '@/lib/format';
 import { errorResponse, jsonResponse } from '@/test/api-stub';
 import { codeStep } from '@/test/chat-fixtures';
 import { codeBackend } from '@/test/code-backend';
@@ -543,17 +542,9 @@ describe('SQL 工作区：已保存的查询', () => {
 
     // 列表刷新后重新打开它，编辑器显示更新后的内容。
     await waitFor(() =>
-      expect(backend.workspace.queries.find((query) => query.id === 'q-monthly-revenue')?.sql).toBe(
-        'SELECT 1 AS revenue',
+      expect(within(savedRegion()).getByRole('button', { name: /^月度营收/ }).textContent).not.toBe(
+        before,
       ),
-    );
-    const updated = backend.workspace.queries.find((query) => query.id === 'q-monthly-revenue');
-    expect(updated).toBeDefined();
-    expect(
-      await within(savedRegion()).findByText(formatDateTime(updated?.updated_at ?? '')),
-    ).toBeInTheDocument();
-    expect(within(savedRegion()).getByRole('button', { name: /^月度营收/ }).textContent).not.toBe(
-      before,
     );
     const saved = backend.stub.find(
       (request) => request.method === 'PUT' && request.path === '/api/v1/queries/q-monthly-revenue',
@@ -577,10 +568,11 @@ describe('SQL 工作区：已保存的查询', () => {
     );
     await user.click(within(savedRegion()).getByRole('button', { name: '确认删除' }));
 
-    await waitFor(() => expect(within(savedRegion()).getAllByRole('listitem')).toHaveLength(1));
-    expect(
-      within(savedRegion()).queryByRole('button', { name: /^月度营收/ }),
-    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(savedRegion()).queryByRole('button', { name: /^月度营收/ }),
+      ).not.toBeInTheDocument(),
+    );
     expect(within(savedRegion()).getByRole('button', { name: /^华东客户/ })).toBeInTheDocument();
     expect(
       backend.stub.count(

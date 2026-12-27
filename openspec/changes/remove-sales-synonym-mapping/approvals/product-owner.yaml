@@ -1,8 +1,0 @@
-# 会签记录：产品负责人。本文件由执行方创建为待签状态；2026-12-27 由产品负责人本人签署，同日按门禁「引用必须可解析」的要求重签，ref 指向本目录 owner-decision.md。
-exception_id: freeze-exception-2026-12-26-sales-synonyms-xiaoshoue
-scope: agents/sales/agent.yaml 的 knowledge_store.synonyms.销售额（删除）
-role: 产品负责人
-signer: "产品负责人 / bot-6"
-date: "2026-12-27"
-conclusion: approved
-ref: "openspec/changes/remove-sales-synonym-mapping/owner-decision.md"

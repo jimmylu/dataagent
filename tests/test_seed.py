@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-from datetime import date
 from types import SimpleNamespace
 
-import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
 from genie import cli
 from genie.api.app import create_app
 from genie.api.queries import check_query
-from genie.backends.seed import AS_OF_ENV, DEMO_AS_OF, seed_demo_db
 from genie.dashboards.model import REQUIRED_MAPPING, parameter_names
 from genie.policy.identity import Actor
-from genie.workspace.seed import SAMPLE_DASHBOARD_ID, SAMPLE_QUERIES, seed_workspace
+from genie.workspace.seed import SAMPLE_DASHBOARD_ID, seed_workspace
 
 ALICE = {"X-User-Id": "alice"}
 BOB = {"X-User-Id": "bob"}
@@ -115,25 +112,6 @@ def test_the_sample_queries_run(started):
         response = started.c.post(f"{QUERIES}/execute", json={"sql": query["sql"]}, headers=ALICE)
         assert response.status_code == 200, (query["name"], response.text)
         assert response.json()["row_count"] > 0
-
-
-@pytest.mark.parametrize(
-    "anchor",
-    [DEMO_AS_OF, date(2020, 1, 1), None],
-    ids=["pinned", "past-anchor", "unpinned"],
-)
-def test_the_recent_orders_sample_is_relative_to_the_data_end(tmp_path, monkeypatch, anchor):
-    if anchor is None:
-        monkeypatch.delenv(AS_OF_ENV, raising=False)
-    db_path = tmp_path / "demo.duckdb"
-    seed_demo_db(db_path, today=anchor)
-    sql = next(sql for query_id, _, sql in SAMPLE_QUERIES if query_id == "sample-recent-orders")
-    con = duckdb.connect(str(db_path), read_only=True)
-    try:
-        rows = con.execute(sql).fetchall()
-    finally:
-        con.close()
-    assert rows
 
 
 def test_the_samples_pass_the_rules_the_editor_enforces(started):
