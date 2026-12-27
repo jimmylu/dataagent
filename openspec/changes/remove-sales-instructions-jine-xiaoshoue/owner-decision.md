@@ -46,7 +46,7 @@ ADR-009 `docs/decisions/009-conflict-detection-and-version-negotiation.md`（草
 
 ## 指纹口径补录（数据架构师 2026-12-27 裁定；本条目双签时一并确认）
 
-本条目的两个指纹按下列口径计算，**双签时需一并确认这两条**（本目录 `approvals/` 两条记录当前仍是 pending）：
+本条目的两个指纹按下列口径计算，**双签时需一并确认这两条**（本目录 `approvals/` 两条记录已双签齐备：产品负责人与数据架构师，均 2026-12-27，`conclusion: approved`；本条目为**只登记、不执行删除**，`execution_state = not-executed`、`change_ref` 为 null，删除动作在另行放行后执行，执行时由门禁按 `delete_only_machine_check` 与指纹校验）：
 
 1. **`sequence_sha256` 的拼接分隔符**（数据架构师 2026-12-27 裁定）：输入＝按原顺序的规范化行序列
    （行尾先统一为 `\n` 再拆行、条目内不含换行、不含空行、重复行不去重）；**条目间用单个 `\n`（U+000A）拼接**，
