@@ -64,6 +64,11 @@
 - **后端 metric view 侧按 `decimal(18,2)` 落地**，决策 5 的要求不变。
 - 平台侧若将来改 seed DDL，必须按 PR #26 评测集规格（`docs/agent/evals/eval-set-spec.md`）的规则处理：逻辑摘要变化 → `digest_algo` 升版 + 全部题重算并 diff，**不得静默更新**（§4.2 数据快照钉住；`digest_algo` 升版见 §2 的 `data_snapshot` 字段说明；§7 记录 `digest_algo` 定义以 main 的 `src/genie/backends/digest.py` 为准）。
 - DOUBLE 求和的末位差异属表示差异（判分容差可吸收）；decimal 与 double 之间的语义差异不可用容差掩盖。
+- **后端无法表示平台侧类型**（本条要写的不是「同一列在两处类型不同」）：平台 `amount` / `discount` 是 DOUBLE（`src/genie/backends/seed.py:78`），后端类型标签白名单只接受 `utf8` / `int64` / `boolean` / `date` / `timestamp` / `decimal(p,s)`（`crates/metric-compiler/src/sql.rs:54-70`），`DOUBLE` / `FLOAT` / `REAL` / `DOUBLE PRECISION` 一律 422 `UNSUPPORTED_TYPE`（`crates/metric-compiler/src/definition.rs:149-156`、`crates/metric-compiler/src/lib.rs:66`、`crates/metric-api/src/lib.rs:153-157`）。
+- **不对称**：决策 5 只记录了平台侧的过渡期偏离（DOUBLE、seed DDL 暂不改）；后端**没有**「过渡期接受 DOUBLE」的机制——平台侧是偏离，后端侧是硬拒绝。
+- **链路现状**：后端今天**没有** `sales.orders` 源（`crates/` 下命中全在测试与夹具），且后端源表物理位置被策略写死为 `internal.readonly_lab.<table>`（`crates/metric-doris/src/registered.rs:76-79`）、与平台 DuckDB 不是同一个库；因此这条链路今天尚未发生，一旦平台把该表交给后端，编译期即 422。
+- **交接前置条件（数据架构师裁定）**：① 平台把该表交给后端之前，其源列类型必须已是 `decimal(18,2)`，否则该表不得交给后端；平台侧偏离期间该表**不交给后端**，真正交接前必须先改源列类型，并按 PR #26 评测集规格处理——逻辑摘要变化 → `digest_algo` 升版 + 全部题重算并 diff，**不得静默更新**（§4.2「数据快照钉住」写「快照或数据变更 → 全部题重算并 diff；diff 非空须逐题裁决，属语义回归，不静默更新」；「摘要算法变更 → `digest_algo` 升版，全部题重算并 diff」在 §2「每题字段」；§7「待定与未验证」写 `digest_algo` 定义以 main 的 `src/genie/backends/digest.py` 为准）。② **不得把平台 DOUBLE 列直接登记为后端源**（那会在编译期 422）。
+- **路径结论**：后端侧取得 decimal 的路径 = **源列类型本身，不新增 CAST 语法**。source SQL 侧 CAST（`crates/metric-compiler/src/sql_source.rs:443-450` 只接受输入列投影；`crates/metric-compiler/src/sql.rs:697-709` 只认标识符）与度量表达式内 CAST（`crates/metric-compiler/src/definition/scalar.rs:66-148`，`:147` 兜底拒绝）今天都被语法层拒绝，且会把精度语义写进口径文本/血缘文本、机器判不出「精度语义变了」；因此推荐改源 DDL 列类型。本条明确 (b)(c) 已被语法层排除，不再是可选项。
 
 ## 影响
 
@@ -71,6 +76,11 @@
 - **B6 处置**：口径待裁决已解除（期望即「缺失月份不出现」），但在评测钉住并记录 `as_of` 之前**基线不可复现**，不进 A∪B 45 题分母。
 - **后端侧（item 21）**：metric-duckdb 验收清单增加「月边界与时区显式钉」。
 - **后端侧（毛销售额切片）**：金额列须为 `decimal(18,2)`；现有度量语法 `sum`／`avg`／`min`／`max` 只接受 int64 或 Decimal（`crates/metric-compiler/src/definition.rs:219-249`），与本条同向，聚合是否接受 DOUBLE 列属该切片范围。
+- **后端侧（decimal 落地附加条件 1）**：source version 加一，否则同 version 换合同 409 `CONFLICT`（`crates/metric-catalog/src/store.rs:108-131`）。
+- **后端侧（decimal 落地附加条件 2）**：新增接受 decimal 的登记许可策略；现行 `bigint_v1` 要求每列 `native_type=bigint` 且 `mapped=int64` 且无 `precision`/`scale`，否则受管服务启动失败（`crates/metric-doris/src/registered.rs:11,73,91-94`，绑定入口 `crates/metric-doris/src/policy.rs:122-123`，启动路径 `crates/metric-server/src/binding.rs:208-215`）。
+- **后端侧（decimal 落地附加条件 3）**：同名模型发布若合同变更（列类型变化属 `contract_changed`）会被 422 `BREAKING_CHANGE` 硬挡，approve 不接受 reviewed 放行（`crates/metric-catalog/src/change.rs:52,63-66,127-129` → `crates/metric-api/src/catalog.rs:114`）；需新模型名，或接受旧 revision 停在旧类型。
+- **后端侧（decimal 落地附加条件 4）**：重绑加重发布，且已发布 revision 在重绑前执行期会持续 422 `POLICY_BLOCKED`（`crates/metric-doris/src/policy.rs:262-263,364`、`crates/metric-doris/src/registered.rs:133-138` → `crates/metric-api/src/catalog/managed.rs:154` → `crates/metric-api/src/catalog.rs:112`）。
+- **源表 DDL 的执行责任人待 owner 指定（生产动作）**。
 
 ## 范围声明
 
